@@ -14,6 +14,7 @@ type reader struct {
 	loaded           bool
 	sourceLines      []sourceLine
 	paragraphSpacing int
+	paragraphIndent  int
 	lines            []line
 	pageWidth        int
 	pageRows         int
@@ -132,7 +133,7 @@ func (r *reader) layout(g *gocui.Gui) error {
 		if r.loaded {
 			if i == 0 {
 				textWidth, textHeight := v.Size()
-				r.paginate(textWidth, textHeight, pages, theme.ParagraphSpacing)
+				r.paginate(textWidth, textHeight, pages, theme)
 			}
 			v.Clear()
 			fmt.Fprint(v, r.pageText(r.currentPage+i))

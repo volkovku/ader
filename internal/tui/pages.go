@@ -11,8 +11,9 @@ import (
 )
 
 type sourceLine struct {
-	text        string
-	spaceBefore bool
+	text           string
+	spaceBefore    bool
+	paragraphStart bool
 }
 
 func readingLines(b *book.Book) []sourceLine {
@@ -30,11 +31,13 @@ func readingLines(b *book.Book) []sourceLine {
 			}
 			spaceBefore := len(lines) > 0 && lines[len(lines)-1].text != "" &&
 				(previousKind == book.Paragraph || block.Kind == book.Paragraph)
+			paragraphStart := block.Kind == book.Paragraph
 			var p strings.Builder
 			flush := func() {
 				text := strings.Join(strings.Fields(p.String()), " ")
-				lines = append(lines, sourceLine{text: text, spaceBefore: spaceBefore && text != ""})
+				lines = append(lines, sourceLine{text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart})
 				spaceBefore = false
+				paragraphStart = false
 				p.Reset()
 			}
 			for _, run := range block.Inlines {
@@ -63,7 +66,7 @@ type line struct {
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
-func wrap(source []sourceLine, width, spacing int) []line {
+func wrap(source []sourceLine, width, spacing, indent int) []line {
 	if len(source) == 0 {
 		return []line{{}}
 	}
@@ -79,8 +82,13 @@ func wrap(source []sourceLine, width, spacing int) []line {
 		if paragraph == "" {
 			lines = append(lines, line{offset: offset})
 		}
+		padding := 0
+		if row.paragraphStart && paragraph != "" {
+			first, _ := utf8.DecodeRuneInString(paragraph)
+			padding = min(indent, max(0, width-max(1, runewidth.RuneWidth(first))))
+		}
 		for start := 0; start < len(paragraph); {
-			end, cells, space := start, 0, -1
+			end, cells, space := start, padding, -1
 			for end < len(paragraph) {
 				ch, n := utf8.DecodeRuneInString(paragraph[end:])
 				if ch == ' ' {
@@ -97,7 +105,8 @@ func wrap(source []sourceLine, width, spacing int) []line {
 			if end < len(paragraph) && space > start {
 				end, next = space, space+1
 			}
-			lines = append(lines, line{offset + start, paragraph[start:end]})
+			lines = append(lines, line{offset + start, strings.Repeat(" ", padding) + paragraph[start:end]})
+			padding = 0
 			start = next
 		}
 		offset += len(paragraph) + 1
@@ -105,10 +114,11 @@ func wrap(source []sourceLine, width, spacing int) []line {
 	return lines
 }
 
-func (r *reader) paginate(width, height, visible, spacing int) {
+func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.visible = visible
-	spacing = max(0, spacing)
-	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing
+	spacing := max(0, theme.ParagraphSpacing)
+	indent := max(0, theme.ParagraphIndent)
+	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent
 	if !rewrap && height == r.pageRows {
 		return
 	}
@@ -118,7 +128,8 @@ func (r *reader) paginate(width, height, visible, spacing int) {
 	}
 	if rewrap {
 		r.paragraphSpacing = spacing
-		r.lines = wrap(r.sourceLines, width, spacing)
+		r.paragraphIndent = indent
+		r.lines = wrap(r.sourceLines, width, spacing, indent)
 	}
 	r.pageWidth, r.pageRows = width, height
 	r.totalPages = (len(r.lines) + height - 1) / height
