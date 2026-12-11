@@ -1,0 +1,68 @@
+// Package book holds the logical content of a book before pagination.
+package book
+
+// Book contains the content in reading order. Importers assign book-wide IDs
+// so that links can cross source document boundaries.
+type Book struct {
+	Title     string
+	Authors   []string
+	Language  string
+	Contents  []Block
+	TOC       []TOCEntry
+	Resources map[string]Resource
+	CoverID   string // Optional key in Resources.
+}
+
+// TOCEntry points to the ID of a block or inline element.
+type TOCEntry struct {
+	Title    string
+	TargetID string
+	Children []TOCEntry
+}
+
+type Resource struct {
+	MediaType string
+	Data      []byte
+}
+
+type BlockKind uint8
+
+const (
+	Paragraph BlockKind = iota
+	Heading
+	Section
+	Quotation
+	Verse
+	List
+	ListItem
+)
+
+// Block holds either ordered Children (sections, quotations and lists) or
+// ordered Inlines (headings, paragraphs and verse). An empty paragraph can
+// represent an explicit blank line.
+type Block struct {
+	Kind     BlockKind
+	ID       string
+	Inlines  []Inline
+	Children []Block
+}
+
+type InlineKind uint8
+
+const (
+	Text InlineKind = iota
+	LineBreak
+	Image
+)
+
+// Inline is one run with uniform formatting. Importers split text at style
+// or link boundaries and retain spaces between adjacent runs.
+type Inline struct {
+	Kind       InlineKind
+	ID         string
+	Text       string // Text content, or alternative text for an image.
+	Emphasis   bool
+	Strong     bool
+	Link       string // "#id" for an internal target, or an external URL.
+	ResourceID string // Key in Book.Resources for an image.
+}
