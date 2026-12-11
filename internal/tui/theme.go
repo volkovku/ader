@@ -20,6 +20,7 @@ func (p Padding) fit(width, height int) Padding {
 // Theme defines the appearance of the reader.
 type Theme struct {
 	PagePadding      Padding
+	ParagraphSpacing int // Blank rows between paragraphs.
 	ShowPageNumbers  bool
 	PageNumberColor  gocui.Attribute
 	Background       gocui.Attribute
@@ -37,15 +38,17 @@ const darkGray gocui.Attribute = 1 + 240 // #585858
 var themes = [...]Theme{
 	{
 		ShowPageNumbers: true, PageNumberColor: darkGray,
-		PagePadding: Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
-		Background:  gocui.ColorBlack, PageBackground: gocui.ColorBlack,
+		ParagraphSpacing: 1,
+		PagePadding:      Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
+		Background:       gocui.ColorBlack, PageBackground: gocui.ColorBlack,
 		PageText: gocui.ColorWhite, PageBorder: gocui.ColorWhite,
 		FooterBackground: gocui.ColorBlack, FooterText: gocui.ColorWhite,
 	},
 	{
 		ShowPageNumbers: true, PageNumberColor: darkGray,
-		PagePadding: Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
-		Background:  gocui.ColorWhite, PageBackground: gocui.ColorWhite,
+		ParagraphSpacing: 1,
+		PagePadding:      Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
+		Background:       gocui.ColorWhite, PageBackground: gocui.ColorWhite,
 		PageText: gocui.ColorBlack, PageBorder: gocui.ColorBlack,
 		FooterBackground: gocui.ColorWhite, FooterText: gocui.ColorBlack,
 	},

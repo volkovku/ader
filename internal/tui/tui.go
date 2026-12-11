@@ -11,16 +11,17 @@ import (
 )
 
 type reader struct {
-	loaded      bool
-	text        string
-	lines       []line
-	pageWidth   int
-	pageRows    int
-	visible     int
-	spread      bool
-	themeIndex  int
-	currentPage int
-	totalPages  int
+	loaded           bool
+	sourceLines      []sourceLine
+	paragraphSpacing int
+	lines            []line
+	pageWidth        int
+	pageRows         int
+	visible          int
+	spread           bool
+	themeIndex       int
+	currentPage      int
+	totalPages       int
 }
 
 func Run(b *book.Book) error {
@@ -33,7 +34,7 @@ func Run(b *book.Book) error {
 	r := &reader{spread: true}
 	if b != nil {
 		r.loaded = true
-		r.text = readingText(b)
+		r.sourceLines = readingLines(b)
 	}
 	g.SetManagerFunc(r.layout)
 	for _, key := range []any{'q', gocui.KeyCtrlC} {
@@ -131,7 +132,7 @@ func (r *reader) layout(g *gocui.Gui) error {
 		if r.loaded {
 			if i == 0 {
 				textWidth, textHeight := v.Size()
-				r.paginate(textWidth, textHeight, pages)
+				r.paginate(textWidth, textHeight, pages, theme.ParagraphSpacing)
 			}
 			v.Clear()
 			fmt.Fprint(v, r.pageText(r.currentPage+i))

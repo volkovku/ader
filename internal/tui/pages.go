@@ -10,8 +10,14 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-func readingText(b *book.Book) string {
-	var paragraphs []string
+type sourceLine struct {
+	text        string
+	spaceBefore bool
+}
+
+func readingLines(b *book.Book) []sourceLine {
+	var lines []sourceLine
+	var previousKind book.BlockKind
 	var visit func([]book.Block)
 	visit = func(blocks []book.Block) {
 		for _, block := range blocks {
@@ -19,12 +25,22 @@ func readingText(b *book.Book) string {
 				visit(block.Children)
 				continue
 			}
+			if len(block.Inlines) == 1 && block.Inlines[0].Kind == book.Image && block.Inlines[0].Text == "" {
+				continue
+			}
+			spaceBefore := len(lines) > 0 && lines[len(lines)-1].text != "" &&
+				(previousKind == book.Paragraph || block.Kind == book.Paragraph)
 			var p strings.Builder
+			flush := func() {
+				text := strings.Join(strings.Fields(p.String()), " ")
+				lines = append(lines, sourceLine{text: text, spaceBefore: spaceBefore && text != ""})
+				spaceBefore = false
+				p.Reset()
+			}
 			for _, run := range block.Inlines {
 				switch run.Kind {
 				case book.LineBreak:
-					paragraphs = append(paragraphs, strings.Join(strings.Fields(p.String()), " "))
-					p.Reset()
+					flush()
 				case book.Image:
 					if run.Text != "" {
 						p.WriteString("[" + run.Text + "]")
@@ -33,16 +49,12 @@ func readingText(b *book.Book) string {
 					p.WriteString(run.Text)
 				}
 			}
-			if len(block.Inlines) == 1 && block.Inlines[0].Kind == book.Image && p.Len() == 0 {
-				continue
-			}
-			// FB2 paragraph whitespace is collapsible. Explicit blank paragraphs
-			// remain as empty lines.
-			paragraphs = append(paragraphs, strings.Join(strings.Fields(p.String()), " "))
+			flush()
+			previousKind = block.Kind
 		}
 	}
 	visit(b.Contents)
-	return strings.Join(paragraphs, "\n")
+	return lines
 }
 
 type line struct {
@@ -51,10 +63,19 @@ type line struct {
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
-func wrap(text string, width int) []line {
+func wrap(source []sourceLine, width, spacing int) []line {
+	if len(source) == 0 {
+		return []line{{}}
+	}
 	var lines []line
 	offset := 0
-	for _, paragraph := range strings.Split(text, "\n") {
+	for _, row := range source {
+		if row.spaceBefore {
+			for i := 0; i < spacing; i++ {
+				lines = append(lines, line{offset: offset - 1})
+			}
+		}
+		paragraph := row.text
 		if paragraph == "" {
 			lines = append(lines, line{offset: offset})
 		}
@@ -84,17 +105,20 @@ func wrap(text string, width int) []line {
 	return lines
 }
 
-func (r *reader) paginate(width, height, visible int) {
+func (r *reader) paginate(width, height, visible, spacing int) {
 	r.visible = visible
-	if width == r.pageWidth && height == r.pageRows {
+	spacing = max(0, spacing)
+	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing
+	if !rewrap && height == r.pageRows {
 		return
 	}
 	anchor := 0
 	if r.currentPage > 0 {
 		anchor = r.lines[(r.currentPage-1)*r.pageRows].offset
 	}
-	if width != r.pageWidth {
-		r.lines = wrap(r.text, width)
+	if rewrap {
+		r.paragraphSpacing = spacing
+		r.lines = wrap(r.sourceLines, width, spacing)
 	}
 	r.pageWidth, r.pageRows = width, height
 	r.totalPages = (len(r.lines) + height - 1) / height
