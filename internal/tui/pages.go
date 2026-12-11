@@ -21,6 +21,7 @@ const (
 )
 
 type sourceLine struct {
+	subheading, quotation             bool
 	titleRole                         titleRole
 	chapter, chapterStart, chapterEnd bool
 	text                              string
@@ -33,12 +34,12 @@ func readingLines(b *book.Book) []sourceLine {
 	var lines []sourceLine
 	var previousKind book.BlockKind
 	hasTitlePage := false
-	var visit func([]book.Block)
-	visit = func(blocks []book.Block) {
+	var visit func([]book.Block, bool)
+	visit = func(blocks []book.Block, quotation bool) {
 		for _, block := range blocks {
 			if block.Kind == book.TitlePage {
 				first := len(lines)
-				visit(block.Children)
+				visit(block.Children, quotation)
 				printed := titlePageLines(b, lines[first:])
 				lines = append(lines[:first], printed...)
 				hasTitlePage = true
@@ -46,7 +47,7 @@ func readingLines(b *book.Book) []sourceLine {
 			}
 			if block.Kind == book.ChapterTitle {
 				first := len(lines)
-				visit(block.Children)
+				visit(block.Children, quotation)
 				for i := first; i < len(lines); i++ {
 					lines[i].chapter = true
 				}
@@ -57,7 +58,7 @@ func readingLines(b *book.Book) []sourceLine {
 				continue
 			}
 			if block.Kind == book.Section || block.Kind == book.Quotation || block.Kind == book.List || block.Kind == book.ListItem {
-				visit(block.Children)
+				visit(block.Children, quotation || block.Kind == book.Quotation)
 				continue
 			}
 			if len(block.Inlines) == 1 && block.Inlines[0].Kind == book.Image && block.Inlines[0].Text == "" {
@@ -69,7 +70,7 @@ func readingLines(b *book.Book) []sourceLine {
 			var p strings.Builder
 			flush := func() {
 				text := strings.Join(strings.Fields(p.String()), " ")
-				lines = append(lines, sourceLine{text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
+				lines = append(lines, sourceLine{subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
 				spaceBefore = false
 				paragraphStart = false
 				p.Reset()
@@ -90,7 +91,7 @@ func readingLines(b *book.Book) []sourceLine {
 			previousKind = block.Kind
 		}
 	}
-	visit(b.Contents)
+	visit(b.Contents, false)
 	if !hasTitlePage {
 		lines = append(titlePageLines(b, nil), lines...)
 	}
@@ -142,14 +143,15 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 }
 
 type line struct {
-	titleRole        titleRole
-	startsSourceLine bool
-	paragraph        bool
-	continues        bool
-	chapterStart     bool
-	chapter          bool
-	offset           int
-	text             string
+	subheading, quotation bool
+	titleRole             titleRole
+	startsSourceLine      bool
+	paragraph             bool
+	continues             bool
+	chapterStart          bool
+	chapter               bool
+	offset                int
+	text                  string
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
@@ -222,7 +224,7 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 				position = offset + min(sourceRunes, max(0, renderedRunes-prefixRunes))
 				renderedRunes += utf8.RuneCountInString(paragraph[start:next])
 			}
-			lines = append(lines, line{titleRole: row.titleRole, startsSourceLine: start == 0, offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0, paragraph: row.paragraph, continues: next < len(paragraph)})
+			lines = append(lines, line{subheading: row.subheading, quotation: row.quotation, titleRole: row.titleRole, startsSourceLine: start == 0, offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0, paragraph: row.paragraph, continues: next < len(paragraph)})
 			padding = 0
 			start = next
 		}
@@ -301,6 +303,7 @@ func pageBoundaries(lines []line, height int) []int {
 func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.visible = visible
 	r.paragraphStyle = theme.Paragraph
+	r.subheadingColor, r.quotationColor = theme.SubheadingColor, theme.QuotationColor
 	spacing := max(0, theme.ParagraphSpacing)
 	indent := max(0, theme.ParagraphIndent)
 	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent || theme.Chapter != r.chapterStyle || theme.Author != r.authorStyle || theme.BookTitle != r.bookTitleStyle
@@ -394,12 +397,23 @@ func (r *reader) pageText(page, width int) string {
 		case line.chapter:
 			text = line.aligned(width, r.chapterStyle.Alignment)
 			color = r.chapterStyle.Color
+		case line.subheading:
+			color = r.subheadingColor
+		case line.quotation:
+			color = r.quotationColor
+			if line.paragraph {
+				text = line.aligned(width, r.paragraphStyle.Alignment)
+			}
 		case line.paragraph:
 			text = line.aligned(width, r.paragraphStyle.Alignment)
 			color = r.paragraphStyle.Color
 		}
 		if color != gocui.ColorDefault {
-			text = fmt.Sprintf("\x1b[38;5;%dm%s\x1b[0m", color-1, text)
+			weight := ""
+			if color&gocui.AttrBold != 0 {
+				weight = ";1"
+			}
+			text = fmt.Sprintf("\x1b[38;5;%d%sm%s\x1b[0m", (color&^gocui.AttrBold)-1, weight, text)
 		}
 		rows = append(rows, text)
 	}

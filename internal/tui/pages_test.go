@@ -59,9 +59,9 @@ func TestChapterTitle(t *testing.T) {
 		{Inlines: []book.Inline{{Text: "Текст"}}},
 	}}
 	r := reader{sourceLines: readingLines(&b)}
-	style := Theme{Chapter: defaultChapterStyle}
+	style := Theme{Chapter: themes[0].Chapter}
 	r.paginate(21, 5, 1, style)
-	if got := r.pageText(1, 21); got != "\n\n\x1b[38;5;3m  --== ГЛАВА I ==--\x1b[0m\n\nТекст" {
+	if got := r.pageText(1, 21); got != "\n\n\x1b[38;5;142;1m  --== ГЛАВА I ==--\x1b[0m\n\nТекст" {
 		t.Fatalf("default chapter style: %q", got)
 	}
 	style.Chapter = ChapterStyle{Alignment: AlignRight, Prefix: "[", Suffix: "]"}

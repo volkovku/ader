@@ -44,20 +44,12 @@ func (s TitleStyle) edgeIndent(width int) int {
 	return 0
 }
 
-var defaultTitleStyle = TitleStyle{Indent: 3, Color: gocui.ColorYellow, Alignment: AlignCenter}
-
 type ChapterStyle struct {
 	Color                  gocui.Attribute
 	Uppercase              bool
 	Alignment              Alignment
 	Prefix, Suffix         string
 	SpaceAbove, SpaceBelow int // Blank rows around the complete chapter title.
-}
-
-var defaultChapterStyle = ChapterStyle{
-	Color: gocui.ColorYellow, Uppercase: true, Alignment: AlignCenter,
-	Prefix: "--== ", Suffix: " ==--",
-	SpaceAbove: 2, SpaceBelow: 1,
 }
 
 // Theme defines the appearance of the reader.
@@ -74,37 +66,39 @@ type Theme struct {
 	PageBackground    gocui.Attribute
 	PageText          gocui.Attribute
 	PageBorder        gocui.Attribute
+	SubheadingColor   gocui.Attribute
+	QuotationColor    gocui.Attribute
 	FooterBackground  gocui.Attribute
 	FooterText        gocui.Attribute // Also used for the footer border.
 }
 
-// The 256-color palette uses one-based color attributes in gocui.
-const darkGray gocui.Attribute = 1 + 240 // #585858
+// Gruvbox medium contrast, approximated using the fixed xterm-256 palette.
+// The title and chapter use the Markdown H1/H2 group; subheadings use H3.
+type gruvboxPalette struct {
+	bg0, bg1, bg3, fg1, fg3, gray, green, yellow uint8
+}
 
-// The reader starts with the first theme and cycles through the rest with t.
+func xterm(index uint8) gocui.Attribute { return gocui.Attribute(index) + 1 }
+
+func gruvbox(p gruvboxPalette) Theme {
+	heading := xterm(p.green) | gocui.AttrBold
+	return Theme{
+		Author:    TitleStyle{Indent: 3, Alignment: AlignCenter, Color: xterm(p.fg3)},
+		BookTitle: TitleStyle{Indent: 3, Alignment: AlignCenter, Color: heading},
+		Chapter: ChapterStyle{Color: heading, Uppercase: true, Alignment: AlignCenter,
+			Prefix: "--== ", Suffix: " ==--", SpaceAbove: 2, SpaceBelow: 1},
+		Paragraph:        ParagraphStyle{Alignment: AlignJustify},
+		ParagraphSpacing: 1, ParagraphIndent: 2,
+		PagePadding:     Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
+		ShowPageNumbers: true, PageNumberColor: xterm(p.gray),
+		Background: xterm(p.bg0), PageBackground: xterm(p.bg0),
+		PageText: xterm(p.fg1), PageBorder: xterm(p.bg3),
+		FooterBackground: xterm(p.bg1), FooterText: xterm(p.fg3),
+		SubheadingColor: xterm(p.yellow) | gocui.AttrBold, QuotationColor: xterm(p.gray),
+	}
+}
+
 var themes = [...]Theme{
-	{
-		Author: defaultTitleStyle, BookTitle: defaultTitleStyle,
-		Chapter:         defaultChapterStyle,
-		Paragraph:       ParagraphStyle{Alignment: AlignJustify},
-		ShowPageNumbers: true, PageNumberColor: darkGray,
-		ParagraphSpacing: 1,
-		ParagraphIndent:  2,
-		PagePadding:      Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
-		Background:       gocui.ColorBlack, PageBackground: gocui.ColorBlack,
-		PageText: gocui.ColorWhite, PageBorder: gocui.ColorWhite,
-		FooterBackground: gocui.ColorBlack, FooterText: gocui.ColorWhite,
-	},
-	{
-		Author: defaultTitleStyle, BookTitle: defaultTitleStyle,
-		Chapter:         defaultChapterStyle,
-		Paragraph:       ParagraphStyle{Alignment: AlignJustify},
-		ShowPageNumbers: true, PageNumberColor: darkGray,
-		ParagraphSpacing: 1,
-		ParagraphIndent:  2,
-		PagePadding:      Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
-		Background:       gocui.ColorWhite, PageBackground: gocui.ColorWhite,
-		PageText: gocui.ColorBlack, PageBorder: gocui.ColorBlack,
-		FooterBackground: gocui.ColorWhite, FooterText: gocui.ColorBlack,
-	},
+	gruvbox(gruvboxPalette{bg0: 235, bg1: 237, bg3: 241, fg1: 223, fg3: 144, gray: 245, green: 142, yellow: 214}),
+	gruvbox(gruvboxPalette{bg0: 229, bg1: 223, bg3: 144, fg1: 237, fg3: 241, gray: 243, green: 100, yellow: 136}),
 }
