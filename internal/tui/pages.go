@@ -1,19 +1,22 @@
 package tui
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"ader/internal/book"
 
+	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
 )
 
 type sourceLine struct {
-	text           string
-	spaceBefore    bool
-	paragraphStart bool
+	chapter, chapterStart, chapterEnd bool
+	text                              string
+	spaceBefore                       bool
+	paragraphStart                    bool
 }
 
 func readingLines(b *book.Book) []sourceLine {
@@ -22,6 +25,18 @@ func readingLines(b *book.Book) []sourceLine {
 	var visit func([]book.Block)
 	visit = func(blocks []book.Block) {
 		for _, block := range blocks {
+			if block.Kind == book.ChapterTitle {
+				first := len(lines)
+				visit(block.Children)
+				for i := first; i < len(lines); i++ {
+					lines[i].chapter = true
+				}
+				if first < len(lines) {
+					lines[first].chapterStart = true
+					lines[len(lines)-1].chapterEnd = true
+				}
+				continue
+			}
 			if block.Kind == book.Section || block.Kind == book.Quotation || block.Kind == book.List || block.Kind == book.ListItem {
 				visit(block.Children)
 				continue
@@ -61,26 +76,44 @@ func readingLines(b *book.Book) []sourceLine {
 }
 
 type line struct {
-	offset int
-	text   string
+	chapterStart bool
+	chapter      bool
+	offset       int
+	text         string
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
-func wrap(source []sourceLine, width, spacing, indent int) []line {
+func wrap(source []sourceLine, width, spacing, indent int, chapter ChapterStyle) []line {
 	if len(source) == 0 {
 		return []line{{}}
 	}
 	var lines []line
 	offset := 0
-	for _, row := range source {
-		if row.spaceBefore {
+	for i, row := range source {
+		if row.spaceBefore && !row.chapterStart && (i == 0 || !source[i-1].chapterEnd) {
 			for i := 0; i < spacing; i++ {
 				lines = append(lines, line{offset: offset - 1})
 			}
 		}
 		paragraph := row.text
+		if row.chapter && chapter.Uppercase {
+			paragraph = strings.ToUpper(paragraph)
+		}
+		prefixRunes := 0
+		if row.chapterStart {
+			paragraph = chapter.Prefix + paragraph
+			prefixRunes = utf8.RuneCountInString(chapter.Prefix)
+		}
+		if row.chapterEnd {
+			paragraph += chapter.Suffix
+		}
+		sourceRunes := 0
+		if row.chapter {
+			sourceRunes = utf8.RuneCountInString(row.text)
+		}
+		renderedRunes := 0
 		if paragraph == "" {
-			lines = append(lines, line{offset: offset})
+			lines = append(lines, line{offset: offset, chapter: row.chapter, chapterStart: row.chapterStart})
 		}
 		padding := 0
 		if row.paragraphStart && paragraph != "" {
@@ -105,46 +138,137 @@ func wrap(source []sourceLine, width, spacing, indent int) []line {
 			if end < len(paragraph) && space > start {
 				end, next = space, space+1
 			}
-			lines = append(lines, line{offset + start, strings.Repeat(" ", padding) + paragraph[start:end]})
+			position := offset + start
+			if row.chapter {
+				// Unicode uppercasing preserves rune count, but can change byte length.
+				position = offset + min(sourceRunes, max(0, renderedRunes-prefixRunes))
+				renderedRunes += utf8.RuneCountInString(paragraph[start:next])
+			}
+			lines = append(lines, line{offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0})
 			padding = 0
 			start = next
 		}
-		offset += len(paragraph) + 1
+		offset += len(row.text) + 1
 	}
 	return lines
+}
+
+// Reserve room for the title and the first following text row on short pages.
+func spaceChapterTitles(lines []line, height int, style ChapterStyle) []line {
+	if style.SpaceAbove <= 0 && style.SpaceBelow <= 0 {
+		return lines
+	}
+	var result []line
+	for i := 0; i < len(lines); {
+		first := lines[i]
+		if !first.chapterStart {
+			result = append(result, first)
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(lines) && lines[end].chapter && !lines[end].chapterStart {
+			end++
+		}
+		available := height - (end - i)
+		below := 0
+		if end < len(lines) {
+			available--
+			below = min(max(0, style.SpaceBelow), max(0, available))
+		}
+		above := min(max(0, style.SpaceAbove), max(0, available-below))
+		for n := 0; n < above; n++ {
+			result = append(result, line{offset: first.offset, chapterStart: n == 0})
+		}
+		first.chapterStart = above == 0
+		result = append(result, first)
+		result = append(result, lines[i+1:end]...)
+		for n := 0; n < below; n++ {
+			result = append(result, line{offset: lines[end].offset - 1})
+		}
+		i = end
+	}
+	return result
+}
+
+// pageBoundaries includes a final sentinel so even a shortened page has an
+// explicit end. Keep a chapter title with the next nonblank line when possible.
+func pageBoundaries(lines []line, height int) []int {
+	starts := []int{0}
+	start := 0
+	for i, row := range lines {
+		if i == start {
+			continue
+		}
+		if i == start+height {
+			starts = append(starts, i)
+			start = i
+			continue
+		}
+		if !row.chapterStart {
+			continue
+		}
+		next := i + 1
+		for next < len(lines) && !lines[next].chapterStart && (lines[next].chapter || lines[next].text == "") {
+			next++
+		}
+		if next < len(lines) && next >= start+height {
+			starts = append(starts, i)
+			start = i
+		}
+	}
+	return append(starts, len(lines))
 }
 
 func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.visible = visible
 	spacing := max(0, theme.ParagraphSpacing)
 	indent := max(0, theme.ParagraphIndent)
-	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent
+	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent || theme.Chapter != r.chapterStyle
 	if !rewrap && height == r.pageRows {
 		return
 	}
 	anchor := 0
 	if r.currentPage > 0 {
-		anchor = r.lines[(r.currentPage-1)*r.pageRows].offset
+		anchor = r.lines[r.pageStarts[r.currentPage-1]].offset
 	}
 	if rewrap {
 		r.paragraphSpacing = spacing
 		r.paragraphIndent = indent
-		r.lines = wrap(r.sourceLines, width, spacing, indent)
+		r.chapterStyle = theme.Chapter
+		r.wrapped = wrap(r.sourceLines, width, spacing, indent, theme.Chapter)
 	}
 	r.pageWidth, r.pageRows = width, height
-	r.totalPages = (len(r.lines) + height - 1) / height
-	index := sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset > anchor }) - 1
-	r.currentPage = index/height + 1
+	r.lines = spaceChapterTitles(r.wrapped, height, theme.Chapter)
+	r.pageStarts = pageBoundaries(r.lines, height)
+	r.totalPages = len(r.pageStarts) - 1
+	index := sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset >= anchor })
+	if index == len(r.lines) || r.lines[index].offset != anchor {
+		index--
+	}
+	r.currentPage = sort.Search(len(r.pageStarts), func(i int) bool { return r.pageStarts[i] > index })
 }
 
-func (r *reader) pageText(page int) string {
+func (r *reader) pageText(page, width int) string {
 	if page < 1 || page > r.totalPages {
 		return ""
 	}
-	start := (page - 1) * r.pageRows
 	var rows []string
-	for _, line := range r.lines[start:min(start+r.pageRows, len(r.lines))] {
-		rows = append(rows, line.text)
+	for _, line := range r.lines[r.pageStarts[page-1]:r.pageStarts[page]] {
+		text := line.text
+		if line.chapter {
+			free := max(0, width-runewidth.StringWidth(text))
+			switch r.chapterStyle.Alignment {
+			case AlignCenter:
+				text = strings.Repeat(" ", free/2) + text
+			case AlignRight:
+				text = strings.Repeat(" ", free) + text
+			}
+			if color := r.chapterStyle.Color; color != gocui.ColorDefault {
+				text = fmt.Sprintf("\x1b[38;5;%dm%s\x1b[0m", color-1, text)
+			}
+		}
+		rows = append(rows, text)
 	}
 	return strings.Join(rows, "\n")
 }

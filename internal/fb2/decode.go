@@ -26,7 +26,7 @@ type author struct {
 type body []book.Block
 
 func (b *body) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	blocks, err := readBlocks(d, book.Paragraph, 0)
+	blocks, err := readBlocks(d, start.Name.Local, book.Paragraph, 0)
 	*b = blocks
 	return err
 }
@@ -119,7 +119,7 @@ func attr(start xml.StartElement, name string) string {
 	return ""
 }
 
-func readBlocks(d *xml.Decoder, kind book.BlockKind, depth int) ([]book.Block, error) {
+func readBlocks(d *xml.Decoder, parent string, kind book.BlockKind, depth int) ([]book.Block, error) {
 	if depth > 256 {
 		return nil, fmt.Errorf("FB2 nesting is too deep")
 	}
@@ -153,10 +153,13 @@ func readBlocks(d *xml.Decoder, kind book.BlockKind, depth int) ([]book.Block, e
 				switch s.Name.Local {
 				case "title":
 					childKind = book.Heading
+					if parent == "section" {
+						b.Kind = book.ChapterTitle
+					}
 				case "cite", "epigraph":
 					b.Kind = book.Quotation
 				}
-				b.Children, err = readBlocks(d, childKind, depth+1)
+				b.Children, err = readBlocks(d, s.Name.Local, childKind, depth+1)
 			}
 			if err != nil {
 				return nil, err

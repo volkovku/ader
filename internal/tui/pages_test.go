@@ -8,13 +8,13 @@ import (
 func TestPaginateAndResize(t *testing.T) {
 	r := reader{sourceLines: []sourceLine{{text: "раз два"}, {text: "три четыре"}, {}, {text: "пять"}}}
 	r.paginate(4, 2, 2, Theme{})
-	if r.pageText(1) != "раз\nдва" || r.pageText(2) != "три\nчеты" || r.pageText(3) != "ре\n" || r.pageText(4) != "пять" {
+	if r.pageText(1, r.pageWidth) != "раз\nдва" || r.pageText(2, r.pageWidth) != "три\nчеты" || r.pageText(3, r.pageWidth) != "ре\n" || r.pageText(4, r.pageWidth) != "пять" {
 		t.Fatalf("unexpected wrapped lines: %+v", r.lines)
 	}
 	r.currentPage = 2
 	r.paginate(10, 1, 1, Theme{})
-	if r.pageText(r.currentPage) != "три четыре" {
-		t.Fatalf("lost reading position on resize: %q", r.pageText(r.currentPage))
+	if r.pageText(r.currentPage, r.pageWidth) != "три четыре" {
+		t.Fatalf("lost reading position on resize: %q", r.pageText(r.currentPage, r.pageWidth))
 	}
 }
 
@@ -25,12 +25,12 @@ func TestParagraphSpacing(t *testing.T) {
 	}}
 	r := reader{sourceLines: readingLines(&b)}
 	r.paginate(10, 3, 1, Theme{ParagraphSpacing: 1})
-	if r.pageText(1) != "one\ntwo\n" || r.pageText(2) != "three" {
+	if r.pageText(1, r.pageWidth) != "one\ntwo\n" || r.pageText(2, r.pageWidth) != "three" {
 		t.Fatalf("unexpected pages: %+v", r.lines)
 	}
 	r.currentPage = 2
 	r.paginate(10, 3, 1, Theme{})
-	if r.totalPages != 1 || r.pageText(r.currentPage) != "one\ntwo\nthree" {
+	if r.totalPages != 1 || r.pageText(r.currentPage, r.pageWidth) != "one\ntwo\nthree" {
 		t.Fatalf("unexpected pages after spacing change: %+v", r.lines)
 	}
 }
@@ -42,11 +42,75 @@ func TestParagraphIndent(t *testing.T) {
 	}}
 	r := reader{sourceLines: readingLines(&b)}
 	r.paginate(7, 5, 1, Theme{ParagraphIndent: 4})
-	if got := r.pageText(1); got != "Title\n    one\ntwo\nthree" {
+	if got := r.pageText(1, r.pageWidth); got != "Title\n    one\ntwo\nthree" {
 		t.Fatalf("indented page = %q", got)
 	}
 	r.paginate(7, 5, 1, Theme{})
-	if got := r.pageText(1); got != "Title\none two\nthree" {
+	if got := r.pageText(1, r.pageWidth); got != "Title\none two\nthree" {
 		t.Fatalf("page without indent = %q", got)
+	}
+}
+
+func TestChapterTitle(t *testing.T) {
+	b := book.Book{Contents: []book.Block{
+		{Kind: book.ChapterTitle, Children: []book.Block{{Kind: book.Heading, Inlines: []book.Inline{{Text: "Глава I"}}}}},
+		{Inlines: []book.Inline{{Text: "Текст"}}},
+	}}
+	r := reader{sourceLines: readingLines(&b)}
+	style := Theme{Chapter: defaultChapterStyle}
+	r.paginate(21, 5, 1, style)
+	if got := r.pageText(1, 21); got != "\n\n\x1b[38;5;3m  --== ГЛАВА I ==--\x1b[0m\n\nТекст" {
+		t.Fatalf("default chapter style: %q", got)
+	}
+	style.Chapter = ChapterStyle{Alignment: AlignRight, Prefix: "[", Suffix: "]"}
+	r.paginate(7, 5, 1, style)
+	if got := r.pageText(1, 7); got != " [Глава\n     I]\nТекст" {
+		t.Fatalf("wrapped chapter: %q", got)
+	}
+}
+
+func TestChapterAtPageBoundary(t *testing.T) {
+	r := reader{sourceLines: []sourceLine{
+		{text: "one"}, {text: "two"},
+		{text: "Chapter II", chapter: true, chapterStart: true, chapterEnd: true},
+		{text: "body", spaceBefore: true},
+	}}
+	for _, tc := range []struct {
+		width, height int
+		want          []string
+	}{
+		{12, 3, []string{"one\ntwo", "Chapter II\n\nbody"}},
+		{12, 4, []string{"one\ntwo", "Chapter II\n\nbody"}},
+		{7, 4, []string{"one\ntwo", "Chapter\nII\n\nbody"}},
+		{12, 5, []string{"one\ntwo\nChapter II\n\nbody"}},
+		{12, 1, []string{"one", "two", "Chapter II", "body"}},
+	} {
+		r.paginate(tc.width, tc.height, 2, Theme{ParagraphSpacing: 1, Chapter: ChapterStyle{SpaceBelow: 1}})
+		if r.totalPages != len(tc.want) {
+			t.Fatalf("height %d: got %d pages, want %d", tc.height, r.totalPages, len(tc.want))
+		}
+		for i, want := range tc.want {
+			if got := r.pageText(i+1, tc.width); got != want {
+				t.Fatalf("height %d, page %d: got %q, want %q", tc.height, i+1, got, want)
+			}
+		}
+	}
+}
+
+func TestChapterMarginsMoveWithTitle(t *testing.T) {
+	r := reader{sourceLines: []sourceLine{
+		{text: "Intro"},
+		{text: "Part", chapter: true, chapterStart: true, chapterEnd: true, spaceBefore: true},
+		{text: "Body", spaceBefore: true},
+	}}
+	theme := Theme{ParagraphSpacing: 3, Chapter: ChapterStyle{SpaceAbove: 2, SpaceBelow: 1}}
+	r.paginate(20, 5, 2, theme)
+	if r.totalPages != 2 || r.pageText(1, 20) != "Intro" || r.pageText(2, 20) != "\n\nPart\n\nBody" {
+		t.Fatalf("unexpected pages: %q / %q", r.pageText(1, 20), r.pageText(2, 20))
+	}
+	theme.Chapter = ChapterStyle{}
+	r.paginate(20, 5, 2, theme)
+	if got := r.pageText(1, 20); got != "Intro\nPart\nBody" {
+		t.Fatalf("unexpected page with zero chapter margins: %q", got)
 	}
 }

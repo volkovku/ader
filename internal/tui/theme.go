@@ -17,8 +17,31 @@ func (p Padding) fit(width, height int) Padding {
 	return p
 }
 
+type Alignment uint8
+
+const (
+	AlignLeft Alignment = iota
+	AlignCenter
+	AlignRight
+)
+
+type ChapterStyle struct {
+	Color                  gocui.Attribute
+	Uppercase              bool
+	Alignment              Alignment
+	Prefix, Suffix         string
+	SpaceAbove, SpaceBelow int // Blank rows around the complete chapter title.
+}
+
+var defaultChapterStyle = ChapterStyle{
+	Color: gocui.ColorYellow, Uppercase: true, Alignment: AlignCenter,
+	Prefix: "--== ", Suffix: " ==--",
+	SpaceAbove: 2, SpaceBelow: 1,
+}
+
 // Theme defines the appearance of the reader.
 type Theme struct {
+	Chapter          ChapterStyle
 	PagePadding      Padding
 	ParagraphIndent  int // Terminal cells before the first line of a paragraph.
 	ParagraphSpacing int // Blank rows between paragraphs.
@@ -38,6 +61,7 @@ const darkGray gocui.Attribute = 1 + 240 // #585858
 // The reader starts with the first theme and cycles through the rest with t.
 var themes = [...]Theme{
 	{
+		Chapter:         defaultChapterStyle,
 		ShowPageNumbers: true, PageNumberColor: darkGray,
 		ParagraphSpacing: 1,
 		ParagraphIndent:  2,
@@ -47,6 +71,7 @@ var themes = [...]Theme{
 		FooterBackground: gocui.ColorBlack, FooterText: gocui.ColorWhite,
 	},
 	{
+		Chapter:         defaultChapterStyle,
 		ShowPageNumbers: true, PageNumberColor: darkGray,
 		ParagraphSpacing: 1,
 		ParagraphIndent:  2,

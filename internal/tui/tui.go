@@ -15,9 +15,12 @@ type reader struct {
 	sourceLines      []sourceLine
 	paragraphSpacing int
 	paragraphIndent  int
+	chapterStyle     ChapterStyle
+	wrapped          []line
 	lines            []line
 	pageWidth        int
 	pageRows         int
+	pageStarts       []int
 	visible          int
 	spread           bool
 	themeIndex       int
@@ -131,12 +134,12 @@ func (r *reader) layout(g *gocui.Gui) error {
 		v.Frame = false
 		v.FgColor, v.BgColor = theme.PageText, theme.PageBackground
 		if r.loaded {
+			textWidth, textHeight := v.Size()
 			if i == 0 {
-				textWidth, textHeight := v.Size()
 				r.paginate(textWidth, textHeight, pages, theme)
 			}
 			v.Clear()
-			fmt.Fprint(v, r.pageText(r.currentPage+i))
+			fmt.Fprint(v, r.pageText(r.currentPage+i, textWidth))
 		} else if i == 0 && err == gocui.ErrUnknownView {
 			fmt.Fprint(v, "No book open")
 		}

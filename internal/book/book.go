@@ -35,6 +35,7 @@ const (
 	Verse
 	List
 	ListItem
+	ChapterTitle // Contains the heading blocks of one chapter.
 )
 
 // Block holds either ordered Children (sections, quotations and lists) or
