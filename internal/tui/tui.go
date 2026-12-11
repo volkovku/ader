@@ -4,17 +4,25 @@ import (
 	"fmt"
 	"strings"
 
+	"ader/internal/book"
+
 	"github.com/jroimartin/gocui"
 )
 
 type reader struct {
+	loaded      bool
+	text        string
+	lines       []line
+	pageWidth   int
+	pageRows    int
+	visible     int
 	spread      bool
 	light       bool
 	currentPage int
 	totalPages  int
 }
 
-func Run() error {
+func Run(b *book.Book) error {
 	g, err := gocui.NewGui(gocui.OutputNormal)
 	if err != nil {
 		return err
@@ -22,6 +30,10 @@ func Run() error {
 	defer g.Close()
 
 	r := &reader{spread: true}
+	if b != nil {
+		r.loaded = true
+		r.text = readingText(b)
+	}
 	g.SetManagerFunc(r.layout)
 	for _, key := range []any{'q', gocui.KeyCtrlC} {
 		if err := g.SetKeybinding("", key, gocui.ModNone, quit); err != nil {
@@ -33,6 +45,23 @@ func Run() error {
 	}
 	if err := g.SetKeybinding("", 't', gocui.ModNone, r.toggleTheme); err != nil {
 		return err
+	}
+	for _, key := range []gocui.Key{gocui.KeyArrowRight, gocui.KeyPgdn, gocui.KeyArrowLeft, gocui.KeyPgup} {
+		step := 1
+		if key == gocui.KeyArrowLeft || key == gocui.KeyPgup {
+			step = -1
+		}
+		if err := g.SetKeybinding("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
+			if r.currentPage > 0 {
+				next := max(1, r.currentPage+step*r.visible)
+				if next <= r.totalPages {
+					r.currentPage = next
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	if err := g.MainLoop(); err != gocui.ErrQuit {
 		return err
@@ -68,6 +97,13 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if w < 5 || pageHeight < 3 {
 		pages = 0
 	}
+	if r.loaded && pages > 0 {
+		width := min(72, w-2)
+		if pages == 2 {
+			width = w / 2
+		}
+		r.paginate(width-2, pageHeight-2, pages)
+	}
 	names := []string{"left", "right"}
 	for i, name := range names {
 		if i >= pages {
@@ -93,7 +129,10 @@ func (r *reader) layout(g *gocui.Gui) error {
 		}
 		v.Frame = false
 		v.FgColor, v.BgColor = g.FgColor, g.BgColor
-		if i == 0 && err == gocui.ErrUnknownView {
+		if r.loaded {
+			v.Clear()
+			fmt.Fprint(v, r.pageText(r.currentPage+i))
+		} else if i == 0 && err == gocui.ErrUnknownView {
 			fmt.Fprint(v, "No book open")
 		}
 	}
@@ -116,7 +155,10 @@ func (r *reader) layout(g *gocui.Gui) error {
 }
 
 func (r *reader) footerLine(width int) string {
-	const controls = "l Layout  t Theme  q Quit"
+	controls := "l Layout  t Theme  q Quit"
+	if r.loaded {
+		controls = "PgUp/PgDn Turn  " + controls
+	}
 	progress := ""
 	if r.totalPages > 0 {
 		progress = fmt.Sprintf("[%d/%d]", r.currentPage, r.totalPages)
