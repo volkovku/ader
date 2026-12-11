@@ -2,6 +2,7 @@ package tui
 
 import (
 	"ader/internal/book"
+	"github.com/jroimartin/gocui"
 	"testing"
 )
 
@@ -112,5 +113,43 @@ func TestChapterMarginsMoveWithTitle(t *testing.T) {
 	r.paginate(20, 5, 2, theme)
 	if got := r.pageText(1, 20); got != "Intro\nPart\nBody" {
 		t.Fatalf("unexpected page with zero chapter margins: %q", got)
+	}
+}
+
+func TestParagraphAlignmentAndColor(t *testing.T) {
+	b := book.Book{Contents: []book.Block{
+		{Kind: book.Heading, Inlines: []book.Inline{{Text: "Title"}}},
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "а б в длинное"}, {Kind: book.LineBreak}, {Text: "г д"}}},
+	}}
+	r := reader{sourceLines: readingLines(&b)}
+	theme := Theme{ParagraphIndent: 2, Paragraph: ParagraphStyle{Alignment: AlignJustify}}
+	r.paginate(10, 2, 2, theme)
+	if got := r.pageText(1, 10); got != "Title\n  а   б  в" {
+		t.Fatalf("justified first line: %q", got)
+	}
+	if got := r.pageText(2, 10); got != "длинное\nг д" {
+		t.Fatalf("final lines: %q", got)
+	}
+	theme.Paragraph = ParagraphStyle{Alignment: AlignRight, Color: gocui.ColorRed}
+	r.paginate(10, 2, 2, theme)
+	if got := r.pageText(2, 10); got != "\x1b[38;5;1m   длинное\x1b[0m\n\x1b[38;5;1m       г д\x1b[0m" {
+		t.Fatalf("right-aligned colored text: %q", got)
+	}
+}
+
+func TestDialogueSpacing(t *testing.T) {
+	for _, mark := range []string{"-", "–", "—"} {
+		for _, tc := range []struct{ input, firstLine string }{
+			{"   я тут длинное", " я   тут"},
+			{"    привет длинное", " привет"},
+			{"привет длинное", "привет"},
+		} {
+			b := book.Book{Contents: []book.Block{{Kind: book.Paragraph, Inlines: []book.Inline{{Text: mark + tc.input}}}}}
+			r := reader{sourceLines: readingLines(&b)}
+			r.paginate(11, 1, 1, Theme{ParagraphIndent: 2, Paragraph: ParagraphStyle{Alignment: AlignJustify}})
+			if got, want := r.pageText(1, 11), "  "+mark+tc.firstLine; got != want {
+				t.Errorf("first line = %q, want %q", got, want)
+			}
+		}
 	}
 }

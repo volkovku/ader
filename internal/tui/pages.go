@@ -17,6 +17,7 @@ type sourceLine struct {
 	text                              string
 	spaceBefore                       bool
 	paragraphStart                    bool
+	paragraph                         bool
 }
 
 func readingLines(b *book.Book) []sourceLine {
@@ -50,7 +51,7 @@ func readingLines(b *book.Book) []sourceLine {
 			var p strings.Builder
 			flush := func() {
 				text := strings.Join(strings.Fields(p.String()), " ")
-				lines = append(lines, sourceLine{text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart})
+				lines = append(lines, sourceLine{text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
 				spaceBefore = false
 				paragraphStart = false
 				p.Reset()
@@ -76,10 +77,13 @@ func readingLines(b *book.Book) []sourceLine {
 }
 
 type line struct {
-	chapterStart bool
-	chapter      bool
-	offset       int
-	text         string
+	startsSourceLine bool
+	paragraph        bool
+	continues        bool
+	chapterStart     bool
+	chapter          bool
+	offset           int
+	text             string
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
@@ -144,7 +148,7 @@ func wrap(source []sourceLine, width, spacing, indent int, chapter ChapterStyle)
 				position = offset + min(sourceRunes, max(0, renderedRunes-prefixRunes))
 				renderedRunes += utf8.RuneCountInString(paragraph[start:next])
 			}
-			lines = append(lines, line{offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0})
+			lines = append(lines, line{startsSourceLine: start == 0, offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0, paragraph: row.paragraph, continues: next < len(paragraph)})
 			padding = 0
 			start = next
 		}
@@ -222,6 +226,7 @@ func pageBoundaries(lines []line, height int) []int {
 
 func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.visible = visible
+	r.paragraphStyle = theme.Paragraph
 	spacing := max(0, theme.ParagraphSpacing)
 	indent := max(0, theme.ParagraphIndent)
 	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent || theme.Chapter != r.chapterStyle
@@ -249,6 +254,48 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.currentPage = sort.Search(len(r.pageStarts), func(i int) bool { return r.pageStarts[i] > index })
 }
 
+func (l line) aligned(width int, alignment Alignment) string {
+	text := l.text
+	free := width - runewidth.StringWidth(text)
+	if free <= 0 {
+		return text
+	}
+	switch alignment {
+	case AlignCenter:
+		return strings.Repeat(" ", free/2) + text
+	case AlignRight:
+		return strings.Repeat(" ", free) + text
+	case AlignJustify:
+		if l.paragraph && l.continues {
+			words := strings.TrimLeft(text, " ")
+			if l.startsSourceLine {
+				mark, size := utf8.DecodeRuneInString(words)
+				if strings.ContainsRune("-–—", mark) && strings.HasPrefix(words[size:], " ") {
+					words = words[size+1:]
+				}
+			}
+			gaps := strings.Count(words, " ")
+			if gaps > 0 {
+				var out strings.Builder
+				out.WriteString(text[:len(text)-len(words)])
+				extra, remainder := free/gaps, free%gaps
+				for _, ch := range words {
+					out.WriteRune(ch)
+					if ch == ' ' {
+						out.WriteString(strings.Repeat(" ", extra))
+						if remainder > 0 {
+							out.WriteByte(' ')
+							remainder--
+						}
+					}
+				}
+				return out.String()
+			}
+		}
+	}
+	return text
+}
+
 func (r *reader) pageText(page, width int) string {
 	if page < 1 || page > r.totalPages {
 		return ""
@@ -256,17 +303,17 @@ func (r *reader) pageText(page, width int) string {
 	var rows []string
 	for _, line := range r.lines[r.pageStarts[page-1]:r.pageStarts[page]] {
 		text := line.text
-		if line.chapter {
-			free := max(0, width-runewidth.StringWidth(text))
-			switch r.chapterStyle.Alignment {
-			case AlignCenter:
-				text = strings.Repeat(" ", free/2) + text
-			case AlignRight:
-				text = strings.Repeat(" ", free) + text
-			}
-			if color := r.chapterStyle.Color; color != gocui.ColorDefault {
-				text = fmt.Sprintf("\x1b[38;5;%dm%s\x1b[0m", color-1, text)
-			}
+		var color gocui.Attribute
+		switch {
+		case line.chapter:
+			text = line.aligned(width, r.chapterStyle.Alignment)
+			color = r.chapterStyle.Color
+		case line.paragraph:
+			text = line.aligned(width, r.paragraphStyle.Alignment)
+			color = r.paragraphStyle.Color
+		}
+		if color != gocui.ColorDefault {
+			text = fmt.Sprintf("\x1b[38;5;%dm%s\x1b[0m", color-1, text)
 		}
 		rows = append(rows, text)
 	}

@@ -23,7 +23,13 @@ const (
 	AlignLeft Alignment = iota
 	AlignCenter
 	AlignRight
+	AlignJustify
 )
+
+type ParagraphStyle struct {
+	Color     gocui.Attribute // ColorDefault inherits the page text color.
+	Alignment Alignment
+}
 
 type ChapterStyle struct {
 	Color                  gocui.Attribute
@@ -42,6 +48,7 @@ var defaultChapterStyle = ChapterStyle{
 // Theme defines the appearance of the reader.
 type Theme struct {
 	Chapter          ChapterStyle
+	Paragraph        ParagraphStyle
 	PagePadding      Padding
 	ParagraphIndent  int // Terminal cells before the first line of a paragraph.
 	ParagraphSpacing int // Blank rows between paragraphs.
@@ -62,6 +69,7 @@ const darkGray gocui.Attribute = 1 + 240 // #585858
 var themes = [...]Theme{
 	{
 		Chapter:         defaultChapterStyle,
+		Paragraph:       ParagraphStyle{Alignment: AlignJustify},
 		ShowPageNumbers: true, PageNumberColor: darkGray,
 		ParagraphSpacing: 1,
 		ParagraphIndent:  2,
@@ -72,6 +80,7 @@ var themes = [...]Theme{
 	},
 	{
 		Chapter:         defaultChapterStyle,
+		Paragraph:       ParagraphStyle{Alignment: AlignJustify},
 		ShowPageNumbers: true, PageNumberColor: darkGray,
 		ParagraphSpacing: 1,
 		ParagraphIndent:  2,

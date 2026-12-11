@@ -16,6 +16,7 @@ type reader struct {
 	paragraphSpacing int
 	paragraphIndent  int
 	chapterStyle     ChapterStyle
+	paragraphStyle   ParagraphStyle
 	wrapped          []line
 	lines            []line
 	pageWidth        int
