@@ -31,6 +31,21 @@ type ParagraphStyle struct {
 	Alignment Alignment
 }
 
+type TitleStyle struct {
+	Indent    int // Cells from the aligned edge. Centered text uses the full width.
+	Color     gocui.Attribute
+	Alignment Alignment
+}
+
+func (s TitleStyle) edgeIndent(width int) int {
+	if s.Alignment == AlignLeft || s.Alignment == AlignRight {
+		return min(max(0, s.Indent), max(0, width-1))
+	}
+	return 0
+}
+
+var defaultTitleStyle = TitleStyle{Indent: 3, Color: gocui.ColorYellow, Alignment: AlignCenter}
+
 type ChapterStyle struct {
 	Color                  gocui.Attribute
 	Uppercase              bool
@@ -47,19 +62,20 @@ var defaultChapterStyle = ChapterStyle{
 
 // Theme defines the appearance of the reader.
 type Theme struct {
-	Chapter          ChapterStyle
-	Paragraph        ParagraphStyle
-	PagePadding      Padding
-	ParagraphIndent  int // Terminal cells before the first line of a paragraph.
-	ParagraphSpacing int // Blank rows between paragraphs.
-	ShowPageNumbers  bool
-	PageNumberColor  gocui.Attribute
-	Background       gocui.Attribute
-	PageBackground   gocui.Attribute
-	PageText         gocui.Attribute
-	PageBorder       gocui.Attribute
-	FooterBackground gocui.Attribute
-	FooterText       gocui.Attribute // Also used for the footer border.
+	Author, BookTitle TitleStyle
+	Chapter           ChapterStyle
+	Paragraph         ParagraphStyle
+	PagePadding       Padding
+	ParagraphIndent   int // Terminal cells before the first line of a paragraph.
+	ParagraphSpacing  int // Blank rows between paragraphs.
+	ShowPageNumbers   bool
+	PageNumberColor   gocui.Attribute
+	Background        gocui.Attribute
+	PageBackground    gocui.Attribute
+	PageText          gocui.Attribute
+	PageBorder        gocui.Attribute
+	FooterBackground  gocui.Attribute
+	FooterText        gocui.Attribute // Also used for the footer border.
 }
 
 // The 256-color palette uses one-based color attributes in gocui.
@@ -68,6 +84,7 @@ const darkGray gocui.Attribute = 1 + 240 // #585858
 // The reader starts with the first theme and cycles through the rest with t.
 var themes = [...]Theme{
 	{
+		Author: defaultTitleStyle, BookTitle: defaultTitleStyle,
 		Chapter:         defaultChapterStyle,
 		Paragraph:       ParagraphStyle{Alignment: AlignJustify},
 		ShowPageNumbers: true, PageNumberColor: darkGray,
@@ -79,6 +96,7 @@ var themes = [...]Theme{
 		FooterBackground: gocui.ColorBlack, FooterText: gocui.ColorWhite,
 	},
 	{
+		Author: defaultTitleStyle, BookTitle: defaultTitleStyle,
 		Chapter:         defaultChapterStyle,
 		Paragraph:       ParagraphStyle{Alignment: AlignJustify},
 		ShowPageNumbers: true, PageNumberColor: darkGray,

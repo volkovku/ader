@@ -96,7 +96,14 @@ func decode(input io.Reader) (*book.Book, error) {
 			b.Authors = append(b.Authors, name)
 		}
 	}
-	for _, blocks := range doc.Bodies {
+	for i, blocks := range doc.Bodies {
+		if i > 0 {
+			for j := range blocks {
+				if blocks[j].Kind == book.TitlePage {
+					blocks[j].Kind = book.Section
+				}
+			}
+		}
 		b.Contents = append(b.Contents, blocks...)
 	}
 	b.Resources = make(map[string]book.Resource, len(doc.Binaries))
@@ -155,6 +162,8 @@ func readBlocks(d *xml.Decoder, parent string, kind book.BlockKind, depth int) (
 					childKind = book.Heading
 					if parent == "section" {
 						b.Kind = book.ChapterTitle
+					} else if parent == "body" {
+						b.Kind = book.TitlePage
 					}
 				case "cite", "epigraph":
 					b.Kind = book.Quotation

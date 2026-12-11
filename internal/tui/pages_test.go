@@ -3,6 +3,7 @@ package tui
 import (
 	"ader/internal/book"
 	"github.com/jroimartin/gocui"
+	"strings"
 	"testing"
 )
 
@@ -151,5 +152,29 @@ func TestDialogueSpacing(t *testing.T) {
 				t.Errorf("first line = %q, want %q", got, want)
 			}
 		}
+	}
+}
+
+func TestBookTitleAndAuthor(t *testing.T) {
+	b := book.Book{Authors: []string{"Emily Brontë"}, Title: "Wuthering Heights"}
+	b.Contents = []book.Block{{Kind: book.TitlePage, Children: []book.Block{
+		{Kind: book.Heading, Inlines: []book.Inline{{Text: "E. Brontë"}}},
+		{Kind: book.Heading, Inlines: []book.Inline{{Text: b.Title}}},
+	}}}
+	r := reader{sourceLines: readingLines(&b)}
+	if len(r.sourceLines) != 2 || r.sourceLines[0].text != "E. Brontë" {
+		t.Fatalf("printed title page: %+v", r.sourceLines)
+	}
+	b.Contents = nil
+	r.sourceLines = readingLines(&b)
+	theme := Theme{Author: TitleStyle{Indent: 3, Color: gocui.ColorRed, Alignment: AlignRight}, BookTitle: TitleStyle{Indent: 9, Alignment: AlignCenter}}
+	r.paginate(20, 10, 1, theme)
+	if got := r.pageText(1, 20); got != "\x1b[38;5;1m     Emily Brontë\x1b[0m\n Wuthering Heights" {
+		t.Fatalf("metadata title page: %q", got)
+	}
+	theme.Author = TitleStyle{Alignment: AlignLeft, Indent: 3}
+	r.paginate(9, 10, 1, theme)
+	if got := r.pageText(1, 9); !strings.HasPrefix(got, "   Emily\n   Brontë\n") {
+		t.Fatalf("wrapped author: %q", got)
 	}
 }

@@ -11,22 +11,23 @@ import (
 )
 
 type reader struct {
-	loaded           bool
-	sourceLines      []sourceLine
-	paragraphSpacing int
-	paragraphIndent  int
-	chapterStyle     ChapterStyle
-	paragraphStyle   ParagraphStyle
-	wrapped          []line
-	lines            []line
-	pageWidth        int
-	pageRows         int
-	pageStarts       []int
-	visible          int
-	spread           bool
-	themeIndex       int
-	currentPage      int
-	totalPages       int
+	loaded                      bool
+	sourceLines                 []sourceLine
+	paragraphSpacing            int
+	paragraphIndent             int
+	authorStyle, bookTitleStyle TitleStyle
+	chapterStyle                ChapterStyle
+	paragraphStyle              ParagraphStyle
+	wrapped                     []line
+	lines                       []line
+	pageWidth                   int
+	pageRows                    int
+	pageStarts                  []int
+	visible                     int
+	spread                      bool
+	themeIndex                  int
+	currentPage                 int
+	totalPages                  int
 }
 
 func Run(b *book.Book) error {

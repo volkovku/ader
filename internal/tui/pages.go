@@ -12,7 +12,16 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
+type titleRole uint8
+
+const (
+	ordinaryText titleRole = iota
+	authorText
+	bookTitleText
+)
+
 type sourceLine struct {
+	titleRole                         titleRole
 	chapter, chapterStart, chapterEnd bool
 	text                              string
 	spaceBefore                       bool
@@ -23,9 +32,18 @@ type sourceLine struct {
 func readingLines(b *book.Book) []sourceLine {
 	var lines []sourceLine
 	var previousKind book.BlockKind
+	hasTitlePage := false
 	var visit func([]book.Block)
 	visit = func(blocks []book.Block) {
 		for _, block := range blocks {
+			if block.Kind == book.TitlePage {
+				first := len(lines)
+				visit(block.Children)
+				printed := titlePageLines(b, lines[first:])
+				lines = append(lines[:first], printed...)
+				hasTitlePage = true
+				continue
+			}
 			if block.Kind == book.ChapterTitle {
 				first := len(lines)
 				visit(block.Children)
@@ -73,10 +91,58 @@ func readingLines(b *book.Book) []sourceLine {
 		}
 	}
 	visit(b.Contents)
+	if !hasTitlePage {
+		lines = append(titlePageLines(b, nil), lines...)
+	}
 	return lines
 }
 
+// Prefer the printed title page: a byline may use a different spelling from
+// the catalog metadata. Fall back to metadata when the printed field is absent.
+func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
+	title := strings.Join(strings.Fields(b.Title), " ")
+	titleIndex := -1
+	for i, row := range printed {
+		if title != "" && strings.EqualFold(row.text, title) {
+			titleIndex = i
+			break
+		}
+	}
+	var result []sourceLine
+	hasAuthor, hasTitle := false, false
+	for i, row := range printed {
+		if row.text == "" {
+			result = append(result, row)
+			continue
+		}
+		role := bookTitleText
+		if titleIndex >= 0 && i < titleIndex {
+			role = authorText
+		}
+		for _, author := range b.Authors {
+			if strings.EqualFold(row.text, strings.Join(strings.Fields(author), " ")) {
+				role = authorText
+				break
+			}
+		}
+		result = append(result, sourceLine{text: row.text, titleRole: role})
+		hasAuthor = hasAuthor || role == authorText
+		hasTitle = hasTitle || role == bookTitleText
+	}
+	if !hasAuthor {
+		authors := strings.Join(strings.Fields(strings.Join(b.Authors, ", ")), " ")
+		if authors != "" {
+			result = append([]sourceLine{{text: authors, titleRole: authorText}}, result...)
+		}
+	}
+	if !hasTitle && title != "" {
+		result = append(result, sourceLine{text: title, titleRole: bookTitleText})
+	}
+	return result
+}
+
 type line struct {
+	titleRole        titleRole
 	startsSourceLine bool
 	paragraph        bool
 	continues        bool
@@ -87,13 +153,21 @@ type line struct {
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
-func wrap(source []sourceLine, width, spacing, indent int, chapter ChapterStyle) []line {
+func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 	if len(source) == 0 {
 		return []line{{}}
 	}
+	chapter := theme.Chapter
 	var lines []line
 	offset := 0
 	for i, row := range source {
+		lineWidth := width
+		switch row.titleRole {
+		case authorText:
+			lineWidth -= theme.Author.edgeIndent(width)
+		case bookTitleText:
+			lineWidth -= theme.BookTitle.edgeIndent(width)
+		}
 		if row.spaceBefore && !row.chapterStart && (i == 0 || !source[i-1].chapterEnd) {
 			for i := 0; i < spacing; i++ {
 				lines = append(lines, line{offset: offset - 1})
@@ -132,7 +206,7 @@ func wrap(source []sourceLine, width, spacing, indent int, chapter ChapterStyle)
 					space = end
 				}
 				size := max(1, runewidth.RuneWidth(ch))
-				if end > start && cells+size > width {
+				if end > start && cells+size > lineWidth {
 					break
 				}
 				end += n
@@ -148,7 +222,7 @@ func wrap(source []sourceLine, width, spacing, indent int, chapter ChapterStyle)
 				position = offset + min(sourceRunes, max(0, renderedRunes-prefixRunes))
 				renderedRunes += utf8.RuneCountInString(paragraph[start:next])
 			}
-			lines = append(lines, line{startsSourceLine: start == 0, offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0, paragraph: row.paragraph, continues: next < len(paragraph)})
+			lines = append(lines, line{titleRole: row.titleRole, startsSourceLine: start == 0, offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0, paragraph: row.paragraph, continues: next < len(paragraph)})
 			padding = 0
 			start = next
 		}
@@ -229,7 +303,7 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.paragraphStyle = theme.Paragraph
 	spacing := max(0, theme.ParagraphSpacing)
 	indent := max(0, theme.ParagraphIndent)
-	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent || theme.Chapter != r.chapterStyle
+	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent || theme.Chapter != r.chapterStyle || theme.Author != r.authorStyle || theme.BookTitle != r.bookTitleStyle
 	if !rewrap && height == r.pageRows {
 		return
 	}
@@ -241,7 +315,8 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 		r.paragraphSpacing = spacing
 		r.paragraphIndent = indent
 		r.chapterStyle = theme.Chapter
-		r.wrapped = wrap(r.sourceLines, width, spacing, indent, theme.Chapter)
+		r.authorStyle, r.bookTitleStyle = theme.Author, theme.BookTitle
+		r.wrapped = wrap(r.sourceLines, width, spacing, indent, theme)
 	}
 	r.pageWidth, r.pageRows = width, height
 	r.lines = spaceChapterTitles(r.wrapped, height, theme.Chapter)
@@ -305,6 +380,17 @@ func (r *reader) pageText(page, width int) string {
 		text := line.text
 		var color gocui.Attribute
 		switch {
+		case line.titleRole != ordinaryText:
+			style := r.bookTitleStyle
+			if line.titleRole == authorText {
+				style = r.authorStyle
+			}
+			margin := style.edgeIndent(width)
+			text = line.aligned(width-margin, style.Alignment)
+			if style.Alignment == AlignLeft {
+				text = strings.Repeat(" ", margin) + text
+			}
+			color = style.Color
 		case line.chapter:
 			text = line.aligned(width, r.chapterStyle.Alignment)
 			color = r.chapterStyle.Color

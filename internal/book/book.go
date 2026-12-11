@@ -36,6 +36,7 @@ const (
 	List
 	ListItem
 	ChapterTitle // Contains the heading blocks of one chapter.
+	TitlePage    // Contains the primary body title as printed in the book.
 )
 
 // Block holds either ordered Children (sections, quotations and lists) or
