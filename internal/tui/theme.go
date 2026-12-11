@@ -1,0 +1,52 @@
+package tui
+
+import "github.com/jroimartin/gocui"
+
+// Padding measures the space inside a page border in terminal cells.
+type Padding struct {
+	Top, Bottom int
+	Left, Right int
+}
+
+// fit keeps at least one text cell in each dimension.
+func (p Padding) fit(width, height int) Padding {
+	p.Left = min(max(0, p.Left), width-1)
+	p.Right = min(max(0, p.Right), width-1-p.Left)
+	p.Top = min(max(0, p.Top), height-1)
+	p.Bottom = min(max(0, p.Bottom), height-1-p.Top)
+	return p
+}
+
+// Theme defines the appearance of the reader.
+type Theme struct {
+	PagePadding      Padding
+	ShowPageNumbers  bool
+	PageNumberColor  gocui.Attribute
+	Background       gocui.Attribute
+	PageBackground   gocui.Attribute
+	PageText         gocui.Attribute
+	PageBorder       gocui.Attribute
+	FooterBackground gocui.Attribute
+	FooterText       gocui.Attribute // Also used for the footer border.
+}
+
+// The 256-color palette uses one-based color attributes in gocui.
+const darkGray gocui.Attribute = 1 + 240 // #585858
+
+// The reader starts with the first theme and cycles through the rest with t.
+var themes = [...]Theme{
+	{
+		ShowPageNumbers: true, PageNumberColor: darkGray,
+		PagePadding: Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
+		Background:  gocui.ColorBlack, PageBackground: gocui.ColorBlack,
+		PageText: gocui.ColorWhite, PageBorder: gocui.ColorWhite,
+		FooterBackground: gocui.ColorBlack, FooterText: gocui.ColorWhite,
+	},
+	{
+		ShowPageNumbers: true, PageNumberColor: darkGray,
+		PagePadding: Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
+		Background:  gocui.ColorWhite, PageBackground: gocui.ColorWhite,
+		PageText: gocui.ColorBlack, PageBorder: gocui.ColorBlack,
+		FooterBackground: gocui.ColorWhite, FooterText: gocui.ColorBlack,
+	},
+}

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"ader/internal/book"
@@ -17,13 +18,13 @@ type reader struct {
 	pageRows    int
 	visible     int
 	spread      bool
-	light       bool
+	themeIndex  int
 	currentPage int
 	totalPages  int
 }
 
 func Run(b *book.Book) error {
-	g, err := gocui.NewGui(gocui.OutputNormal)
+	g, err := gocui.NewGui(gocui.Output256)
 	if err != nil {
 		return err
 	}
@@ -77,16 +78,14 @@ func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
 }
 
 func (r *reader) toggleTheme(*gocui.Gui, *gocui.View) error {
-	r.light = !r.light
+	r.themeIndex = (r.themeIndex + 1) % len(themes)
 	return nil
 }
 
 func (r *reader) layout(g *gocui.Gui) error {
 	w, h := g.Size()
-	g.FgColor, g.BgColor = gocui.ColorWhite, gocui.ColorBlack
-	if r.light {
-		g.FgColor, g.BgColor = gocui.ColorBlack, gocui.ColorWhite
-	}
+	theme := themes[r.themeIndex]
+	g.FgColor, g.BgColor = theme.PageText, theme.Background
 
 	const footerHeight = 3
 	pageHeight := h - footerHeight
@@ -97,17 +96,10 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if w < 5 || pageHeight < 3 {
 		pages = 0
 	}
-	if r.loaded && pages > 0 {
-		width := min(72, w-2)
-		if pages == 2 {
-			width = w / 2
-		}
-		r.paginate(width-2, pageHeight-2, pages)
-	}
 	names := []string{"left", "right"}
 	for i, name := range names {
 		if i >= pages {
-			for _, view := range []string{name, name + "-frame"} {
+			for _, view := range []string{name, name + "-frame", name + "-number"} {
 				if err := g.DeleteView(view); err != nil && err != gocui.ErrUnknownView {
 					return err
 				}
@@ -120,20 +112,55 @@ func (r *reader) layout(g *gocui.Gui) error {
 			x = i * w / 2
 			width = (i+1)*w/2 - x
 		}
-		if err := drawPageFrame(g, name+"-frame", x, width, pageHeight); err != nil {
+		if err := drawPageFrame(g, name+"-frame", x, width, pageHeight, theme); err != nil {
 			return err
 		}
-		v, err := g.SetView(name, x, 0, x+width-1, pageHeight-1)
+		textBottom := pageHeight - 1
+		showNumber := theme.ShowPageNumbers && r.loaded && pageHeight >= 4
+		if showNumber {
+			textBottom--
+		}
+		padding := theme.PagePadding.fit(width-2, textBottom-1)
+		left, right := x+padding.Left, x+width-1-padding.Right
+		v, err := g.SetView(name, left, padding.Top, right, textBottom-padding.Bottom)
 		if err != nil && err != gocui.ErrUnknownView {
 			return err
 		}
 		v.Frame = false
-		v.FgColor, v.BgColor = g.FgColor, g.BgColor
+		v.FgColor, v.BgColor = theme.PageText, theme.PageBackground
 		if r.loaded {
+			if i == 0 {
+				textWidth, textHeight := v.Size()
+				r.paginate(textWidth, textHeight, pages)
+			}
 			v.Clear()
 			fmt.Fprint(v, r.pageText(r.currentPage+i))
 		} else if i == 0 && err == gocui.ErrUnknownView {
 			fmt.Fprint(v, "No book open")
+		}
+		page := r.currentPage + i
+		numberView := name + "-number"
+		if !showNumber || page > r.totalPages {
+			if err := g.DeleteView(numberView); err != nil && err != gocui.ErrUnknownView {
+				return err
+			}
+			continue
+		}
+		number, err := g.SetView(numberView, left, pageHeight-3, right, pageHeight-1)
+		if err != nil && err != gocui.ErrUnknownView {
+			return err
+		}
+		number.Frame = false
+		number.FgColor, number.BgColor = theme.PageNumberColor, theme.PageBackground
+		number.Clear()
+		numberWidth, _ := number.Size()
+		label := strconv.Itoa(page)
+		if len(label) <= numberWidth {
+			if pages == 1 || i == 1 {
+				fmt.Fprintf(number, "%*s", numberWidth, label)
+			} else {
+				fmt.Fprint(number, label)
+			}
 		}
 	}
 
@@ -142,7 +169,7 @@ func (r *reader) layout(g *gocui.Gui) error {
 		return err
 	}
 	status.Frame = false
-	status.FgColor, status.BgColor = g.FgColor, g.BgColor
+	status.FgColor, status.BgColor = theme.FooterText, theme.FooterBackground
 	status.Clear()
 	if w < 3 || h < footerHeight {
 		fmt.Fprint(status, r.footerLine(w))
@@ -174,13 +201,13 @@ func (r *reader) footerLine(width int) string {
 	return fmt.Sprintf("%-*.*s%s", leftWidth, labelWidth, controls, progress)
 }
 
-func drawPageFrame(g *gocui.Gui, name string, x, width, height int) error {
+func drawPageFrame(g *gocui.Gui, name string, x, width, height int, theme Theme) error {
 	v, err := g.SetView(name, x-1, -1, x+width, height)
 	if err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
 	v.Frame = false
-	v.FgColor, v.BgColor = g.FgColor, g.BgColor
+	v.FgColor, v.BgColor = theme.PageBorder, theme.PageBackground
 	v.Clear()
 	edge := strings.Repeat("─", width-2)
 	middle := "│" + strings.Repeat(" ", width-2) + "│\n"
