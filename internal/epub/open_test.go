@@ -2,11 +2,14 @@ package epub
 
 import (
 	"archive/zip"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"ader/internal/book"
 )
@@ -105,6 +108,29 @@ func TestOpenEPUB2(t *testing.T) {
 	}
 	if target := got.Contents[0].Children[0]; target.Kind != book.Paragraph {
 		t.Fatalf("ordinary text with a different TOC label was formatted as a heading: %+v", target)
+	}
+}
+
+func TestReadMetadataBeforeManifest(t *testing.T) {
+	const prefix = `<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+	  <dc:creator> First Author </dc:creator><dc:title> Book title </dc:title>
+	  <meta property="dcterms:modified">Ignored</meta><dc:creator>Second Author</dc:creator>
+	  </metadata>`
+	want := book.Metadata{Title: "Book title", Authors: []string{"First Author", "Second Author"}}
+	in := io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(errors.New("read past package metadata")))
+	if got, err := readMetadata(in); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("streamed metadata = %+v, error = %v, want %+v", got, err, want)
+	}
+
+	filename := fixture(t, map[string]string{
+		"OPS/book.opf": prefix + "<manifest>",
+	})
+	got, err := ReadMetadata(filename)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("metadata = %+v, error = %v, want %+v", got, err, want)
+	}
+	if _, err := Open(filename); err == nil {
+		t.Fatal("an incomplete book should only be accepted by the metadata reader")
 	}
 }
 

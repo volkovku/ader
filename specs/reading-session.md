@@ -34,7 +34,9 @@ A `page_changed` event has `type`, `book_id`, an integer `position`, and a numer
 
 A `theme_changed` event has `type` and a stable `theme_id`. It applies to the whole reader, including sessions without a book. Previewing or canceling a theme leaves the journal unchanged. Restore the last theme whose ID is supported by the reader.
 
-When replaying the journal, skip malformed lines and events with invalid values. Use the remaining events to restore the reading position and theme.
+A `file_view_changed` event has `type` and a boolean `show_filename`. Restore the last saved file browser view at startup. With no saved view, show authors and titles.
+
+When replaying the journal, skip malformed lines and events with invalid values. Use the remaining events to restore the reading position and preferences.
 
 ## Terminal acceptance checks
 

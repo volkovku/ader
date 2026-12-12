@@ -64,19 +64,74 @@ func TestDirectoryEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	entries, err := directoryEntries(root)
+	for _, fixture := range []struct{ name, author, title string }{
+		{"C.fb2", "Zed", "A title"},
+		{"E.fb2", "ALICE", "zeta"},
+		{"F.fb2", "alice", "Beta"},
+	} {
+		text := "<FictionBook><description><title-info><author><nickname>" + fixture.author + "</nickname></author>" +
+			"<book-title>" + fixture.title + "</book-title></title-info>"
+		if err := os.WriteFile(filepath.Join(root, fixture.name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := directoryEntries(root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []fileEntry{
 		{name: "..", path: filepath.Dir(root), directory: true},
 		{name: "Library", path: filepath.Join(root, "Library"), directory: true},
-		{name: "A.FB2", path: filepath.Join(root, "A.FB2")},
-		{name: "B.zip", path: filepath.Join(root, "B.zip")},
-		{name: "D.EPUB", path: filepath.Join(root, "D.EPUB")},
+		{name: "F.fb2", path: filepath.Join(root, "F.fb2"), author: "alice", title: "Beta", format: "FB2"},
+		{name: "E.fb2", path: filepath.Join(root, "E.fb2"), author: "ALICE", title: "zeta", format: "FB2"},
+		{name: "C.fb2", path: filepath.Join(root, "C.fb2"), author: "Zed", title: "A title", format: "FB2"},
+		{name: "A.FB2", path: filepath.Join(root, "A.FB2"), format: "FB2"},
+		{name: "B.zip", path: filepath.Join(root, "B.zip"), format: "FB2"},
+		{name: "D.EPUB", path: filepath.Join(root, "D.EPUB"), format: "EPUB"},
 	}
 	if !slices.Equal(entries, want) {
 		t.Fatalf("directory entries = %+v, want %+v", entries, want)
+	}
+	dialog := bookDialog{files: entries, filesList: openList{selected: 2}}
+	line := dialog.fileLine(2, 24)
+	if !strings.HasPrefix(line, "alice · Beta") || !strings.HasSuffix(line, " FB2") || runewidth.StringWidth(line) != 24 {
+		t.Fatalf("file row = %q, want metadata on the left and format at the right edge", line)
+	}
+	dialog.setFileView(true)
+	byFilename, err := directoryEntries(root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(dialog.files, byFilename) || dialog.files[0].name != ".." || dialog.files[1].name != "Library" ||
+		dialog.files[2].name != "A.FB2" || dialog.files[dialog.filesList.selected].name != "F.fb2" {
+		t.Fatalf("incorrect filename order or selection: %+v, selected %d", dialog.files, dialog.filesList.selected)
+	}
+	line = dialog.fileLine(dialog.filesList.selected, 24)
+	if !strings.HasPrefix(line, "F.fb2") || !strings.HasSuffix(line, " FB2") || runewidth.StringWidth(line) != 24 {
+		t.Fatalf("file row = %q, want the filename on the left and format at the right edge", line)
+	}
+	dialog.setFileView(false)
+	if !slices.Equal(dialog.files, want) || dialog.filesList.selected != 2 {
+		t.Fatalf("incorrect metadata order or selection after restoring view: %+v, selected %d", dialog.files, dialog.filesList.selected)
+	}
+}
+
+func TestFileScrollKeepsFormatFixed(t *testing.T) {
+	dialog := bookDialog{files: []fileEntry{
+		{name: "book.zip", title: "A\u0301界АДБВГ", format: "FB2"},
+		{name: "other.epub", title: "Another long title", format: "EPUB"},
+	}}
+	const width = 8
+	dialog.fileScroll = &fileScroll{text: dialog.fileLabel(dialog.files[0]), width: fileLabelWidth(width, "FB2")}
+	unfocused := dialog.fileLine(1, width)
+	for _, want := range []string{"A\u0301界А FB2", "界АД FB2", "АДБВ FB2", "ДБВГ FB2", "A\u0301界А FB2"} {
+		if got := dialog.fileLine(0, width); got != want || runewidth.StringWidth(got) != width {
+			t.Fatalf("scrolling file row = %q, want %q", got, want)
+		}
+		if got := dialog.fileLine(1, width); got != unfocused {
+			t.Fatalf("unfocused file row moved from %q to %q", unfocused, got)
+		}
+		dialog.fileScroll.advance()
 	}
 }
 

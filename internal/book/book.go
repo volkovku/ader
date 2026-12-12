@@ -1,6 +1,12 @@
 // Package book holds the logical content of a book before pagination.
 package book
 
+// Metadata is the bibliographic information needed to list a book.
+type Metadata struct {
+	Title   string
+	Authors []string
+}
+
 // Book contains the content in reading order. Importers assign book-wide IDs
 // so that links can cross source document boundaries.
 type Book struct {

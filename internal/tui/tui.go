@@ -59,6 +59,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 	r := &reader{
 		spread: true, workingDir: workingDir, startDir: startDir,
 		themeIndex: themeIndexForID(startup.ThemeID),
+		opener:     bookDialog{showFilename: startup.ShowFilename},
 	}
 	defer func() {
 		if r.session != nil {
@@ -79,6 +80,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 		return err
 	}
 	defer g.Close()
+	defer r.opener.stopFileScroll()
 	g.InputEsc = true
 
 	g.SetManagerFunc(r.layout)

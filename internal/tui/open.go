@@ -13,6 +13,8 @@ import (
 	"ader/internal/history"
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 const openView = "open-book"
@@ -30,8 +32,9 @@ type openList struct {
 }
 
 type fileEntry struct {
-	name, path string
-	directory  bool
+	name, path            string
+	author, title, format string
+	directory             bool
 }
 
 type bookDialog struct {
@@ -43,6 +46,8 @@ type bookDialog struct {
 	files        []fileEntry
 	recentsList  openList
 	filesList    openList
+	showFilename bool
+	fileScroll   *fileScroll
 	dir, message string
 }
 
@@ -65,7 +70,7 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 	for _, key := range []any{
 		gocui.KeyEsc, gocui.KeyTab, gocui.KeyArrowLeft, gocui.KeyArrowRight,
 		gocui.KeyArrowUp, gocui.KeyArrowDown, gocui.KeyEnter,
-		gocui.KeyBackspace, gocui.KeyBackspace2, 'c', 'h',
+		gocui.KeyBackspace, gocui.KeyBackspace2, 'c', 'h', 'm',
 	} {
 		key := key
 		if err := g.SetKeybinding(openView, key, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
@@ -80,13 +85,15 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 				}
 				d.switchTab(step)
 				r.refreshBookTab()
-			case 'c', 'h':
+			case 'c', 'h', 'm':
 				if d.tab == chaptersTab && d.chapters.searching {
 					d.chapters.query += string(key.(rune))
 				} else if key == 'c' {
 					d.tab = filesTab
 					d.browse(r.workingDir)
-				} else if d.tab == filesTab {
+				} else if d.tab == filesTab && key == 'm' {
+					d.toggleFileView()
+				} else if d.tab == filesTab && key == 'h' {
 					home, err := os.UserHomeDir()
 					if err != nil {
 						d.message = err.Error()
@@ -183,6 +190,7 @@ func (r *reader) closeBookDialog(g *gocui.Gui) error {
 		return nil
 	}
 	r.opener.active = false
+	r.opener.stopFileScroll()
 	if _, err := g.SetCurrentView("status"); err != nil {
 		return err
 	}
@@ -239,19 +247,45 @@ func (r *reader) selectBook(g *gocui.Gui) error {
 }
 
 func (d *bookDialog) browse(path string) {
-	files, err := directoryEntries(path)
+	files, err := directoryEntries(path, d.showFilename)
 	if err != nil {
 		d.message = err.Error()
 		return
 	}
 	if d.dir != path {
 		d.filesList = openList{}
+	} else if d.filesList.selected < len(d.files) {
+		selectedPath := d.files[d.filesList.selected].path
+		if next := slices.IndexFunc(files, func(entry fileEntry) bool { return entry.path == selectedPath }); next >= 0 {
+			d.filesList.selected = next
+		}
 	}
 	d.dir, d.files, d.message = path, files, ""
 	d.filesList.selected = max(0, min(d.filesList.selected, len(files)-1))
 }
 
-func directoryEntries(path string) ([]fileEntry, error) {
+func (d *bookDialog) toggleFileView() {
+	showFilename := !d.showFilename
+	if err := history.SaveFileView(showFilename); err != nil {
+		d.message = err.Error()
+		return
+	}
+	d.setFileView(showFilename)
+}
+
+func (d *bookDialog) setFileView(showFilename bool) {
+	d.showFilename = showFilename
+	d.message = ""
+	d.stopFileScroll()
+	if len(d.files) == 0 {
+		return
+	}
+	selectedPath := d.files[d.filesList.selected].path
+	sortFileEntries(d.files, showFilename)
+	d.filesList.selected = slices.IndexFunc(d.files, func(entry fileEntry) bool { return entry.path == selectedPath })
+}
+
+func directoryEntries(path string, showFilename bool) ([]fileEntry, error) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return nil, err
@@ -274,11 +308,44 @@ func directoryEntries(path string) ([]fileEntry, error) {
 			directories = append(directories, fileEntry{name: entry.Name(), path: filename, directory: true})
 			continue
 		}
-		if mode.IsRegular() && bookfile.Supports(filename) {
-			books = append(books, fileEntry{name: entry.Name(), path: filename})
+		if format := bookfile.Format(filename); mode.IsRegular() && format != "" {
+			entry := fileEntry{name: entry.Name(), path: filename, format: format}
+			if metadata, err := bookfile.ReadMetadata(filename); err == nil {
+				entry.author = strings.Join(metadata.Authors, ", ")
+				entry.title = metadata.Title
+			}
+			books = append(books, entry)
 		}
 	}
-	return append(directories, books...), nil
+	files := append(directories, books...)
+	sortFileEntries(files, showFilename)
+	return files, nil
+}
+
+func sortFileEntries(files []fileEntry, showFilename bool) {
+	firstBook := slices.IndexFunc(files, func(entry fileEntry) bool { return !entry.directory })
+	if firstBook < 0 {
+		return
+	}
+	alphabet := collate.New(language.Und, collate.IgnoreCase)
+	slices.SortStableFunc(files[firstBook:], func(a, b fileEntry) int {
+		if showFilename {
+			return alphabet.CompareString(a.name, b.name)
+		}
+		switch {
+		case a.author == "" && b.author != "":
+			return 1
+		case a.author != "" && b.author == "":
+			return -1
+		}
+		if byAuthor := alphabet.CompareString(a.author, b.author); byAuthor != 0 {
+			return byAuthor
+		}
+		if byTitle := alphabet.CompareString(a.displayTitle(), b.displayTitle()); byTitle != 0 {
+			return byTitle
+		}
+		return alphabet.CompareString(a.name, b.name)
+	})
 }
 
 func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
@@ -292,13 +359,21 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 		return r.closeBookDialog(g)
 	}
 	width, height := min(w, 88), min(h, max(8, h*3/4))
+	if d.tab != filesTab {
+		d.stopFileScroll()
+	}
 	x, y := (w-width)/2, (h-height)/2
 	footer := " Tab Switch  Enter Open  c Launch dir"
 	switch d.tab {
 	case chaptersTab:
 		footer = " Enter - Select │ / Search │ Esc - Close │ Tab Switch "
 	case filesTab:
-		footer += "  h Home  Esc Close "
+		footer += "  h Home  Esc Close"
+		if d.showFilename {
+			footer += "  m Author/title "
+		} else {
+			footer += "  m Filename "
+		}
 	default:
 		footer += "  Esc Close "
 	}
@@ -316,7 +391,7 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 	contentRows := height - 3 // Frame and tabs.
 	if d.tab != chaptersTab {
 		fmt.Fprintln(view, " ")
-		d.drawBookList(view, contentRows-2, theme.PageBorder)
+		d.drawBookList(g, view, contentRows-2, theme.PageBorder)
 		return deleteDialogPane(g, previewView)
 	}
 	previewHeight := min(10, contentRows-2)
@@ -364,13 +439,19 @@ func (d *bookDialog) drawTabs(v *gocui.View) {
 	fmt.Fprintln(v)
 }
 
-func (d *bookDialog) drawBookList(v *gocui.View, rows int, leaderColor gocui.Attribute) {
+func (d *bookDialog) drawBookList(g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute) {
 	w, _ := v.Size()
 	width := w - 2
 	if d.message != "" {
 		rows--
 	}
 	list, count := d.list()
+	if d.tab == filesTab && rows > 0 && count > 0 {
+		entry := d.files[list.selected]
+		d.updateFileScroll(g, entry.path, d.fileLabel(entry), fileLabelWidth(width, entry.format))
+	} else {
+		d.stopFileScroll()
+	}
 	list.top = max(0, min(list.top, list.selected, count-rows), list.selected-rows+1)
 	for row := 0; row < rows; row++ {
 		i := list.top + row
@@ -402,11 +483,50 @@ func (d *bookDialog) drawBookList(v *gocui.View, rows int, leaderColor gocui.Att
 
 func (d *bookDialog) fileLine(i, width int) string {
 	entry := d.files[i]
-	name := displayOpenText(entry.name)
-	if entry.directory {
-		name += string(filepath.Separator)
+	title := d.fileLabel(entry)
+	labelWidth := fileLabelWidth(width, entry.format)
+	if d.fileScroll != nil && i == d.filesList.selected {
+		title = runewidth.Truncate(d.fileScroll.text[d.fileScroll.offset:], labelWidth, "")
+	} else if labelWidth > 0 {
+		title = runewidth.Truncate(title, labelWidth, "…")
+	} else {
+		title = ""
 	}
-	return runewidth.Truncate(name, width, "…")
+	if entry.format == "" {
+		return title
+	}
+	if room := width - len(entry.format); room > 0 {
+		return runewidth.FillRight(title, room) + entry.format
+	}
+	return runewidth.Truncate(entry.format, width, "")
+}
+
+func (d *bookDialog) fileLabel(entry fileEntry) string {
+	if entry.directory {
+		return displayOpenText(entry.name) + string(filepath.Separator)
+	}
+	if d.showFilename {
+		return displayOpenText(entry.name)
+	}
+	title := entry.displayTitle()
+	if entry.author != "" {
+		title = entry.author + " · " + title
+	}
+	return displayOpenText(title)
+}
+
+func fileLabelWidth(width int, format string) int {
+	if format == "" {
+		return width
+	}
+	return max(0, width-len(format)-1)
+}
+
+func (e fileEntry) displayTitle() string {
+	if e.title != "" {
+		return e.title
+	}
+	return e.name
 }
 
 func recentBookColumns(recent history.RecentBook, width int) (string, string, string) {

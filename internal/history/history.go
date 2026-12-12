@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	bookOpened   = "book_opened"
-	pageChanged  = "page_changed"
-	themeChanged = "theme_changed"
+	bookOpened      = "book_opened"
+	pageChanged     = "page_changed"
+	themeChanged    = "theme_changed"
+	fileViewChanged = "file_view_changed"
 )
 
 type event struct {
@@ -31,6 +32,7 @@ type event struct {
 	Position        *int     `json:"position,omitempty"`
 	ProgressPercent *float64 `json:"progress_percent,omitempty"`
 	ThemeID         string   `json:"theme_id,omitempty"`
+	ShowFilename    *bool    `json:"show_filename,omitempty"`
 }
 
 // Session appends history for one book to the shared journal.
@@ -39,9 +41,10 @@ type Session struct {
 	bookID string
 }
 
-// Startup contains the last book path and the last theme supported by the reader.
+// Startup contains the last book path and the reader's saved preferences.
 type Startup struct {
 	BookPath, ThemeID string
+	ShowFilename      bool
 }
 
 func ReadStartup(availableThemes []string) (Startup, error) {
@@ -60,6 +63,8 @@ func readStartup(filename string, availableThemes []string) (Startup, error) {
 			state.BookPath = entry.Path
 		case entry.Type == themeChanged && slices.Contains(availableThemes, entry.ThemeID):
 			state.ThemeID = entry.ThemeID
+		case entry.Type == fileViewChanged:
+			state.ShowFilename = *entry.ShowFilename
 		}
 	})
 	return state, err
@@ -67,20 +72,29 @@ func readStartup(filename string, availableThemes []string) (Startup, error) {
 
 // SaveTheme records a confirmed theme selection independently of any book.
 func SaveTheme(themeID string) error {
+	return savePreference(event{Type: themeChanged, ThemeID: themeID})
+}
+
+// SaveFileView records the file browser's display mode.
+func SaveFileView(showFilename bool) error {
+	return savePreference(event{Type: fileViewChanged, ShowFilename: &showFilename})
+}
+
+func savePreference(entry event) error {
 	filename, err := historyPath()
 	if err != nil {
 		return err
 	}
-	return saveTheme(filename, themeID)
+	return appendPreference(filename, entry)
 }
 
-func saveTheme(filename, themeID string) error {
+func appendPreference(filename string, entry event) error {
 	file, err := openJournal(filename)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	return appendEvent(file, event{Type: themeChanged, ThemeID: themeID})
+	return appendEvent(file, entry)
 }
 
 // RecentBook describes a book and its last recorded progress.
@@ -277,6 +291,8 @@ func (e event) valid() bool {
 			(percent == nil || (*percent >= 0 && *percent <= 100))
 	case themeChanged:
 		return strings.TrimSpace(e.ThemeID) != ""
+	case fileViewChanged:
+		return e.ShowFilename != nil
 	}
 	return false
 }

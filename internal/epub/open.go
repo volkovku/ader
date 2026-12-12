@@ -27,15 +27,16 @@ type manifestItem struct {
 }
 
 type packageDocument struct {
-	XMLName   xml.Name       `xml:"package"`
-	Titles    []string       `xml:"metadata>title"`
-	Authors   []string       `xml:"metadata>creator"`
-	Languages []string       `xml:"metadata>language"`
-	Items     []manifestItem `xml:"manifest>item"`
-	Metadata  []struct {
-		Name    string `xml:"name,attr"`
-		Content string `xml:"content,attr"`
-	} `xml:"metadata>meta"`
+	XMLName  xml.Name `xml:"package"`
+	Metadata struct {
+		displayMetadata
+		Languages  []string `xml:"language"`
+		Properties []struct {
+			Name    string `xml:"name,attr"`
+			Content string `xml:"content,attr"`
+		} `xml:"meta"`
+	} `xml:"metadata"`
+	Items []manifestItem `xml:"manifest>item"`
 	Spine struct {
 		TOC   string `xml:"toc,attr"`
 		Items []struct {
@@ -46,33 +47,44 @@ type packageDocument struct {
 }
 
 type publication struct {
+	archive   *zip.ReadCloser
 	files     map[string]*zip.File
 	encrypted map[string]bool
 }
 
 // Open reads an EPUB archive directly from its ZIP members.
 func Open(filename string) (*book.Book, error) {
-	z, err := zip.OpenReader(filename)
-	if z != nil {
-		defer z.Close()
-	}
+	p, err := openPublication(filename)
 	if err != nil {
 		return nil, err
 	}
-	p := publication{files: make(map[string]*zip.File, len(z.File))}
+	defer p.archive.Close()
+	return p.readBook()
+}
+
+func openPublication(filename string) (*publication, error) {
+	z, err := zip.OpenReader(filename)
+	if err != nil {
+		if z != nil {
+			z.Close()
+		}
+		return nil, err
+	}
+	p := &publication{archive: z, files: make(map[string]*zip.File, len(z.File))}
 	for _, file := range z.File {
 		if file.FileInfo().IsDir() {
 			continue
 		}
 		if p.files[file.Name] != nil {
+			z.Close()
 			return nil, fmt.Errorf("EPUB contains duplicate entry %q", file.Name)
 		}
 		p.files[file.Name] = file
 	}
-	return p.readBook()
+	return p, nil
 }
 
-func (p *publication) readBook() (*book.Book, error) {
+func (p *publication) packageMember() (string, error) {
 	var container struct {
 		XMLName xml.Name `xml:"container"`
 		Roots   []struct {
@@ -80,14 +92,22 @@ func (p *publication) readBook() (*book.Book, error) {
 		} `xml:"rootfiles>rootfile"`
 	}
 	if err := p.readXML("META-INF/container.xml", &container); err != nil {
-		return nil, err
+		return "", err
 	}
 	if len(container.Roots) == 0 {
-		return nil, fmt.Errorf("EPUB container has no package document")
+		return "", fmt.Errorf("EPUB container has no package document")
 	}
 	opf, _, ok := resolveReference("", container.Roots[0].Path)
 	if !ok {
-		return nil, fmt.Errorf("invalid EPUB package path %q", container.Roots[0].Path)
+		return "", fmt.Errorf("invalid EPUB package path %q", container.Roots[0].Path)
+	}
+	return opf, nil
+}
+
+func (p *publication) readBook() (*book.Book, error) {
+	opf, err := p.packageMember()
+	if err != nil {
+		return nil, err
 	}
 	if err := p.readEncryption(); err != nil {
 		return nil, err
@@ -97,14 +117,10 @@ func (p *publication) readBook() (*book.Book, error) {
 		return nil, err
 	}
 
+	metadata := pkg.Metadata.bookMetadata()
 	b := &book.Book{
-		Title: firstText(pkg.Titles), Language: firstText(pkg.Languages),
+		Title: metadata.Title, Authors: metadata.Authors, Language: firstText(pkg.Metadata.Languages),
 		Resources: make(map[string]book.Resource),
-	}
-	for _, name := range pkg.Authors {
-		if name = normalText(name); name != "" {
-			b.Authors = append(b.Authors, name)
-		}
 	}
 	items := make(map[string]manifestItem, len(pkg.Items))
 	mediaTypes := make(map[string]string, len(pkg.Items))
@@ -127,7 +143,7 @@ func (p *publication) readBook() (*book.Book, error) {
 	if item, exists := items[pkg.Spine.TOC]; exists {
 		ncx, _, _ = resolveReference(opf, item.Href)
 	}
-	for _, meta := range pkg.Metadata {
+	for _, meta := range pkg.Metadata.Properties {
 		if b.CoverID == "" && meta.Name == "cover" {
 			b.CoverID, _, _ = resolveReference(opf, items[meta.Content].Href)
 		}
@@ -223,12 +239,7 @@ func (p *publication) openMember(name string) (io.ReadCloser, error) {
 	return in, nil
 }
 
-func (p *publication) readXML(name string, dst any) error {
-	in, err := p.openMember(name)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
+func newXMLDecoder(in io.Reader) *xml.Decoder {
 	decoder := xml.NewDecoder(transform.NewReader(in, unicode.BOMOverride(transform.Nop)))
 	decoder.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
 		if strings.HasPrefix(strings.ToLower(charset), "utf-16") {
@@ -236,6 +247,16 @@ func (p *publication) readXML(name string, dst any) error {
 		}
 		return nil, fmt.Errorf("unsupported EPUB XML charset %q", charset)
 	}
+	return decoder
+}
+
+func (p *publication) readXML(name string, dst any) error {
+	in, err := p.openMember(name)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	decoder := newXMLDecoder(in)
 	if err := decoder.Decode(dst); err != nil {
 		return fmt.Errorf("read EPUB entry %q: %w", name, err)
 	}

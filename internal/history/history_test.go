@@ -213,7 +213,7 @@ func TestRestoreConfirmedTheme(t *testing.T) {
 	dir := t.TempDir()
 	journal := filepath.Join(dir, "ader", "history.jsonl")
 	available := []string{"darcula", "kanagawa-wave"}
-	if err := saveTheme(journal, "darcula"); err != nil {
+	if err := appendPreference(journal, event{Type: themeChanged, ThemeID: "darcula"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(journal)
@@ -233,7 +233,7 @@ func TestRestoreConfirmedTheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	if err := saveTheme(journal, "kanagawa-wave"); err != nil {
+	if err := appendPreference(journal, event{Type: themeChanged, ThemeID: "kanagawa-wave"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := session.SavePosition(42, 20); err != nil {
@@ -246,5 +246,23 @@ func TestRestoreConfirmedTheme(t *testing.T) {
 	want := Startup{BookPath: book, ThemeID: "kanagawa-wave"}
 	if state, err := readStartup(journal, available); err != nil || state != want {
 		t.Fatalf("startup with mixed history = %+v, error = %v, want %+v", state, err, want)
+	}
+}
+
+func TestRestoreFileView(t *testing.T) {
+	journal := filepath.Join(t.TempDir(), "history.jsonl")
+	if state, err := readStartup(journal, nil); err != nil || state.ShowFilename {
+		t.Fatalf("empty history should default to the metadata view: %+v, %v", state, err)
+	}
+	for _, show := range []bool{true, false} {
+		if err := appendPreference(journal, event{Type: fileViewChanged, ShowFilename: &show}); err != nil {
+			t.Fatal(err)
+		}
+		if err := appendPreference(journal, event{Type: fileViewChanged}); err != nil {
+			t.Fatal(err)
+		}
+		if state, err := readStartup(journal, nil); err != nil || state.ShowFilename != show {
+			t.Fatalf("saved filename mode %t, restored %+v, error = %v", show, state, err)
+		}
 	}
 }

@@ -31,7 +31,7 @@ func (b *body) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	return err
 }
 
-func decode(input io.Reader) (*book.Book, error) {
+func newDecoder(input io.Reader) *xml.Decoder {
 	r := bufio.NewReader(input)
 	prefix, _ := r.Peek(2)
 	utf16 := bytes.Equal(prefix, []byte{0xff, 0xfe}) || bytes.Equal(prefix, []byte{0xfe, 0xff})
@@ -46,7 +46,11 @@ func decode(input io.Reader) (*book.Book, error) {
 		}
 		return enc.NewDecoder().Reader(in), nil
 	}
+	return d
+}
 
+func decode(input io.Reader) (*book.Book, error) {
+	d := newDecoder(input)
 	var doc struct {
 		XMLName  xml.Name `xml:"FictionBook"`
 		Title    string   `xml:"description>title-info>book-title"`
@@ -87,15 +91,7 @@ func decode(input io.Reader) (*book.Book, error) {
 		return nil, fmt.Errorf("FB2 document has no body")
 	}
 	b := &book.Book{Title: strings.TrimSpace(doc.Title), Language: strings.TrimSpace(doc.Language), CoverID: strings.TrimPrefix(doc.Cover.Href, "#")}
-	for _, a := range doc.Authors {
-		name := strings.Join(strings.Fields(a.First+" "+a.Middle+" "+a.Last), " ")
-		if name == "" {
-			name = strings.TrimSpace(a.Nickname)
-		}
-		if name != "" {
-			b.Authors = append(b.Authors, name)
-		}
-	}
+	b.Authors = authorNames(doc.Authors)
 	for i, blocks := range doc.Bodies {
 		if i > 0 {
 			for j := range blocks {
@@ -115,6 +111,20 @@ func decode(input io.Reader) (*book.Book, error) {
 		b.Resources[bin.ID] = book.Resource{MediaType: bin.Type, Data: data}
 	}
 	return b, nil
+}
+
+func authorNames(authors []author) []string {
+	var names []string
+	for _, a := range authors {
+		name := strings.Join(strings.Fields(a.First+" "+a.Middle+" "+a.Last), " ")
+		if name == "" {
+			name = strings.TrimSpace(a.Nickname)
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func attr(start xml.StartElement, name string) string {
