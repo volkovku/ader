@@ -12,7 +12,7 @@ A theme controls the appearance of a logical book in either reading layout. Hori
 | TYPE-04 | Author and book title | Give each its own color, alignment and indent. Both default to centered with a configured indent of 3 cells. Left alignment reserves the indent at the left edge, right alignment reserves it at the right edge, and centering uses the full text width. Apply the edge indent to wrapped lines too. |
 | TYPE-05 | Chapter title | Configure color, uppercase conversion, alignment, prefix, suffix and vertical spacing. Defaults are uppercase, centered, prefix `--== `, suffix ` ==--`, 2 blank rows above and 1 below. Lay out the complete title in one line when it fits within 75% of the usable page width, including any affixes. Use affixes only when the decorated title fits on one line. For a longer title, use the fewest lines that fit the limit and balance their widths. Break between words wherever possible and align each line separately. |
 | TYPE-06 | Chapter page break | Keep the complete chapter heading and its margins with the first following text row or complete illustration, including the illustration's margins. If the group fits only on a fresh page, move it there together. Scale down a tall opening illustration to fit with its heading. Reduce heading margins on short pages to make room for opening content. A title taller than a page must still be readable by turning pages. |
-| TYPE-07 | Page numbers and colors | Enable page numbers by default. Configure their color, page and terminal backgrounds, page text, page borders, and footer foreground and background. Use the footer foreground for its frame. Apply the active theme to existing pages when switching. |
+| TYPE-07 | Page numbers and colors | Enable page numbers by default. Configure their color, page and terminal backgrounds, page text, page borders, and dialog foreground and background. Derive progress shades from the terminal background and page text color. Apply the active theme to existing pages when switching. |
 | TYPE-08 | Gruvbox | Provide medium-contrast dark and light variants using the fixed xterm-256 palette. Treat the book title and chapter titles like Markdown H1/H2, subheadings like H3 and quotations like blockquotes. Preserve the book's text and semantic structure while applying these presentation roles. |
 | TYPE-09 | Additional themes | Provide Catppuccin Frappé, Latte, Macchiato, and Mocha, plus Cyberdream, Darcula, Everforest, Kanagawa Wave, Moonfly, Nightfox, Nord, Nordic, One Dark, Rosé Pine, and Tokyo Night alongside the Gruvbox variants. Adapt their colors to the reader's presentation roles using xterm-256 indices. |
 | TYPE-10 | Book images | Show embedded PNG, JPEG and GIF images in FB2 and EPUB books using the Kitty graphics protocol where available, and xterm-256 half-block characters elsewhere. Fit both renderings to the same page area. Place the cover at the start of the book. Center each complete illustration within one page with one empty row above and below when the page has at least three content rows. Keep alternative text when present and preserve text offsets across terminals. Hide images while a dialog is open. |
@@ -29,10 +29,10 @@ These are zero-based xterm indices for the current presets. The earlier yellow t
 | Page text and inherited paragraph color | 223 | 237 |
 | Book title and chapter, bold green | 142 | 100 |
 | Subheading, bold yellow | 214 | 136 |
-| Author and footer foreground | 144 | 241 |
+| Author and dialog foreground | 144 | 241 |
 | Quotation and page number | 245 | 243 |
 | Page border | 241 | 144 |
-| Footer background | 237 | 223 |
+| Dialog background | 237 | 223 |
 
 The additional presets use the four official Catppuccin palettes and the Neovim palettes for Darcula, Kanagawa Wave, Rosé Pine Main, and Tokyo Night's Night variant. [Catppuccin palette](https://catppuccin.com/palette/) · [Darcula palette](https://github.com/xiantang/darcula-dark.nvim/blob/main/colors/themes/darcula.json) · [Kanagawa palette](https://github.com/rebelot/kanagawa.nvim/blob/master/lua/kanagawa/colors.lua) · [Rosé Pine palette](https://rosepinetheme.com/palette/) · [Tokyo Night palette](https://github.com/folke/tokyonight.nvim/blob/main/extras/lua/tokyonight_night.lua)
 

@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -189,12 +188,7 @@ func (r *reader) loadBook(path string) error {
 
 func (r *reader) goToPage(page, position int) error {
 	if r.savePosition != nil {
-		progress := 0.0
-		if r.textLength > 0 {
-			fraction := float64(min(max(0, position), r.textLength)) / float64(r.textLength)
-			progress = math.Round(fraction*10000) / 100
-		}
-		if err := r.savePosition(position, progress); err != nil {
+		if err := r.savePosition(position, progressPercent(r.progressFraction(position))); err != nil {
 			return err
 		}
 	}
@@ -231,12 +225,11 @@ func (r *reader) layout(g *gocui.Gui) error {
 	theme := r.activeTheme()
 	g.FgColor, g.BgColor = theme.PageText, theme.Background
 
-	const footerHeight = 3
-	footerBottom := h
-	if h > footerHeight {
-		footerBottom--
+	progressBottom := h
+	if h > 1 {
+		progressBottom--
 	}
-	pageHeight := footerBottom - footerHeight
+	pageHeight := progressBottom - 1
 	pages := 1
 	if r.spread && w >= 12 {
 		pages = 2
@@ -319,26 +312,19 @@ func (r *reader) layout(g *gocui.Gui) error {
 		}
 	}
 
-	status, err := g.SetView("status", -1, max(0, pageHeight)-1, w, footerBottom)
+	status, err := g.SetView("status", -1, pageHeight-1, w, progressBottom)
 	if err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
 	status.Frame = false
-	status.FgColor, status.BgColor = theme.FooterText, theme.FooterBackground
+	status.FgColor, status.BgColor = theme.FooterText, theme.Background
 	status.Clear()
-	if err := r.drawBookStatus(g, theme, footerBottom < h); err != nil {
+	if pages > 0 {
+		fmt.Fprint(status, r.progressLine(w, theme))
+	}
+	if err := r.drawBookStatus(g, theme, progressBottom < h); err != nil {
 		return err
 	}
-	if w < 3 || h < footerHeight {
-		fmt.Fprint(status, r.footerLine(w))
-		if r.graphics != nil {
-			r.graphics.clear()
-		}
-		return r.closeBookDialog(g)
-	}
-	innerWidth := w - 2
-	edge := strings.Repeat("─", innerWidth)
-	fmt.Fprintf(status, "╭%s╮\n│%s│\n╰%s╯", edge, r.footerLine(innerWidth), edge)
 	if err := r.drawBookDialog(g, theme); err != nil {
 		return err
 	}
@@ -361,27 +347,6 @@ func (r *reader) layout(g *gocui.Gui) error {
 		})
 	}
 	return nil
-}
-
-func (r *reader) footerLine(width int) string {
-	controls := "l Layout  t Theme  q Quit"
-	if r.loaded {
-		controls = "j/k PgUp/PgDn Turn  " + controls
-	}
-	controls = "o Open  " + controls
-	progress := ""
-	if r.totalPages > 0 {
-		progress = fmt.Sprintf("[%d/%d]", r.currentPage, r.totalPages)
-		if len(progress) > width {
-			progress = ""
-		}
-	}
-	leftWidth := width - len(progress)
-	labelWidth := leftWidth
-	if progress != "" {
-		labelWidth = max(0, leftWidth-1)
-	}
-	return fmt.Sprintf("%-*.*s%s", leftWidth, labelWidth, controls, progress)
 }
 
 func drawPageFrame(g *gocui.Gui, name string, x, width, height int, theme Theme) error {

@@ -76,7 +76,7 @@ type Theme struct {
 	SubheadingColor    gocui.Attribute
 	QuotationColor     gocui.Attribute
 	FooterBackground   gocui.Attribute
-	FooterText         gocui.Attribute // Also used for the footer border.
+	FooterText         gocui.Attribute
 }
 
 // themePalette contains zero-based xterm-256 indices for the reader's color roles.

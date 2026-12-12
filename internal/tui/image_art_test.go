@@ -18,7 +18,7 @@ func TestImageArtUsesBothHalvesAndPageBackground(t *testing.T) {
 	pixels.SetNRGBA(8, 5, color.NRGBA{B: 255, A: 255})
 	pixels.SetNRGBA(9, 5, color.NRGBA{G: 255, A: 255})
 	pixels.SetNRGBA(10, 4, color.NRGBA{A: 128})
-	art := imageArtRows(pixels, 3, 1, imageColor{255, 255, 255})
+	art := imageArtRows(pixels, 3, 1, xtermRGB{255, 255, 255})
 	want := "\x1b[38;5;196m\x1b[48;5;21m▀\x1b[38;5;46m\x1b[49m▄\x1b[38;5;244m▀\x1b[0m"
 	if !slices.Equal(art, []string{want}) {
 		t.Fatalf("art = %q, want %q", art, want)
@@ -32,7 +32,7 @@ func TestImageArtSamplesAcrossSourceArea(t *testing.T) {
 			pixels.SetGray(x, y, color.Gray{Y: 255})
 		}
 	}
-	if got := imageArtRows(pixels, 1, 1, imageColor{}); !slices.Equal(got, []string{"\x1b[48;5;244m \x1b[0m"}) {
+	if got := imageArtRows(pixels, 1, 1, xtermRGB{}); !slices.Equal(got, []string{"\x1b[48;5;244m \x1b[0m"}) {
 		t.Fatalf("downscaled art = %q", got)
 	}
 }
