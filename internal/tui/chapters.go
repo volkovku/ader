@@ -184,9 +184,13 @@ func (r *reader) drawChapterPreview(preview *gocui.View, theme Theme) {
 	textWidth := pw - padding.Left - padding.Right
 	textRows := ph - padding.Top - padding.Bottom
 	start := r.chapters[d.selected].source
-	end := min(len(r.sourceLines), start+textRows+1)
+	titleEnd := start
+	if r.sourceLines[start].chapter {
+		titleEnd = chapterTitleEnd(r.sourceLines, start)
+	}
+	end := min(len(r.sourceLines), titleEnd+textRows+1)
 	for _, next := range r.chapters[d.selected+1:] {
-		if next.source > start {
+		if next.source > start && next.source >= titleEnd {
 			end = min(end, next.source)
 			break
 		}

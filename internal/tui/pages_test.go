@@ -72,7 +72,7 @@ func TestRestorePositionInsideWrappedTitle(t *testing.T) {
 		progress = percent
 		return nil
 	}}
-	r.paginate(6, 1, 1, theme)
+	r.paginate(7, 1, 1, theme)
 	if err := r.goToPage(2, r.pagePosition(2)); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestRestorePositionInsideWrappedTitle(t *testing.T) {
 	if reopened.currentPage != 1 {
 		t.Fatalf("page at wider size = %d, want 1", reopened.currentPage)
 	}
-	reopened.paginate(6, 1, 1, theme)
+	reopened.paginate(7, 1, 1, theme)
 	if reopened.currentPage != 2 || reopened.position != saved {
 		t.Fatalf("after returning to original size, page = %d, position = %d", reopened.currentPage, reopened.position)
 	}
@@ -117,13 +117,17 @@ func TestChapterTitle(t *testing.T) {
 	}}
 	r := reader{sourceLines: readingLines(&b)}
 	style := Theme{Chapter: themes[themeIndexForID(defaultThemeID)].Chapter}
-	r.paginate(21, 5, 1, style)
-	if got := r.pageText(1, 21); got != "\n\n\x1b[38;5;142;1m  --== ГЛАВА I ==--\x1b[0m\n\nТекст" {
+	r.paginate(24, 5, 1, style)
+	if got := r.pageText(1, 24); got != "\n\n\x1b[38;5;142;1m   --== ГЛАВА I ==--\x1b[0m\n\nТекст" {
 		t.Fatalf("default chapter style: %q", got)
+	}
+	r.paginate(21, 5, 1, style)
+	if got := r.pageText(1, 21); got != "\n\n\x1b[38;5;142;1m       ГЛАВА I\x1b[0m\n\nТекст" {
+		t.Fatalf("chapter whose frame exceeds the limit: %q", got)
 	}
 	style.Chapter = ChapterStyle{Alignment: AlignRight, Prefix: "[", Suffix: "]"}
 	r.paginate(7, 5, 1, style)
-	if got := r.pageText(1, 7); got != " [Глава\n     I]\nТекст" {
+	if got := r.pageText(1, 7); got != "  Глава\n      I\nТекст" {
 		t.Fatalf("wrapped chapter: %q", got)
 	}
 }
@@ -138,11 +142,11 @@ func TestChapterAtPageBoundary(t *testing.T) {
 		width, height int
 		want          []string
 	}{
-		{12, 3, []string{"one\ntwo", "Chapter II\n\nbody"}},
-		{12, 4, []string{"one\ntwo", "Chapter II\n\nbody"}},
-		{7, 4, []string{"one\ntwo", "Chapter\nII\n\nbody"}},
-		{12, 5, []string{"one\ntwo\nChapter II\n\nbody"}},
-		{12, 1, []string{"one", "two", "Chapter II", "body"}},
+		{14, 3, []string{"one\ntwo", "Chapter II\n\nbody"}},
+		{14, 4, []string{"one\ntwo", "Chapter II\n\nbody"}},
+		{10, 4, []string{"one\ntwo", "Chapter\nII\n\nbody"}},
+		{14, 5, []string{"one\ntwo\nChapter II\n\nbody"}},
+		{14, 1, []string{"one", "two", "Chapter II", "body"}},
 	} {
 		r.paginate(tc.width, tc.height, 2, Theme{ParagraphSpacing: 1, Chapter: ChapterStyle{SpaceBelow: 1}})
 		if r.totalPages != len(tc.want) {

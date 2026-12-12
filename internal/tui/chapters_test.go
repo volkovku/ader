@@ -19,11 +19,11 @@ func TestChapterPageAfterReflow(t *testing.T) {
 		t.Fatalf("unexpected chapters: %+v", entries)
 	}
 	theme := Theme{Chapter: ChapterStyle{SpaceAbove: 1, SpaceBelow: 1}}
-	r.paginate(20, 5, 1, theme)
+	r.paginate(20, 4, 1, theme)
 	if page := r.chapterPage(entries[0]); page != 2 {
 		t.Fatalf("chapter with margins moved to page %d, want 2", page)
 	}
-	r.paginate(20, 6, 1, theme)
+	r.paginate(20, 5, 1, theme)
 	if page := r.chapterPage(entries[0]); page != 1 {
 		t.Fatalf("chapter after reflow is on page %d, want 1", page)
 	}

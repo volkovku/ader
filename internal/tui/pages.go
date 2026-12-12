@@ -177,10 +177,18 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 	if len(source) == 0 {
 		return []line{{}}
 	}
-	chapter := theme.Chapter
 	var lines []line
 	offset := 0
-	for i, row := range source {
+	for i := 0; i < len(source); {
+		row := source[i]
+		if row.chapter {
+			end := chapterTitleEnd(source, i)
+			heading, consumed := wrapChapter(source[i:end], width, offset, theme.Chapter)
+			lines = append(lines, heading...)
+			offset += consumed
+			i = end
+			continue
+		}
 		lineWidth := width
 		switch row.titleRole {
 		case authorText:
@@ -188,26 +196,14 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 		case bookTitleText:
 			lineWidth -= theme.BookTitle.edgeIndent(width)
 		}
-		if row.spaceBefore && !row.chapterStart && (i == 0 || !source[i-1].chapterEnd) {
+		if row.spaceBefore && (i == 0 || !source[i-1].chapterEnd) {
 			for i := 0; i < spacing; i++ {
 				lines = append(lines, line{offset: offset - 1})
 			}
 		}
 		paragraph := row.text
-		if row.chapter && chapter.Uppercase {
-			paragraph = strings.ToUpper(paragraph)
-		}
-		prefixRunes := 0
-		if row.chapterStart {
-			paragraph = chapter.Prefix + paragraph
-			prefixRunes = utf8.RuneCountInString(chapter.Prefix)
-		}
-		if row.chapterEnd {
-			paragraph += chapter.Suffix
-		}
-		chapterSource := row.text
 		if paragraph == "" {
-			lines = append(lines, line{offset: offset, chapter: row.chapter, chapterStart: row.chapterStart})
+			lines = append(lines, line{offset: offset})
 		}
 		padding := 0
 		if row.paragraphStart && paragraph != "" {
@@ -232,23 +228,12 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 			if end < len(paragraph) && space > start {
 				end, next = space, space+1
 			}
-			position := offset + start
-			if row.chapter {
-				// Unicode uppercasing preserves rune count, but can change byte length.
-				position = offset + len(row.text) - len(chapterSource)
-				runes := utf8.RuneCountInString(paragraph[start:next])
-				skip := min(prefixRunes, runes)
-				prefixRunes -= skip
-				for n := skip; n < runes && chapterSource != ""; n++ {
-					_, size := utf8.DecodeRuneInString(chapterSource)
-					chapterSource = chapterSource[size:]
-				}
-			}
-			lines = append(lines, line{subheading: row.subheading, quotation: row.quotation, titleRole: row.titleRole, startsSourceLine: start == 0, offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0, paragraph: row.paragraph, continues: next < len(paragraph)})
+			lines = append(lines, line{subheading: row.subheading, quotation: row.quotation, titleRole: row.titleRole, startsSourceLine: start == 0, offset: offset + start, text: strings.Repeat(" ", padding) + paragraph[start:end], paragraph: row.paragraph, continues: next < len(paragraph)})
 			padding = 0
 			start = next
 		}
 		offset += len(row.text) + 1
+		i++
 	}
 	return lines
 }

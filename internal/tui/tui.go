@@ -237,7 +237,7 @@ func (r *reader) layout(g *gocui.Gui) error {
 				r.paginate(textWidth, textHeight, pages, theme)
 			}
 			v.Clear()
-			fmt.Fprint(v, r.pageText(r.currentPage+i, textWidth))
+			fmt.Fprint(v, paneCells(r.pageText(r.currentPage+i, textWidth)))
 		} else if i == 0 && err == gocui.ErrUnknownView {
 			fmt.Fprint(v, "No book open")
 		}
