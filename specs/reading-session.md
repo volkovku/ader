@@ -39,6 +39,8 @@ A `file_view_changed` event has `type` and a boolean `show_filename`. Restore th
 
 When replaying the journal, skip malformed lines and events with invalid values. Use the remaining events to restore the reading position and preferences.
 
+When a new record would grow the journal beyond 1 MB (1,000,000 bytes), replace it with a compacted JSON Lines file that includes the new record. Retain the latest opening for each distinct book path and the latest reading position for each retained book ID. Retain the latest theme and file view selections. Keep the retained events in their original order and skip malformed records. Serialize journal operations across running instances so compaction preserves concurrent updates.
+
 ## Terminal acceptance checks
 
 1. Launch `go run ./cmd/ader` with an empty history at 81 columns by 24 rows. The spread uses 40 and 41 columns. The empty screen has no page numbers or progress counter, and the bottom row shows the help hint and version.

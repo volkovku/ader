@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -37,8 +39,9 @@ type event struct {
 
 // Session appends history for one book to the shared journal.
 type Session struct {
-	file   *os.File
-	bookID string
+	filename, bookID string
+	mu               sync.Mutex
+	closed           bool
 }
 
 // Startup contains the last book path and the reader's saved preferences.
@@ -85,16 +88,13 @@ func savePreference(entry event) error {
 	if err != nil {
 		return err
 	}
-	return appendPreference(filename, entry)
+	return recordEvent(filename, entry)
 }
 
-func appendPreference(filename string, entry event) error {
-	file, err := openJournal(filename)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	return appendEvent(file, entry)
+func recordEvent(filename string, entry event) error {
+	return updateJournal(filename, func(file *os.File) error {
+		return appendEvent(file, entry)
+	})
 }
 
 // RecentBook describes a book and its last recorded progress.
@@ -162,6 +162,15 @@ func recentBooks(filename string) ([]RecentBook, error) {
 }
 
 func readHistory(filename string, visit func(event)) error {
+	lock, err := lockJournal(filename)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+
 	file, err := os.Open(filename)
 	if os.IsNotExist(err) {
 		return nil
@@ -218,36 +227,53 @@ func openBook(filename, path, author, title string) (*Session, int, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("resolve book path for history: %w", err)
 	}
-	file, err := openJournal(filename)
+	var bookID string
+	var position int
+	err = updateJournal(filename, func(file *os.File) error {
+		var err error
+		bookID, position, err = replay(file, path)
+		if err != nil {
+			return fmt.Errorf("read history %q: %w", filename, err)
+		}
+		if bookID == "" {
+			bookID = fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
+		}
+		return appendEvent(file, event{Type: bookOpened, BookID: bookID, Path: path, Author: &author, Title: &title})
+	})
 	if err != nil {
 		return nil, 0, err
 	}
-	bookID, position, err := replay(file, path)
-	if err != nil {
-		file.Close()
-		return nil, 0, fmt.Errorf("read history %q: %w", filename, err)
-	}
-	if bookID == "" {
-		// Concurrent first opens of the same path choose the same ID.
-		bookID = fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
-	}
-	session := &Session{file: file, bookID: bookID}
-	if err := appendEvent(file, event{Type: bookOpened, BookID: bookID, Path: path, Author: &author, Title: &title}); err != nil {
-		session.Close()
-		return nil, 0, err
-	}
-	return session, position, nil
+	return &Session{filename: filename, bookID: bookID}, position, nil
 }
 
-func openJournal(filename string) (*os.File, error) {
+func updateJournal(filename string, update func(*os.File) error) error {
 	if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
-		return nil, fmt.Errorf("create reading history directory: %w", err)
+		return fmt.Errorf("create reading history directory: %w", err)
 	}
+	lock, err := lockJournal(filename)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
 	if err != nil {
-		return nil, fmt.Errorf("open reading history: %w", err)
+		return fmt.Errorf("open reading history: %w", err)
 	}
-	return file, nil
+	defer file.Close()
+	return update(file)
+}
+
+// Lock a separate file so the lock survives replacing the journal.
+func lockJournal(filename string) (*os.File, error) {
+	lock, err := os.OpenFile(filename+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("open reading history lock: %w", err)
+	}
+	if err := lockFile(lock); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("lock reading history: %w", err)
+	}
+	return lock, nil
 }
 
 func replay(file *os.File, path string) (string, int, error) {
@@ -264,7 +290,7 @@ func replay(file *os.File, path string) (string, int, error) {
 	return bookID, positions[bookID], err
 }
 
-func readEvents(file *os.File, visit func(event)) error {
+func readEvents(file io.Reader, visit func(event)) error {
 	lines := bufio.NewReader(file)
 	for {
 		line, err := lines.ReadBytes('\n')
@@ -299,19 +325,32 @@ func (e event) valid() bool {
 
 // SavePosition records the text offset and its corresponding completion percentage.
 func (s *Session) SavePosition(position int, progressPercent float64) error {
-	return appendEvent(s.file, event{Type: pageChanged, BookID: s.bookID, Position: &position, ProgressPercent: &progressPercent})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return os.ErrClosed
+	}
+	return recordEvent(s.filename, event{Type: pageChanged, BookID: s.bookID, Position: &position, ProgressPercent: &progressPercent})
 }
 
-func (s *Session) Close() error { return s.file.Close() }
+func (s *Session) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return os.ErrClosed
+	}
+	s.closed = true
+	return nil
+}
 
 func appendEvent(file *os.File, entry event) error {
-	if err := writeLine(file, entry); err != nil {
+	if err := writeEvent(file, entry); err != nil {
 		return fmt.Errorf("append to history %q: %w", file.Name(), err)
 	}
 	return nil
 }
 
-func writeLine(file *os.File, entry event) error {
+func writeEvent(file *os.File, entry event) error {
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return err
@@ -329,6 +368,9 @@ func writeLine(file *os.File, entry event) error {
 		if last[0] != '\n' {
 			data = append([]byte{'\n'}, data...)
 		}
+	}
+	if info.Size()+int64(len(data))+1 > journalSizeLimit {
+		return compactJournal(file, info.Size(), entry)
 	}
 	_, err = file.Write(append(data, '\n'))
 	return err

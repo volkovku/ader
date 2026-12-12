@@ -103,9 +103,7 @@ func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	if _, err := session.file.WriteString(`{"type":"page_changed","position":`); err != nil {
-		t.Fatal(err)
-	}
+	appendRawHistory(t, journal, `{"type":"page_changed","position":`)
 	if err := session.SavePosition(42, 10); err != nil {
 		t.Fatal(err)
 	}
@@ -200,10 +198,8 @@ func TestLastBookPath(t *testing.T) {
 	if err := first.SavePosition(10, 5); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.file.WriteString(`{"type":"book_opened","book_id":"damaged","path":"relative.fb2"}` + "\n" +
-		`{"type":"book_opened","path":`); err != nil {
-		t.Fatal(err)
-	}
+	appendRawHistory(t, journal, `{"type":"book_opened","book_id":"damaged","path":"relative.fb2"}`+"\n"+
+		`{"type":"book_opened","path":`)
 	if state, err := readStartup(journal, nil); err != nil || state.BookPath != want {
 		t.Fatalf("last book path = %q, error = %v, want %q", state.BookPath, err, want)
 	}
@@ -213,7 +209,7 @@ func TestRestoreConfirmedTheme(t *testing.T) {
 	dir := t.TempDir()
 	journal := filepath.Join(dir, "ader", "history.jsonl")
 	available := []string{"darcula", "kanagawa-wave"}
-	if err := appendPreference(journal, event{Type: themeChanged, ThemeID: "darcula"}); err != nil {
+	if err := recordEvent(journal, event{Type: themeChanged, ThemeID: "darcula"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(journal)
@@ -233,19 +229,29 @@ func TestRestoreConfirmedTheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	if err := appendPreference(journal, event{Type: themeChanged, ThemeID: "kanagawa-wave"}); err != nil {
+	if err := recordEvent(journal, event{Type: themeChanged, ThemeID: "kanagawa-wave"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := session.SavePosition(42, 20); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := session.file.WriteString(`{"type":"theme_changed","theme_id":"unsupported"}` + "\n" +
-		`{"type":"theme_changed","theme_id":`); err != nil {
-		t.Fatal(err)
-	}
+	appendRawHistory(t, journal, `{"type":"theme_changed","theme_id":"unsupported"}`+"\n"+
+		`{"type":"theme_changed","theme_id":`)
 	want := Startup{BookPath: book, ThemeID: "kanagawa-wave"}
 	if state, err := readStartup(journal, available); err != nil || state != want {
 		t.Fatalf("startup with mixed history = %+v, error = %v, want %+v", state, err, want)
+	}
+}
+
+func appendRawHistory(t *testing.T, journal, contents string) {
+	t.Helper()
+	file, err := os.OpenFile(journal, os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.WriteString(contents); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -255,10 +261,10 @@ func TestRestoreFileView(t *testing.T) {
 		t.Fatalf("empty history should default to the metadata view: %+v, %v", state, err)
 	}
 	for _, show := range []bool{true, false} {
-		if err := appendPreference(journal, event{Type: fileViewChanged, ShowFilename: &show}); err != nil {
+		if err := recordEvent(journal, event{Type: fileViewChanged, ShowFilename: &show}); err != nil {
 			t.Fatal(err)
 		}
-		if err := appendPreference(journal, event{Type: fileViewChanged}); err != nil {
+		if err := recordEvent(journal, event{Type: fileViewChanged}); err != nil {
 			t.Fatal(err)
 		}
 		if state, err := readStartup(journal, nil); err != nil || state.ShowFilename != show {
