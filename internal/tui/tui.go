@@ -23,6 +23,8 @@ type reader struct {
 	subheadingColor, quotationColor gocui.Attribute
 	loaded                          bool
 	sourceLines                     []sourceLine
+	images                          bookImages
+	graphics                        *terminalGraphics
 	paragraphSpacing                int
 	paragraphIndent                 int
 	authorStyle, bookTitleStyle     TitleStyle
@@ -66,6 +68,11 @@ func Run(path, workingDir, startDir string, resume bool) error {
 			r.session.Close()
 		}
 	}()
+	tty := openGraphicsTTY()
+	if tty != nil {
+		defer tty.Close()
+		r.graphics = &terminalGraphics{out: tty}
+	}
 	if resume {
 		path = startup.BookPath
 	}
@@ -80,6 +87,9 @@ func Run(path, workingDir, startDir string, resume bool) error {
 		return err
 	}
 	defer g.Close()
+	if r.graphics != nil {
+		defer r.graphics.clear()
+	}
 	defer r.opener.stopFileScroll()
 	g.InputEsc = true
 
@@ -146,10 +156,14 @@ func (r *reader) loadBook(path string) error {
 	r.session, r.position, r.savePosition = session, position, session.SavePosition
 	r.bookPath, r.loaded = path, true
 	r.sourceLines = readingLines(b)
+	if r.graphics != nil {
+		r.graphics.clear()
+		r.images = readImageSizes(b.Resources)
+	}
 	r.chapters = tocChapters(r.sourceLines, b.TOC)
 	r.textLength = 0
 	for _, row := range r.sourceLines {
-		r.textLength += len(row.text) + 1
+		r.textLength += row.span()
 	}
 	r.textLength = max(0, r.textLength-1)
 	r.pageWidth, r.currentPage, r.totalPages = 0, 0, 0
@@ -180,6 +194,7 @@ func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
 
 func (r *reader) layout(g *gocui.Gui) error {
 	w, h := g.Size()
+	var placements []imagePlacement
 	if r.themePicker != nil && (w < themePickerMinWidth || h < themePickerMinHeight) {
 		if err := r.closeThemePicker(g); err != nil {
 			return err
@@ -240,6 +255,9 @@ func (r *reader) layout(g *gocui.Gui) error {
 			}
 			v.Clear()
 			fmt.Fprint(v, paneCells(r.pageText(r.currentPage+i, textWidth)))
+			if r.graphics != nil {
+				placements = r.pageImages(placements, r.currentPage+i, left+1, padding.Top+1, textWidth)
+			}
 		} else if i == 0 && err == gocui.ErrUnknownView {
 			fmt.Fprint(v, "No book open")
 		}
@@ -278,6 +296,9 @@ func (r *reader) layout(g *gocui.Gui) error {
 	status.Clear()
 	if w < 3 || h < footerHeight {
 		fmt.Fprint(status, r.footerLine(w))
+		if r.graphics != nil {
+			r.graphics.clear()
+		}
 		return r.closeBookDialog(g)
 	}
 	innerWidth := w - 2
@@ -286,7 +307,22 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if err := r.drawBookDialog(g, theme); err != nil {
 		return err
 	}
-	return r.drawThemePicker(g, theme)
+	if err := r.drawThemePicker(g, theme); err != nil {
+		return err
+	}
+	if r.graphics != nil {
+		if r.opener.active || r.themePicker != nil {
+			placements = nil
+		}
+		r.graphics.show(r.bookPath, w, h, placements, r.images, func(draw func()) {
+			// The queued update runs after gocui flushes this text layout.
+			g.Update(func(*gocui.Gui) error {
+				draw()
+				return nil
+			})
+		})
+	}
+	return nil
 }
 
 func (r *reader) footerLine(width int) string {

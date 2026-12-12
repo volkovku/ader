@@ -42,7 +42,7 @@ func chapterEntries(source []sourceLine) []chapterEntry {
 			}
 			entries = append(entries, chapterEntry{title: label, source: i, offset: offset})
 		}
-		offset += len(row.text) + 1
+		offset += row.span()
 	}
 	return entries
 }
@@ -59,7 +59,7 @@ func tocChapters(source []sourceLine, toc []book.TOCEntry) []chapterEntry {
 				targets[id] = chapterEntry{source: i, offset: offset}
 			}
 		}
-		offset += len(row.text) + 1
+		offset += row.span()
 	}
 	var chapters []chapterEntry
 	var visit func([]book.TOCEntry)

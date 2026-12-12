@@ -22,6 +22,8 @@ const (
 
 type sourceLine struct {
 	targets                           []string
+	images                            []string
+	imageOnly                         bool
 	subheading, quotation             bool
 	titleRole                         titleRole
 	chapter, chapterStart, chapterEnd bool
@@ -31,9 +33,22 @@ type sourceLine struct {
 	paragraph                         bool
 }
 
+func (row sourceLine) span() int {
+	if row.imageOnly {
+		return 0
+	}
+	return len(row.text) + 1
+}
+
 func readingLines(b *book.Book) []sourceLine {
 	var lines []sourceLine
 	var pendingTargets []string
+	var pendingImages []string
+	addImage := func(id string) {
+		if id != "" && id != b.CoverID {
+			pendingImages = append(pendingImages, id)
+		}
+	}
 	var previousKind book.BlockKind
 	hasTitlePage := false
 	var visit func([]book.Block, bool)
@@ -63,6 +78,7 @@ func readingLines(b *book.Book) []sourceLine {
 			return
 		}
 		if len(block.Inlines) == 1 && block.Inlines[0].Kind == book.Image && block.Inlines[0].Text == "" {
+			addImage(block.Inlines[0].ResourceID)
 			return
 		}
 		spaceBefore := len(lines) > 0 && lines[len(lines)-1].text != "" &&
@@ -71,8 +87,9 @@ func readingLines(b *book.Book) []sourceLine {
 		var p strings.Builder
 		flush := func() {
 			text := strings.Join(strings.Fields(p.String()), " ")
-			lines = append(lines, sourceLine{targets: pendingTargets, subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
+			lines = append(lines, sourceLine{targets: pendingTargets, images: pendingImages, subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
 			pendingTargets = nil
+			pendingImages = nil
 			spaceBefore = false
 			paragraphStart = false
 			p.Reset()
@@ -85,6 +102,7 @@ func readingLines(b *book.Book) []sourceLine {
 			case book.LineBreak:
 				flush()
 			case book.Image:
+				addImage(run.ResourceID)
 				if run.Text != "" {
 					p.WriteString("[" + run.Text + "]")
 				}
@@ -112,6 +130,15 @@ func readingLines(b *book.Book) []sourceLine {
 	visit(b.Contents, false)
 	if !hasTitlePage {
 		lines = append(titlePageLines(b, nil), lines...)
+	}
+	if len(pendingImages) != 0 {
+		lines = append(lines, sourceLine{images: pendingImages, imageOnly: true})
+	}
+	if b.CoverID != "" {
+		if len(lines) == 0 {
+			lines = append(lines, sourceLine{imageOnly: true})
+		}
+		lines[0].images = append([]string{b.CoverID}, lines[0].images...)
 	}
 	return lines
 }
@@ -144,7 +171,7 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 				break
 			}
 		}
-		result = append(result, sourceLine{targets: row.targets, text: row.text, titleRole: role})
+		result = append(result, sourceLine{targets: row.targets, images: row.images, text: row.text, titleRole: role})
 		hasAuthor = hasAuthor || role == authorText
 		hasTitle = hasTitle || role == bookTitleText
 	}
@@ -161,6 +188,7 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 }
 
 type line struct {
+	image                 pageImage
 	subheading, quotation bool
 	titleRole             titleRole
 	startsSourceLine      bool
@@ -181,6 +209,10 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 	offset := 0
 	for i := 0; i < len(source); {
 		row := source[i]
+		if row.imageOnly {
+			i++
+			continue
+		}
 		if row.chapter {
 			end := chapterTitleEnd(source, i)
 			heading, consumed := wrapChapter(source[i:end], width, offset, theme.Chapter)
@@ -232,8 +264,11 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 			padding = 0
 			start = next
 		}
-		offset += len(row.text) + 1
+		offset += row.span()
 		i++
+	}
+	if len(lines) == 0 {
+		return []line{{}}
 	}
 	return lines
 }
@@ -285,7 +320,7 @@ func pageBoundaries(lines []line, height int) []int {
 		if i == start {
 			continue
 		}
-		if i == start+height {
+		if i == start+height || row.image.rows > start+height-i {
 			starts = append(starts, i)
 			start = i
 			continue
@@ -294,7 +329,7 @@ func pageBoundaries(lines []line, height int) []int {
 			continue
 		}
 		next := i + 1
-		for next < len(lines) && !lines[next].chapterStart && (lines[next].chapter || lines[next].text == "") {
+		for next < len(lines) && !lines[next].chapterStart && (lines[next].chapter || (lines[next].text == "" && lines[next].image.rows == 0)) {
 			next++
 		}
 		if next < len(lines) && next >= start+height {
@@ -327,6 +362,9 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	}
 	r.pageWidth, r.pageRows = width, height
 	r.lines = spaceChapterTitles(r.wrapped, height, theme.Chapter)
+	if r.graphics != nil {
+		r.lines = r.images.layout(r.sourceLines, r.lines, width, height)
+	}
 	r.pageStarts = pageBoundaries(r.lines, height)
 	r.totalPages = len(r.pageStarts) - 1
 	r.currentPage = r.pageAtPosition(r.position)

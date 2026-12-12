@@ -1,0 +1,167 @@
+package tui
+
+import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"reflect"
+	"strings"
+	"testing"
+
+	"ader/internal/book"
+)
+
+func TestImagePaginationAndTextFallback(t *testing.T) {
+	picture := func(id, alt string) book.Block {
+		return book.Block{Kind: book.Paragraph, Inlines: []book.Inline{{Kind: book.Image, ResourceID: id, Text: alt}}}
+	}
+	b := &book.Book{Title: "Book", CoverID: "cover", Contents: []book.Block{
+		picture("cover", ""),
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "Before"}}},
+		picture("illustration", "A drawing"),
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "After"}}},
+		picture("trailing", ""),
+	}}
+	source := readingLines(b)
+	theme := Theme{ParagraphSpacing: 1}
+	textOnly := reader{sourceLines: source}
+	textOnly.paginate(20, 20, 1, theme)
+	if got := textOnly.pageText(1, 20); got != "Book\nBefore\n\n[A drawing]\n\nAfter" {
+		t.Fatalf("fallback = %q", got)
+	}
+
+	imageSize := image.Config{Width: 10, Height: 100}
+	r := reader{
+		sourceLines: source,
+		graphics:    &terminalGraphics{},
+		images: bookImages{
+			"cover":        {size: imageSize},
+			"illustration": {size: imageSize},
+			"trailing":     {size: imageSize},
+		},
+	}
+	r.paginate(20, 5, 1, theme)
+	var displayed []string
+	for page := 1; page <= r.totalPages; page++ {
+		for _, p := range r.pageImages(nil, page, 2, 3, 20) {
+			displayed = append(displayed, p.id)
+			if p.y < 3 || p.y+p.rows > 8 || p.x != 2+(20-p.cols)/2 {
+				t.Fatalf("image crosses the page area or is off-center: %+v", p)
+			}
+			if r.pageAtPosition(r.pagePosition(page)) != page {
+				t.Fatalf("opening the saved position for page %d finds page %d", page, r.pageAtPosition(r.pagePosition(page)))
+			}
+		}
+	}
+	if want := []string{"cover", "illustration", "trailing"}; !reflect.DeepEqual(displayed, want) {
+		t.Fatalf("images = %v, want %v", displayed, want)
+	}
+	if !strings.Contains(r.pageText(1, 20), "Book") {
+		t.Fatal("cover pushed the opening text onto a page with the same reading position")
+	}
+	for _, row := range textOnly.lines {
+		if row.text == "After" && !strings.Contains(r.pageText(r.pageAtPosition(row.offset), 20), "After") {
+			t.Fatal("enabling graphics changed the saved position of the text")
+		}
+	}
+}
+
+func TestKittyGraphicsLifecycle(t *testing.T) {
+	var jpegData, out bytes.Buffer
+	pixels := image.NewRGBA(image.Rect(0, 0, 12, 16))
+	pixels.Set(1, 2, color.White)
+	if err := jpeg.Encode(&jpegData, pixels, nil); err != nil {
+		t.Fatal(err)
+	}
+	images := readImageSizes(map[string]book.Resource{
+		"cover":   {Data: jpegData.Bytes()},
+		"damaged": {Data: []byte("broken")},
+	})
+	if len(images) != 1 {
+		t.Fatalf("decoded %d image headers, want 1", len(images))
+	}
+	g := terminalGraphics{out: &out, firstID: 9, nextID: 9}
+	placements := []imagePlacement{{pageImage{"cover", 4, 3}, 7, 5}}
+	var flush func()
+	afterFlush := func(draw func()) { flush = draw }
+	g.show("book", 80, 24, placements, images, afterFlush)
+	if out.Len() != 0 || flush == nil {
+		t.Fatal("placement should wait for the text layout to flush")
+	}
+	flush()
+	prefix := "\x1b7\x1b[6;8H\x1b_Ga=T,t=d,f=100,i=9,c=4,r=3,C=1,q=2,m=0;"
+	suffix := "\x1b\\\x1b8"
+	frame := out.String()
+	if !strings.HasPrefix(frame, prefix) || !strings.HasSuffix(frame, suffix) {
+		t.Fatalf("unexpected placement %q", frame)
+	}
+	data, err := base64.StdEncoding.DecodeString(frame[len(prefix) : len(frame)-len(suffix)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	converted, err := png.Decode(bytes.NewReader(data))
+	if err != nil || converted.Bounds() != pixels.Bounds() {
+		t.Fatalf("invalid PNG conversion: %v", err)
+	}
+
+	out.Reset()
+	flush = nil
+	g.show("book", 80, 24, placements, images, afterFlush)
+	if out.Len() != 0 || flush != nil {
+		t.Fatal("unchanged view retransmitted the image")
+	}
+	g.show("book", 80, 24, nil, images, afterFlush)
+	if got := out.String(); got != "\x1b_Ga=d,d=I,i=9,q=2\x1b\\" {
+		t.Fatalf("unexpected deletion %q", got)
+	}
+
+	out.Reset()
+	g.show("book", 80, 24, placements, images, afterFlush)
+	g.show("book", 80, 24, nil, images, afterFlush)
+	flush()
+	if out.Len() != 0 {
+		t.Fatal("a queued image was drawn after its view closed")
+	}
+}
+
+func TestKittyImageChunking(t *testing.T) {
+	data := bytes.Repeat([]byte("test"), 1800)
+	var out bytes.Buffer
+	writeKittyImage(&out, 5, pageImage{cols: 8, rows: 4}, data)
+	commands := strings.Split(strings.TrimSuffix(out.String(), "\x1b\\"), "\x1b\\")
+	if len(commands) != 3 {
+		t.Fatalf("chunks = %d, want 3", len(commands))
+	}
+	var decoded []byte
+	for i, cmd := range commands {
+		head, payload, ok := strings.Cut(cmd, ";")
+		if !ok || len(payload) > 4096 {
+			t.Fatalf("invalid chunk %d, length %d", i, len(payload))
+		}
+		switch i {
+		case 0:
+			if !strings.HasSuffix(head, ",m=1") {
+				t.Fatal("first chunk does not continue")
+			}
+		case 1:
+			if head != "\x1b_Gm=1" {
+				t.Fatalf("invalid continuation header %q", head)
+			}
+		case 2:
+			if head != "\x1b_Gm=0" {
+				t.Fatalf("invalid final header %q", head)
+			}
+		}
+		chunk, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded = append(decoded, chunk...)
+	}
+	if !bytes.Equal(data, decoded) {
+		t.Fatal("chunking changed the payload")
+	}
+}
