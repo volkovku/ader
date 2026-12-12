@@ -1,5 +1,7 @@
 # Ader
 
+![The cover of Alice's Adventures in Wonderland rendered in Ader with colored terminal half-blocks](docs/images/ader-cover.png)
+
 ![Ader displaying Chapter I of Alice's Adventures in Wonderland in a two-page spread, with chapter markers on the progress bar](docs/images/ader-reading.png)
 
 Ader is a keyboard-driven terminal ebook reader for EPUB 2 and 3, FB2, and ZIP archives containing a single FB2 book. Read one page at a time or in a two-page spread, then pick up at the same passage after reopening a book or resizing the terminal.
@@ -17,7 +19,7 @@ Run `./ader` with no arguments to resume the last opened book. Use `./ader -dir 
 
 ## Try it with Alice
 
-The screenshot shows Lewis Carroll's *Alice's Adventures in Wonderland*. Download the EPUB3 edition and place `pg11-images-3.epub` in the repository root, or pass the path to your copy. [Project Gutenberg ebook page](https://www.gutenberg.org/ebooks/11)
+The screenshots show the cover and first chapter of Lewis Carroll's *Alice's Adventures in Wonderland*. Download the EPUB3 edition and place `pg11-images-3.epub` in the repository root, or pass the path to your copy. [Project Gutenberg ebook page](https://www.gutenberg.org/ebooks/11)
 
 ```sh
 ./ader ./pg11-images-3.epub
