@@ -455,7 +455,7 @@ func (r *reader) pageText(page, width int) string {
 	}
 	var rows []string
 	lines := r.lines[r.pageStarts[page-1]:r.pageStarts[page]]
-	showArt := r.graphics == nil && !r.opener.active && r.themePicker == nil
+	showArt := r.graphics == nil && !r.opener.active && r.themePicker == nil && !r.helpOpen
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		if showArt && line.image.rows > 0 {

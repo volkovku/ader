@@ -148,6 +148,9 @@ func (r *reader) moveChapter(step int) {
 }
 
 func (r *reader) editChapterSearch(_ *gocui.View, key gocui.Key, ch rune, _ gocui.Modifier) {
+	if r.helpOpen {
+		return
+	}
 	d := &r.opener.chapters
 	if d.searching {
 		switch {

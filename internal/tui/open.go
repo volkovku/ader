@@ -55,13 +55,13 @@ type bookDialog struct {
 
 func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error) func(*gocui.Gui, *gocui.View) error {
 	return func(g *gocui.Gui, v *gocui.View) error {
+		if r.themePicker != nil || r.helpOpen {
+			return nil
+		}
 		if r.opener.active {
 			if r.opener.tab == chaptersTab && r.opener.chapters.searching {
 				r.opener.chapters.query += string(ch)
 			}
-			return nil
-		}
-		if r.themePicker != nil {
 			return nil
 		}
 		return handler(g, v)
@@ -76,6 +76,9 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 	} {
 		key := key
 		if err := g.SetKeybinding(openView, key, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+			if r.helpOpen {
+				return nil
+			}
 			d := &r.opener
 			switch key {
 			case gocui.KeyEsc:

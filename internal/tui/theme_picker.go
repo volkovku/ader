@@ -44,6 +44,9 @@ func (r *reader) bindThemePicker(g *gocui.Gui) error {
 	for _, key := range []gocui.Key{gocui.KeyArrowUp, gocui.KeyArrowDown, gocui.KeyEnter, gocui.KeyEsc} {
 		key := key
 		if err := g.SetKeybinding(themePickerView, key, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+			if r.helpOpen {
+				return nil
+			}
 			list := r.themePicker
 			switch key {
 			case gocui.KeyArrowUp:
