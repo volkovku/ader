@@ -82,6 +82,9 @@ func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error)
 			}
 			return nil
 		}
+		if r.opener.active {
+			return nil
+		}
 		return handler(g, v)
 	}
 }
@@ -208,11 +211,11 @@ func (r *reader) drawChapters(g *gocui.Gui, theme Theme, pageWidth, pageHeight i
 	x, y := (w-width)/2, (h-height)/2
 	listHeight := height - previewHeight
 
-	list, err := chapterPane(g, chaptersView, "[Chapters]", "", x, y, width, listHeight, theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	list, err := dialogPane(g, chaptersView, "[Chapters]", "", x, y, width, listHeight, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
 		return err
 	}
-	preview, err := chapterPane(g, previewView, "[Preview]", " Enter - Select │ Esc - Close ", x, y+listHeight, width, previewHeight, theme.PageText, theme.PageBackground, theme.FocusColor)
+	preview, err := dialogPane(g, previewView, "[Preview]", " Enter - Select │ Esc - Close ", x, y+listHeight, width, previewHeight, theme.PageText, theme.PageBackground, theme.FocusColor)
 	if err != nil {
 		return err
 	}
@@ -246,7 +249,7 @@ func (r *reader) drawChapters(g *gocui.Gui, theme Theme, pageWidth, pageHeight i
 	return nil
 }
 
-func chapterPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg, focus gocui.Attribute) (*gocui.View, error) {
+func dialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg, focus gocui.Attribute) (*gocui.View, error) {
 	frameName := name + "-frame"
 	frame, err := g.SetView(frameName, x-1, y-1, x+w, y+h)
 	if err != nil && err != gocui.ErrUnknownView {

@@ -81,6 +81,17 @@ func TestBookHistory(t *testing.T) {
 			t.Fatalf("unexpected navigation event: %+v", tc.entry)
 		}
 	}
+	recents, err := recentBooks(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recents) != 2 || recents[0].Path != book || recents[1].Path != otherBook {
+		t.Fatalf("recent books are out of order or duplicated: %+v", recents)
+	}
+	if recents[0].Author != author || recents[0].Title != title || recents[0].ProgressPercent == nil ||
+		*recents[0].ProgressPercent != 0 || recents[1].ProgressPercent == nil || *recents[1].ProgressPercent != 45.6 {
+		t.Fatalf("recent books have incorrect metadata or progress: %+v", recents)
+	}
 }
 
 func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {

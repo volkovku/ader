@@ -1,17 +1,24 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
-	"ader/internal/book"
+	"ader/internal/fb2"
+	"ader/internal/history"
 
 	"github.com/jroimartin/gocui"
 )
 
 type reader struct {
+	bookPath, workingDir, startDir  string
+	session                         *history.Session
+	opener                          bookDialog
 	chapters                        []chapterEntry
 	chapterDialog                   *chapterDialog
 	subheadingColor, quotationColor gocui.Attribute
@@ -37,7 +44,26 @@ type reader struct {
 	totalPages                      int
 }
 
-func Run(b *book.Book, position int, savePosition func(int, float64) error) error {
+func Run(path, workingDir, startDir string, resume bool) error {
+	r := &reader{spread: true, workingDir: workingDir, startDir: startDir}
+	defer func() {
+		if r.session != nil {
+			r.session.Close()
+		}
+	}()
+	if resume {
+		var err error
+		path, err = history.LastBookPath()
+		if err != nil {
+			return err
+		}
+	}
+	if !resume || path != "" {
+		if err := r.loadBook(path); err != nil && !(resume && errors.Is(err, os.ErrNotExist)) {
+			return err
+		}
+	}
+
 	g, err := gocui.NewGui(gocui.Output256)
 	if err != nil {
 		return err
@@ -45,18 +71,11 @@ func Run(b *book.Book, position int, savePosition func(int, float64) error) erro
 	defer g.Close()
 	g.InputEsc = true
 
-	r := &reader{spread: true, position: position, savePosition: savePosition}
-	if b != nil {
-		r.loaded = true
-		r.sourceLines = readingLines(b)
-		r.chapters = chapterEntries(r.sourceLines)
-		for _, row := range r.sourceLines {
-			r.textLength += len(row.text) + 1
-		}
-		r.textLength = max(0, r.textLength-1)
-	}
 	g.SetManagerFunc(r.layout)
 	if err := r.bindChapters(g); err != nil {
+		return err
+	}
+	if err := r.bindBookDialog(g); err != nil {
 		return err
 	}
 	for _, binding := range []struct {
@@ -64,6 +83,7 @@ func Run(b *book.Book, position int, savePosition func(int, float64) error) erro
 		handler func(*gocui.Gui, *gocui.View) error
 	}{
 		{gocui.KeyCtrlC, quit},
+		{'o', r.readerKey('o', r.showBookDialog)},
 		{'q', r.readerKey('q', quit)},
 		{'l', r.readerKey('l', r.toggleLayout)},
 		{'t', r.readerKey('t', r.toggleTheme)},
@@ -78,7 +98,7 @@ func Run(b *book.Book, position int, savePosition func(int, float64) error) erro
 			step = -1
 		}
 		if err := g.SetKeybinding("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
-			if r.chapterDialog == nil && r.currentPage > 0 {
+			if r.chapterDialog == nil && !r.opener.active && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
 				if next <= r.totalPages && next != r.currentPage {
 					return r.goToPage(next, r.pagePosition(next))
@@ -92,6 +112,35 @@ func Run(b *book.Book, position int, savePosition func(int, float64) error) erro
 	if err := g.MainLoop(); err != gocui.ErrQuit {
 		return err
 	}
+	return nil
+}
+
+func (r *reader) loadBook(path string) error {
+	b, err := fb2.Open(path)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	session, position, err := history.OpenBook(path, strings.Join(b.Authors, ", "), b.Title)
+	if err != nil {
+		return err
+	}
+	if r.session != nil {
+		r.session.Close()
+	}
+	r.session, r.position, r.savePosition = session, position, session.SavePosition
+	r.bookPath, r.loaded = path, true
+	r.sourceLines = readingLines(b)
+	r.chapters = chapterEntries(r.sourceLines)
+	r.textLength = 0
+	for _, row := range r.sourceLines {
+		r.textLength += len(row.text) + 1
+	}
+	r.textLength = max(0, r.textLength-1)
+	r.pageWidth, r.currentPage, r.totalPages = 0, 0, 0
 	return nil
 }
 
@@ -217,12 +266,18 @@ func (r *reader) layout(g *gocui.Gui) error {
 	status.Clear()
 	if w < 3 || h < footerHeight {
 		fmt.Fprint(status, r.footerLine(w))
-		return r.closeChapters(g)
+		if err := r.closeChapters(g); err != nil {
+			return err
+		}
+		return r.closeBookDialog(g)
 	}
 	innerWidth := w - 2
 	edge := strings.Repeat("─", innerWidth)
 	fmt.Fprintf(status, "╭%s╮\n│%s│\n╰%s╯", edge, r.footerLine(innerWidth), edge)
-	return r.drawChapters(g, theme, pageWidth, pageHeight)
+	if err := r.drawChapters(g, theme, pageWidth, pageHeight); err != nil {
+		return err
+	}
+	return r.drawBookDialog(g, theme)
 }
 
 func (r *reader) footerLine(width int) string {
@@ -230,6 +285,7 @@ func (r *reader) footerLine(width int) string {
 	if r.loaded {
 		controls = "PgUp/PgDn Turn  c Chapters  " + controls
 	}
+	controls = "o Open  " + controls
 	progress := ""
 	if r.totalPages > 0 {
 		progress = fmt.Sprintf("[%d/%d]", r.currentPage, r.totalPages)

@@ -9,10 +9,10 @@ func TestFooterLine(t *testing.T) {
 		width  int
 		want   string
 	}{
-		{reader{}, 9, "l Layout "},
-		{reading, 16, "l Layout  [2/12]"},
+		{reader{}, 9, "o Open  l"},
+		{reading, 16, "o Open  l [2/12]"},
 		{reading, 6, "[2/12]"},
-		{reading, 3, "l L"},
+		{reading, 3, "o O"},
 	} {
 		if got := tc.reader.footerLine(tc.width); got != tc.want {
 			t.Errorf("footerLine(%d) = %q, want %q", tc.width, got, tc.want)

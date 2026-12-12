@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -45,23 +46,92 @@ func LastBookPath() (string, error) {
 }
 
 func lastBookPath(filename string) (string, error) {
-	file, err := os.Open(filename)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("open reading history: %w", err)
-	}
-	defer file.Close()
 	var path string
-	if err := readEvents(file, func(entry event) {
+	err := readHistory(filename, func(entry event) {
 		if entry.Type == bookOpened {
 			path = entry.Path
 		}
-	}); err != nil {
-		return "", fmt.Errorf("read history %q: %w", filename, err)
+	})
+	return path, err
+}
+
+// RecentBook describes a book and its last recorded progress.
+type RecentBook struct {
+	Path, Author, Title string
+	ProgressPercent     *float64
+}
+
+// Recents returns distinct books in reverse order of opening.
+func Recents() ([]RecentBook, error) {
+	filename, err := historyPath()
+	if err != nil {
+		return nil, err
 	}
-	return path, nil
+	return recentBooks(filename)
+}
+
+func recentBooks(filename string) ([]RecentBook, error) {
+	type opening struct {
+		event
+		order int
+	}
+	opens := make(map[string]opening)
+	progress := make(map[string]*float64)
+	order := 0
+	zero := 0.0
+	err := readHistory(filename, func(entry event) {
+		switch entry.Type {
+		case bookOpened:
+			opens[entry.Path] = opening{entry, order}
+			order++
+		case pageChanged:
+			if *entry.Position == 0 {
+				progress[entry.BookID] = &zero
+			} else {
+				progress[entry.BookID] = entry.ProgressPercent
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	ordered := make([]opening, 0, len(opens))
+	for _, opened := range opens {
+		ordered = append(ordered, opened)
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].order > ordered[j].order })
+	recents := make([]RecentBook, 0, len(ordered))
+	for _, opened := range ordered {
+		recent := RecentBook{Path: opened.Path}
+		if opened.Author != nil {
+			recent.Author = *opened.Author
+		}
+		if opened.Title != nil {
+			recent.Title = *opened.Title
+		}
+		percent, found := progress[opened.BookID]
+		if !found {
+			percent = &zero
+		}
+		recent.ProgressPercent = percent
+		recents = append(recents, recent)
+	}
+	return recents, nil
+}
+
+func readHistory(filename string, visit func(event)) error {
+	file, err := os.Open(filename)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open reading history: %w", err)
+	}
+	defer file.Close()
+	if err := readEvents(file, visit); err != nil {
+		return fmt.Errorf("read history %q: %w", filename, err)
+	}
+	return nil
 }
 
 // OpenBook records a successful book open and returns the last saved position.

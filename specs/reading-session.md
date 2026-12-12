@@ -22,6 +22,7 @@
 | `l` | Toggle single page and spread |
 | `t` | Toggle dark and light |
 | `c` | Open the chapter dialog |
+| `o` | Open the book dialog |
 | `q` or Ctrl+C | Quit |
 
 ## Reading history
