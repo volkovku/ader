@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -29,11 +30,14 @@ type reader struct {
 	visible                         int
 	spread                          bool
 	themeIndex                      int
+	textLength                      int
+	position                        int
+	savePosition                    func(int, float64) error
 	currentPage                     int
 	totalPages                      int
 }
 
-func Run(b *book.Book) error {
+func Run(b *book.Book, position int, savePosition func(int, float64) error) error {
 	g, err := gocui.NewGui(gocui.Output256)
 	if err != nil {
 		return err
@@ -41,11 +45,15 @@ func Run(b *book.Book) error {
 	defer g.Close()
 	g.InputEsc = true
 
-	r := &reader{spread: true}
+	r := &reader{spread: true, position: position, savePosition: savePosition}
 	if b != nil {
 		r.loaded = true
 		r.sourceLines = readingLines(b)
 		r.chapters = chapterEntries(r.sourceLines)
+		for _, row := range r.sourceLines {
+			r.textLength += len(row.text) + 1
+		}
+		r.textLength = max(0, r.textLength-1)
 	}
 	g.SetManagerFunc(r.layout)
 	if err := r.bindChapters(g); err != nil {
@@ -72,8 +80,8 @@ func Run(b *book.Book) error {
 		if err := g.SetKeybinding("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
 			if r.chapterDialog == nil && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
-				if next <= r.totalPages {
-					r.currentPage = next
+				if next <= r.totalPages && next != r.currentPage {
+					return r.goToPage(next, r.pagePosition(next))
 				}
 			}
 			return nil
@@ -84,6 +92,21 @@ func Run(b *book.Book) error {
 	if err := g.MainLoop(); err != gocui.ErrQuit {
 		return err
 	}
+	return nil
+}
+
+func (r *reader) goToPage(page, position int) error {
+	if r.savePosition != nil {
+		progress := 0.0
+		if r.textLength > 0 {
+			fraction := float64(min(max(0, position), r.textLength)) / float64(r.textLength)
+			progress = math.Round(fraction*10000) / 100
+		}
+		if err := r.savePosition(position, progress); err != nil {
+			return err
+		}
+	}
+	r.position, r.currentPage = position, page
 	return nil
 }
 

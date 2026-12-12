@@ -13,7 +13,9 @@ func TestPaginateAndResize(t *testing.T) {
 	if r.pageText(1, r.pageWidth) != "раз\nдва" || r.pageText(2, r.pageWidth) != "три\nчеты" || r.pageText(3, r.pageWidth) != "ре\n" || r.pageText(4, r.pageWidth) != "пять" {
 		t.Fatalf("unexpected wrapped lines: %+v", r.lines)
 	}
-	r.currentPage = 2
+	if err := r.goToPage(2, r.pagePosition(2)); err != nil {
+		t.Fatal(err)
+	}
 	r.paginate(10, 1, 1, Theme{})
 	if r.pageText(r.currentPage, r.pageWidth) != "три четыре" {
 		t.Fatalf("lost reading position on resize: %q", r.pageText(r.currentPage, r.pageWidth))
@@ -30,10 +32,44 @@ func TestParagraphSpacing(t *testing.T) {
 	if r.pageText(1, r.pageWidth) != "one\ntwo\n" || r.pageText(2, r.pageWidth) != "three" {
 		t.Fatalf("unexpected pages: %+v", r.lines)
 	}
-	r.currentPage = 2
+	if err := r.goToPage(2, r.pagePosition(2)); err != nil {
+		t.Fatal(err)
+	}
 	r.paginate(10, 3, 1, Theme{})
 	if r.totalPages != 1 || r.pageText(r.currentPage, r.pageWidth) != "one\ntwo\nthree" {
 		t.Fatalf("unexpected pages after spacing change: %+v", r.lines)
+	}
+}
+
+func TestRestorePositionInsideWrappedTitle(t *testing.T) {
+	source := []sourceLine{{text: "ſиний цвет", chapter: true, chapterStart: true, chapterEnd: true}}
+	theme := Theme{Chapter: ChapterStyle{Uppercase: true, Prefix: "["}}
+	var saved int
+	var progress float64
+	r := reader{sourceLines: source, textLength: len(source[0].text), savePosition: func(position int, percent float64) error {
+		saved = position
+		progress = percent
+		return nil
+	}}
+	r.paginate(6, 1, 1, theme)
+	if err := r.goToPage(2, r.pagePosition(2)); err != nil {
+		t.Fatal(err)
+	}
+	if want := len("ſиний "); saved != want {
+		t.Fatalf("saved position = %d, want %d", saved, want)
+	}
+	if progress != 57.89 {
+		t.Fatalf("saved progress = %v, want 57.89", progress)
+	}
+
+	reopened := reader{sourceLines: source, position: saved}
+	reopened.paginate(20, 1, 1, theme)
+	if reopened.currentPage != 1 {
+		t.Fatalf("page at wider size = %d, want 1", reopened.currentPage)
+	}
+	reopened.paginate(6, 1, 1, theme)
+	if reopened.currentPage != 2 || reopened.position != saved {
+		t.Fatalf("after returning to original size, page = %d, position = %d", reopened.currentPage, reopened.position)
 	}
 }
 

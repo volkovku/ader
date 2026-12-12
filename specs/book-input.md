@@ -4,7 +4,7 @@
 
 | ID | Behavior |
 | --- | --- |
-| INPUT-01 | The Go entry point in `cmd/ader` accepts zero or one positional path. With no path it opens the empty reader. With a supported path it loads the book before opening the reader. An unreadable, unsupported or malformed file produces an error on stderr and exit status 1. Extra arguments produce usage text and exit status 2. |
+| INPUT-01 | The Go entry point in `cmd/ader` accepts zero or one positional path. With no path it reopens the last book from the reading history at its saved position. If there is no opening event or the last book's file is missing, it opens the empty reader. An explicit path takes precedence over history. An unreadable, unsupported or malformed book produces an error on stderr and exit status 1. Extra arguments produce usage text and exit status 2. |
 | INPUT-02 | Accept a standalone FB2 document or a ZIP archive containing exactly one FB2 file. Match extensions case-insensitively, including member names inside subdirectories. Read the selected member directly from the archive. Report an error for zero or multiple candidates. |
 | INPUT-03 | Importers produce an ordered logical book independent of the terminal, theme and page size. The model carries title, authors, language, contents, hierarchical table-of-contents entries, cover reference and resources keyed by ID. |
 | INPUT-04 | Preserve nested sections, chapter and book titles, paragraphs, quotations, verse and explicit breaks. The shared model also supports lists. Inline content retains text order, emphasis, strong formatting, links and image references. Internal links use book-wide target IDs. Resources carry a media type and bytes. |

@@ -49,8 +49,7 @@ func chapterEntries(source []sourceLine) []chapterEntry {
 }
 
 func (r *reader) chapterPage(entry chapterEntry) int {
-	index := sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset >= entry.offset })
-	return sort.Search(len(r.pageStarts), func(i int) bool { return r.pageStarts[i] > index })
+	return r.pageAtPosition(entry.offset)
 }
 
 type chapterDialog struct {
@@ -116,7 +115,10 @@ func (r *reader) bindChapters(g *gocui.Gui) error {
 					return nil
 				}
 				if len(r.chapters) > 0 {
-					r.currentPage = r.chapterPage(r.chapters[d.selected])
+					entry := r.chapters[d.selected]
+					if err := r.goToPage(r.chapterPage(entry), entry.offset); err != nil {
+						return err
+					}
 					return r.closeChapters(g)
 				}
 			case gocui.KeyArrowUp, gocui.KeyArrowDown:

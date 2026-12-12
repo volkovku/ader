@@ -1,0 +1,199 @@
+package history
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBookHistory(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "ader", "history.jsonl")
+	book := filepath.Join(dir, "Книга.fb2")
+	otherBook := filepath.Join(dir, "other.fb2")
+	const author, title = "Автор", "Название"
+
+	first, position, err := openBook(journal, book, author, title)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { first.Close() })
+	if position != 0 {
+		t.Fatalf("new book position = %d, want 0", position)
+	}
+	if err := first.SavePosition(123, 12.34); err != nil {
+		t.Fatal(err)
+	}
+	other, position, err := openBook(journal, otherBook, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Close() })
+	if position != 0 || other.bookID == first.bookID {
+		t.Fatalf("second book has position %d and ID %q", position, other.bookID)
+	}
+	if err := other.SavePosition(456, 45.6); err != nil {
+		t.Fatal(err)
+	}
+	reopened, position, err := openBook(journal, book, author, title)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reopened.Close() })
+	if position != 123 || reopened.bookID != first.bookID {
+		t.Fatalf("reopened book has position %d and ID %q, want 123 and %q", position, reopened.bookID, first.bookID)
+	}
+	if err := reopened.SavePosition(0, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewScanner(strings.NewReader(string(data)))
+	var entries []event
+	for lines.Scan() {
+		var entry event
+		if err := json.Unmarshal(lines.Bytes(), &entry); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, entry)
+	}
+	if len(entries) != 6 {
+		t.Fatalf("unexpected events: %+v", entries)
+	}
+	opened := entries[0]
+	if opened.Type != bookOpened || opened.Path != book || opened.Author == nil || *opened.Author != author ||
+		opened.Title == nil || *opened.Title != title {
+		t.Fatalf("unexpected open event: %+v", opened)
+	}
+	for _, tc := range []struct {
+		entry    event
+		position int
+		progress float64
+	}{{entries[1], 123, 12.34}, {entries[5], 0, 0}} {
+		if tc.entry.Type != pageChanged || tc.entry.Position == nil || *tc.entry.Position != tc.position ||
+			tc.entry.ProgressPercent == nil || *tc.entry.ProgressPercent != tc.progress {
+			t.Fatalf("unexpected navigation event: %+v", tc.entry)
+		}
+	}
+}
+
+func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "history.jsonl")
+	book := filepath.Join(dir, "book.fb2")
+	session, _, err := openBook(journal, book, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { session.Close() })
+	if _, err := session.file.WriteString(`{"type":"page_changed","position":`); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.SavePosition(42, 10); err != nil {
+		t.Fatal(err)
+	}
+	reopened, position, err := openBook(journal, book, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reopened.Close() })
+	if position != 42 {
+		t.Fatalf("position after interrupted write = %d, want 42", position)
+	}
+}
+
+func TestReplayHistoryWithoutMetadataOrProgress(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "history.jsonl")
+	book := filepath.Join(dir, "book.fb2")
+	path, err := json.Marshal(book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	olderEvents := `{"type":"book_opened","book_id":"old","path":` + string(path) + "}\n" +
+		`{"type":"page_changed","book_id":"old","position":42}` + "\n"
+	if err := os.WriteFile(journal, []byte(olderEvents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	session, position, err := openBook(journal, book, "Author", "Title")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { session.Close() })
+	if session.bookID != "old" || position != 42 {
+		t.Fatalf("restored ID and position = %q, %d, want old, 42", session.bookID, position)
+	}
+}
+
+func TestReplaySkipsDamagedRecords(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "history.jsonl")
+	book := filepath.Join(dir, "book.fb2")
+	path, err := json.Marshal(book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := strings.Join([]string{
+		`{broken JSON}`,
+		`{"type":"book_opened","book_id":"book","path":` + string(path) + "}",
+		`{"type":"page_changed","book_id":"book","position":10}`,
+		`{"type":"page_changed","book_id":"book","position":`,
+		`{"type":"page_changed","book_id":"book","position":50,"progress_percent":25}`,
+		`{"type":"page_changed","book_id":"book","position":-1}`,
+		`{"type":"page_changed","book_id":"book"}`,
+		`{"type":"page_changed","book_id":"book","position":"invalid"}`,
+		`{"type":"page_changed","book_id":"book","position":90,"progress_percent":105}`,
+		`{"type":"page_changed","book_id":"book","position":95,"progress_percent":-1}`,
+		`{"type":"book_opened","book_id":"  ","path":` + string(path) + "}",
+		`{"type":"page_changed","book_id":"book","position":99,"extra":"` + "\xff" + `"}`,
+		`{"type":"page_changed","book_id":"book","position":100`,
+	}, "\n")
+	if err := os.WriteFile(journal, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	session, position, err := openBook(journal, book, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { session.Close() })
+	if session.bookID != "book" || position != 50 {
+		t.Fatalf("restored ID and position = %q, %d, want book, 50", session.bookID, position)
+	}
+}
+
+func TestLastBookPath(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "history.jsonl")
+	if path, err := lastBookPath(journal); err != nil || path != "" {
+		t.Fatalf("missing journal returned path %q and error %v", path, err)
+	}
+	first, _, err := openBook(journal, filepath.Join(dir, "first.fb2"), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { first.Close() })
+	want := filepath.Join(dir, "second.fb2")
+	second, _, err := openBook(journal, want, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.Close() })
+
+	// A page turn in another session does not change the last opened book.
+	if err := first.SavePosition(10, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.file.WriteString(`{"type":"book_opened","book_id":"damaged","path":"relative.fb2"}` + "\n" +
+		`{"type":"book_opened","path":`); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := lastBookPath(journal); err != nil || path != want {
+		t.Fatalf("last book path = %q, error = %v, want %q", path, err, want)
+	}
+}

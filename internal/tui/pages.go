@@ -187,11 +187,7 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 		if row.chapterEnd {
 			paragraph += chapter.Suffix
 		}
-		sourceRunes := 0
-		if row.chapter {
-			sourceRunes = utf8.RuneCountInString(row.text)
-		}
-		renderedRunes := 0
+		chapterSource := row.text
 		if paragraph == "" {
 			lines = append(lines, line{offset: offset, chapter: row.chapter, chapterStart: row.chapterStart})
 		}
@@ -221,8 +217,14 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 			position := offset + start
 			if row.chapter {
 				// Unicode uppercasing preserves rune count, but can change byte length.
-				position = offset + min(sourceRunes, max(0, renderedRunes-prefixRunes))
-				renderedRunes += utf8.RuneCountInString(paragraph[start:next])
+				position = offset + len(row.text) - len(chapterSource)
+				runes := utf8.RuneCountInString(paragraph[start:next])
+				skip := min(prefixRunes, runes)
+				prefixRunes -= skip
+				for n := skip; n < runes && chapterSource != ""; n++ {
+					_, size := utf8.DecodeRuneInString(chapterSource)
+					chapterSource = chapterSource[size:]
+				}
 			}
 			lines = append(lines, line{subheading: row.subheading, quotation: row.quotation, titleRole: row.titleRole, startsSourceLine: start == 0, offset: position, text: strings.Repeat(" ", padding) + paragraph[start:end], chapter: row.chapter, chapterStart: row.chapterStart && start == 0, paragraph: row.paragraph, continues: next < len(paragraph)})
 			padding = 0
@@ -310,10 +312,6 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	if !rewrap && height == r.pageRows {
 		return
 	}
-	anchor := 0
-	if r.currentPage > 0 {
-		anchor = r.lines[r.pageStarts[r.currentPage-1]].offset
-	}
 	if rewrap {
 		r.paragraphSpacing = spacing
 		r.paragraphIndent = indent
@@ -325,11 +323,19 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.lines = spaceChapterTitles(r.wrapped, height, theme.Chapter)
 	r.pageStarts = pageBoundaries(r.lines, height)
 	r.totalPages = len(r.pageStarts) - 1
-	index := sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset >= anchor })
-	if index == len(r.lines) || r.lines[index].offset != anchor {
-		index--
+	r.currentPage = r.pageAtPosition(r.position)
+}
+
+func (r *reader) pagePosition(page int) int {
+	return r.lines[r.pageStarts[page-1]].offset
+}
+
+func (r *reader) pageAtPosition(position int) int {
+	index := sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset >= position })
+	if index == len(r.lines) || r.lines[index].offset != position {
+		index = max(0, index-1)
 	}
-	r.currentPage = sort.Search(len(r.pageStarts), func(i int) bool { return r.pageStarts[i] > index })
+	return sort.Search(len(r.pageStarts), func(i int) bool { return r.pageStarts[i] > index })
 }
 
 func (l line) aligned(width int, alignment Alignment) string {
