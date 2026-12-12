@@ -52,32 +52,26 @@ type ChapterStyle struct {
 	SpaceAbove, SpaceBelow int // Blank rows around the complete chapter title.
 }
 
-// ChaptersStyle sizes the dialog relative to one reader page.
-type ChaptersStyle struct {
-	WidthPercent, HeightPercent int
-	Padding                     Padding
-}
-
 // Theme defines the appearance of the reader.
 type Theme struct {
-	Author, BookTitle TitleStyle
-	Chapter           ChapterStyle
-	Chapters          ChaptersStyle
-	Paragraph         ParagraphStyle
-	PagePadding       Padding
-	ParagraphIndent   int // Terminal cells before the first line of a paragraph.
-	ParagraphSpacing  int // Blank rows between paragraphs.
-	ShowPageNumbers   bool
-	PageNumberColor   gocui.Attribute
-	Background        gocui.Attribute
-	PageBackground    gocui.Attribute
-	PageText          gocui.Attribute
-	PageBorder        gocui.Attribute
-	FocusColor        gocui.Attribute
-	SubheadingColor   gocui.Attribute
-	QuotationColor    gocui.Attribute
-	FooterBackground  gocui.Attribute
-	FooterText        gocui.Attribute // Also used for the footer border.
+	Author, BookTitle  TitleStyle
+	Chapter            ChapterStyle
+	ChapterListPadding Padding
+	Paragraph          ParagraphStyle
+	PagePadding        Padding
+	ParagraphIndent    int // Terminal cells before the first line of a paragraph.
+	ParagraphSpacing   int // Blank rows between paragraphs.
+	ShowPageNumbers    bool
+	PageNumberColor    gocui.Attribute
+	Background         gocui.Attribute
+	PageBackground     gocui.Attribute
+	PageText           gocui.Attribute
+	PageBorder         gocui.Attribute
+	FocusColor         gocui.Attribute
+	SubheadingColor    gocui.Attribute
+	QuotationColor     gocui.Attribute
+	FooterBackground   gocui.Attribute
+	FooterText         gocui.Attribute // Also used for the footer border.
 }
 
 // Gruvbox medium contrast, approximated using the fixed xterm-256 palette.
@@ -91,9 +85,9 @@ func xterm(index uint8) gocui.Attribute { return gocui.Attribute(index) + 1 }
 func gruvbox(p gruvboxPalette) Theme {
 	heading := xterm(p.green) | gocui.AttrBold
 	return Theme{
-		Chapters:  ChaptersStyle{WidthPercent: 90, HeightPercent: 90, Padding: Padding{Top: 1, Bottom: 1, Left: 1, Right: 1}},
-		Author:    TitleStyle{Indent: 3, Alignment: AlignCenter, Color: xterm(p.fg3)},
-		BookTitle: TitleStyle{Indent: 3, Alignment: AlignCenter, Color: heading},
+		ChapterListPadding: Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
+		Author:             TitleStyle{Indent: 3, Alignment: AlignCenter, Color: xterm(p.fg3)},
+		BookTitle:          TitleStyle{Indent: 3, Alignment: AlignCenter, Color: heading},
 		Chapter: ChapterStyle{Color: heading, Uppercase: true, Alignment: AlignCenter,
 			Prefix: "--== ", Suffix: " ==--", SpaceAbove: 2, SpaceBelow: 1},
 		Paragraph:        ParagraphStyle{Alignment: AlignJustify},

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -15,6 +16,14 @@ import (
 
 const openView = "open-book"
 
+type bookTab int
+
+const (
+	chaptersTab bookTab = iota
+	recentsTab
+	filesTab
+)
+
 type openList struct {
 	selected, top int
 }
@@ -25,12 +34,27 @@ type fileEntry struct {
 }
 
 type bookDialog struct {
-	active, fileSystem bool
-	recents            []history.RecentBook
-	files              []fileEntry
-	recentsList        openList
-	filesList          openList
-	dir, message       string
+	active       bool
+	tab          bookTab
+	tabs         []bookTab
+	chapters     chapterDialog
+	recents      []history.RecentBook
+	files        []fileEntry
+	recentsList  openList
+	filesList    openList
+	dir, message string
+}
+
+func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error) func(*gocui.Gui, *gocui.View) error {
+	return func(g *gocui.Gui, v *gocui.View) error {
+		if r.opener.active {
+			if r.opener.tab == chaptersTab && r.opener.chapters.searching {
+				r.opener.chapters.query += string(ch)
+			}
+			return nil
+		}
+		return handler(g, v)
+	}
 }
 
 func (r *reader) bindBookDialog(g *gocui.Gui) error {
@@ -46,13 +70,19 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 			case gocui.KeyEsc:
 				return r.closeBookDialog(g)
 			case gocui.KeyTab, gocui.KeyArrowLeft, gocui.KeyArrowRight:
-				d.fileSystem = !d.fileSystem
+				step := 1
+				if key == gocui.KeyArrowLeft {
+					step = -1
+				}
+				d.switchTab(step)
 				r.refreshBookTab()
-			case 'c':
-				d.fileSystem = true
-				d.browse(r.workingDir)
-			case 'h':
-				if d.fileSystem {
+			case 'c', 'h':
+				if d.tab == chaptersTab && d.chapters.searching {
+					d.chapters.query += string(key.(rune))
+				} else if key == 'c' {
+					d.tab = filesTab
+					d.browse(r.workingDir)
+				} else if d.tab == filesTab {
 					home, err := os.UserHomeDir()
 					if err != nil {
 						d.message = err.Error()
@@ -61,14 +91,25 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 					d.browse(home)
 				}
 			case gocui.KeyBackspace, gocui.KeyBackspace2:
-				if parent := filepath.Dir(d.dir); d.fileSystem && d.dir != "" && parent != d.dir {
+				if d.tab == chaptersTab {
+					r.editChapterSearch(nil, key.(gocui.Key), 0, gocui.ModNone)
+				} else if parent := filepath.Dir(d.dir); d.tab == filesTab && d.dir != "" && parent != d.dir {
 					d.browse(parent)
 				}
-			case gocui.KeyArrowUp:
-				d.move(-1)
-			case gocui.KeyArrowDown:
-				d.move(1)
+			case gocui.KeyArrowUp, gocui.KeyArrowDown:
+				step := 1
+				if key == gocui.KeyArrowUp {
+					step = -1
+				}
+				if d.tab == chaptersTab {
+					r.moveChapter(step)
+				} else {
+					d.move(step)
+				}
 			case gocui.KeyEnter:
+				if d.tab == chaptersTab {
+					return r.selectChapter(g)
+				}
 				return r.selectBook(g)
 			}
 			return nil
@@ -80,26 +121,46 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 }
 
 func (r *reader) showBookDialog(_ *gocui.Gui, _ *gocui.View) error {
-	r.opener.active = true
+	d := &r.opener
+	recents, err := history.Recents()
+	d.recents, d.recentsList = recents, openList{}
+	d.tabs = availableBookTabs(r.loaded, len(recents) > 0)
+	d.active, d.tab = true, d.tabs[0]
+	if r.loaded {
+		d.chapters = r.initialChapterDialog()
+	}
 	r.refreshBookTab()
+	if err != nil && d.message == "" {
+		d.message = err.Error()
+	}
 	return nil
+}
+
+func availableBookTabs(hasBook, hasRecents bool) []bookTab {
+	var tabs []bookTab
+	if hasBook {
+		tabs = append(tabs, chaptersTab)
+	}
+	if hasRecents {
+		tabs = append(tabs, recentsTab)
+	}
+	return append(tabs, filesTab)
+}
+
+func (d *bookDialog) switchTab(step int) {
+	index := slices.Index(d.tabs, d.tab)
+	d.tab = d.tabs[(index+step+len(d.tabs))%len(d.tabs)]
 }
 
 func (r *reader) refreshBookTab() {
 	d := &r.opener
 	d.message = ""
-	if d.fileSystem {
+	if d.tab == filesTab {
 		dir := d.dir
 		if dir == "" {
 			dir = r.initialBrowseDir()
 		}
 		d.browse(dir)
-		return
-	}
-	recents, err := history.Recents()
-	d.recents, d.recentsList = recents, openList{}
-	if err != nil {
-		d.message = err.Error()
 	}
 }
 
@@ -121,7 +182,14 @@ func (r *reader) closeBookDialog(g *gocui.Gui) error {
 	if _, err := g.SetCurrentView("status"); err != nil {
 		return err
 	}
-	for _, name := range []string{openView, openView + "-frame"} {
+	if err := deleteDialogPane(g, previewView); err != nil {
+		return err
+	}
+	return deleteDialogPane(g, openView)
+}
+
+func deleteDialogPane(g *gocui.Gui, pane string) error {
+	for _, name := range []string{pane, pane + "-frame"} {
 		if err := g.DeleteView(name); err != nil && err != gocui.ErrUnknownView {
 			return err
 		}
@@ -136,7 +204,7 @@ func (d *bookDialog) move(step int) {
 }
 
 func (d *bookDialog) list() (*openList, int) {
-	if d.fileSystem {
+	if d.tab == filesTab {
 		return &d.filesList, len(d.files)
 	}
 	return &d.recentsList, len(d.recents)
@@ -149,7 +217,7 @@ func (r *reader) selectBook(g *gocui.Gui) error {
 		return nil
 	}
 	var path string
-	if d.fileSystem {
+	if d.tab == filesTab {
 		entry := d.files[list.selected]
 		if entry.directory {
 			d.browse(entry.path)
@@ -218,63 +286,86 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 		return nil
 	}
 	w, h := g.Size()
-	const minHeight = 6 // Frame, tabs, two margins, and one content row.
+	const minHeight = 7 // Frame, tabs, two margins, and two rows for chapter content.
 	if w < 8 || h < minHeight {
 		return r.closeBookDialog(g)
 	}
 	width, height := min(w, 88), min(h, max(8, h*3/4))
 	x, y := (w-width)/2, (h-height)/2
 	footer := " Tab Switch  Enter Open  c Launch dir"
-	if d.fileSystem {
-		footer += "  h Home"
+	switch d.tab {
+	case chaptersTab:
+		footer = " Enter - Select │ / Search │ Esc - Close │ Tab Switch "
+	case filesTab:
+		footer += "  h Home  Esc Close "
+	default:
+		footer += "  Esc Close "
 	}
-	view, err := dialogPane(g, openView, "[Open Book]", footer+"  Esc Close ",
+	view, err := dialogPane(g, openView, "[Open Book]", footer,
 		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
 		return err
 	}
+	view.Editable = d.tab == chaptersTab
+	view.Editor = gocui.EditorFunc(r.editChapterSearch)
 	if _, err := g.SetCurrentView(openView); err != nil {
 		return err
 	}
-	d.draw(view, theme.PageBorder)
+	d.drawTabs(view)
+	contentRows := height - 3 // Frame and tabs.
+	if d.tab != chaptersTab {
+		fmt.Fprintln(view, " ")
+		d.drawBookList(view, contentRows-2, theme.PageBorder)
+		return deleteDialogPane(g, previewView)
+	}
+	previewHeight := min(10, contentRows-2)
+	if previewHeight < 4 {
+		r.drawChapterList(view, contentRows, theme.ChapterListPadding)
+		return deleteDialogPane(g, previewView)
+	}
+	r.drawChapterList(view, contentRows-previewHeight, theme.ChapterListPadding)
+	preview, err := dialogPane(g, previewView, "[Preview]", "",
+		x+1, y+2+contentRows-previewHeight, width-2, previewHeight, theme.PageText, theme.PageBackground, theme.FocusColor)
+	if err != nil {
+		return err
+	}
+	r.drawChapterPreview(preview, theme)
 	return nil
 }
 
-func (d *bookDialog) draw(v *gocui.View, leaderColor gocui.Attribute) {
-	w, h := v.Size()
+func (d *bookDialog) drawTabs(v *gocui.View) {
+	w, _ := v.Size()
 	width := w - 2
-	const recentsTab, filesTab = "[Recents]", "[File System]"
-	showBoth := width >= len(recentsTab+" "+filesTab)
-	filesWidth := width
-	if showBoth {
-		filesWidth -= len(recentsTab) + 1
+	labels := [...]string{"[Chapters]", "[Recents]", "[File System]"}
+	tabs := d.tabs
+	namesWidth := len(tabs) - 1
+	for _, tab := range tabs {
+		namesWidth += len(labels[tab])
 	}
-	recents := runewidth.Truncate(recentsTab, width, "")
-	files := runewidth.Truncate(filesTab, filesWidth, "")
-	const pathPrefix = "[File System: "
-	if pathWidth := filesWidth - len(pathPrefix) - 1; d.dir != "" && pathWidth > 0 {
+	if namesWidth > width {
+		tabs = []bookTab{d.tab}
+		namesWidth = len(labels[d.tab])
+	}
+	if pathWidth := width - namesWidth - len(": "); d.dir != "" && pathWidth > 0 {
 		dir := displayOpenText(d.dir)
 		if runewidth.StringWidth(dir) > pathWidth {
 			dir = "…" + string(filepath.Separator) + displayOpenText(filepath.Base(d.dir))
 		}
-		files = pathPrefix + runewidth.Truncate(dir, pathWidth, "…") + "]"
+		labels[filesTab] = "[File System: " + runewidth.Truncate(dir, pathWidth, "…") + "]"
 	}
-	files = paneCells(files)
-	if showBoth {
-		if d.fileSystem {
-			files = highlightOpenRow(files, v.FgColor)
-		} else {
-			recents = highlightOpenRow(recents, v.FgColor)
+	for _, tab := range tabs {
+		label := paneCells(runewidth.Truncate(labels[tab], width, ""))
+		if tab == d.tab {
+			label = highlightOpenRow(label, v.FgColor)
 		}
-		fmt.Fprintf(v, " %s %s\n", recents, files)
-	} else if d.fileSystem {
-		fmt.Fprintln(v, " "+highlightOpenRow(files, v.FgColor))
-	} else {
-		fmt.Fprintln(v, " "+highlightOpenRow(recents, v.FgColor))
+		fmt.Fprint(v, " "+label)
 	}
+	fmt.Fprintln(v)
+}
 
-	fmt.Fprintln(v, " ")
-	rows := h - 3 // Tabs and the two margins.
+func (d *bookDialog) drawBookList(v *gocui.View, rows int, leaderColor gocui.Attribute) {
+	w, _ := v.Size()
+	width := w - 2
 	if d.message != "" {
 		rows--
 	}
@@ -284,7 +375,7 @@ func (d *bookDialog) draw(v *gocui.View, leaderColor gocui.Attribute) {
 		i := list.top + row
 		text := " "
 		switch {
-		case i < count && d.fileSystem:
+		case i < count && d.tab == filesTab:
 			text = d.fileLine(i, width)
 			if i == list.selected {
 				text = highlightOpenRow(runewidth.FillRight(text, width), v.FgColor)
@@ -297,8 +388,6 @@ func (d *bookDialog) draw(v *gocui.View, leaderColor gocui.Attribute) {
 			}
 			text = fmt.Sprintf("\x1b[48;5;%dm\x1b[38;5;%dm%s\x1b[38;5;%dm%s\x1b[38;5;%dm%s\x1b[0m",
 				bg-1, fg-1, title, leaderColor-1, dots, fg-1, progress)
-		case row == 0 && count == 0 && !d.fileSystem:
-			text = runewidth.Truncate("No recent books", width, "…")
 		case row == 0 && count == 0:
 			text = runewidth.Truncate("No books or folders", width, "…")
 		}

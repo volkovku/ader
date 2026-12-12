@@ -13,10 +13,7 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-const (
-	chaptersView = "chapters"
-	previewView  = "chapter-preview"
-)
+const previewView = "chapter-preview"
 
 type chapterEntry struct {
 	title          string
@@ -74,104 +71,49 @@ func (d *chapterDialog) find(entries []chapterEntry, direction int) {
 	d.message = "Pattern not found"
 }
 
-func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error) func(*gocui.Gui, *gocui.View) error {
-	return func(g *gocui.Gui, v *gocui.View) error {
-		if d := r.chapterDialog; d != nil {
-			if d.searching {
-				d.query += string(ch)
-			}
-			return nil
-		}
-		if r.opener.active {
-			return nil
-		}
-		return handler(g, v)
-	}
-}
-
-func (r *reader) bindChapters(g *gocui.Gui) error {
-	if err := g.SetKeybinding("", 'c', gocui.ModNone, r.readerKey('c', r.openChapters)); err != nil {
-		return err
-	}
-	for _, key := range []gocui.Key{gocui.KeyArrowUp, gocui.KeyArrowDown, gocui.KeyEnter, gocui.KeyEsc} {
-		key := key
-		if err := g.SetKeybinding(chaptersView, key, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
-			d := r.chapterDialog
-			if d == nil {
-				return nil
-			}
-			switch key {
-			case gocui.KeyEsc:
-				return r.closeChapters(g)
-			case gocui.KeyEnter:
-				if d.searching {
-					d.searching = false
-					if d.query != "" || d.pattern == nil {
-						pattern, err := regexp.Compile("(?i)" + d.query)
-						if err != nil {
-							d.message = "Invalid search pattern"
-							return nil
-						}
-						d.pattern = pattern
-					}
-					d.find(r.chapters, 1)
-					return nil
-				}
-				if len(r.chapters) > 0 {
-					entry := r.chapters[d.selected]
-					if err := r.goToPage(r.chapterPage(entry), entry.offset); err != nil {
-						return err
-					}
-					return r.closeChapters(g)
-				}
-			case gocui.KeyArrowUp, gocui.KeyArrowDown:
-				if !d.searching && len(r.chapters) > 0 {
-					delta := 1
-					if key == gocui.KeyArrowUp {
-						delta = -1
-					}
-					d.selected = min(max(0, d.selected+delta), len(r.chapters)-1)
-					d.message = ""
-				}
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (r *reader) openChapters(_ *gocui.Gui, _ *gocui.View) error {
-	if r.totalPages == 0 {
-		return nil
-	}
+func (r *reader) initialChapterDialog() chapterDialog {
 	next := sort.Search(len(r.chapters), func(i int) bool { return r.chapterPage(r.chapters[i]) >= r.currentPage })
 	if next == len(r.chapters) || r.chapterPage(r.chapters[next]) != r.currentPage {
 		next = max(0, next-1)
 	}
-	r.chapterDialog = &chapterDialog{selected: next}
-	return nil
+	return chapterDialog{selected: next}
 }
 
-func (r *reader) closeChapters(g *gocui.Gui) error {
-	if r.chapterDialog == nil {
+func (r *reader) selectChapter(g *gocui.Gui) error {
+	d := &r.opener.chapters
+	if d.searching {
+		d.searching = false
+		if d.query != "" || d.pattern == nil {
+			pattern, err := regexp.Compile("(?i)" + d.query)
+			if err != nil {
+				d.message = "Invalid search pattern"
+				return nil
+			}
+			d.pattern = pattern
+		}
+		d.find(r.chapters, 1)
 		return nil
 	}
-	r.chapterDialog = nil
-	if _, err := g.SetCurrentView("status"); err != nil {
+	if len(r.chapters) == 0 {
+		return nil
+	}
+	entry := r.chapters[d.selected]
+	if err := r.goToPage(r.chapterPage(entry), entry.offset); err != nil {
 		return err
 	}
-	for _, name := range []string{chaptersView, chaptersView + "-frame", previewView, previewView + "-frame"} {
-		if err := g.DeleteView(name); err != nil && err != gocui.ErrUnknownView {
-			return err
-		}
+	return r.closeBookDialog(g)
+}
+
+func (r *reader) moveChapter(step int) {
+	d := &r.opener.chapters
+	if !d.searching && len(r.chapters) > 0 {
+		d.selected = min(max(0, d.selected+step), len(r.chapters)-1)
+		d.message = ""
 	}
-	return nil
 }
 
 func (r *reader) editChapterSearch(_ *gocui.View, key gocui.Key, ch rune, _ gocui.Modifier) {
-	d := r.chapterDialog
+	d := &r.opener.chapters
 	if d.searching {
 		switch {
 		case key == gocui.KeyBackspace || key == gocui.KeyBackspace2:
@@ -194,39 +136,10 @@ func (r *reader) editChapterSearch(_ *gocui.View, key gocui.Key, ch rune, _ gocu
 	}
 }
 
-func (r *reader) drawChapters(g *gocui.Gui, theme Theme, pageWidth, pageHeight int) error {
-	d := r.chapterDialog
-	if d == nil {
-		return nil
-	}
-	const minListHeight = 4  // Two frame rows, one entry and a footer.
-	const previewHeight = 10 // Includes the two frame rows.
-	if pageWidth < 5 || pageHeight < minListHeight+previewHeight {
-		return r.closeChapters(g)
-	}
-	w, h := g.Size()
-	style := theme.Chapters
-	width := max(min(pageWidth, 14), pageWidth*min(max(style.WidthPercent, 1), 100)/100)
-	height := max(minListHeight+previewHeight, pageHeight*min(max(style.HeightPercent, 1), 100)/100)
-	x, y := (w-width)/2, (h-height)/2
-	listHeight := height - previewHeight
-
-	list, err := dialogPane(g, chaptersView, "[Chapters]", "", x, y, width, listHeight, theme.FooterText, theme.FooterBackground, theme.FocusColor)
-	if err != nil {
-		return err
-	}
-	preview, err := dialogPane(g, previewView, "[Preview]", " Enter - Select │ Esc - Close ", x, y+listHeight, width, previewHeight, theme.PageText, theme.PageBackground, theme.FocusColor)
-	if err != nil {
-		return err
-	}
-	list.Editable = true
-	list.Editor = gocui.EditorFunc(r.editChapterSearch)
-	if _, err := g.SetCurrentView(chaptersView); err != nil {
-		return err
-	}
-	r.drawChapterList(list, style.Padding)
+func (r *reader) drawChapterPreview(preview *gocui.View, theme Theme) {
+	d := &r.opener.chapters
 	if len(r.chapters) == 0 {
-		return nil
+		return
 	}
 	pw, ph := preview.Size()
 	// Leave one blank row before the heading, even when it wraps.
@@ -246,7 +159,6 @@ func (r *reader) drawChapters(g *gocui.Gui, theme Theme, pageWidth, pageHeight i
 	text := sample.pageText(1, textWidth)
 	margin := strings.Repeat(" ", padding.Left)
 	fmt.Fprint(preview, margin+strings.ReplaceAll(paneCells(text), "\n", "\n"+margin))
-	return nil
 }
 
 func dialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg, focus gocui.Attribute) (*gocui.View, error) {
@@ -278,9 +190,9 @@ func dialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg
 	return g.SetViewOnTop(name)
 }
 
-func (r *reader) drawChapterList(v *gocui.View, padding Padding) {
-	d := r.chapterDialog
-	w, h := v.Size()
+func (r *reader) drawChapterList(v *gocui.View, h int, padding Padding) {
+	d := &r.opener.chapters
+	w, _ := v.Size()
 	padding = padding.fit(w, h-1)
 	width := w - padding.Left - padding.Right
 	rows := h - 1 - padding.Top - padding.Bottom

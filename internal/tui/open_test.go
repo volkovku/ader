@@ -11,6 +11,32 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
+func TestBookDialogTabs(t *testing.T) {
+	for _, tc := range []struct {
+		hasBook, hasRecents bool
+		want                []bookTab
+	}{
+		{false, false, []bookTab{filesTab}},
+		{false, true, []bookTab{recentsTab, filesTab}},
+		{true, false, []bookTab{chaptersTab, filesTab}},
+		{true, true, []bookTab{chaptersTab, recentsTab, filesTab}},
+	} {
+		tabs := availableBookTabs(tc.hasBook, tc.hasRecents)
+		if !slices.Equal(tabs, tc.want) {
+			t.Fatalf("tabs with book=%t, recents=%t: got %v, want %v", tc.hasBook, tc.hasRecents, tabs, tc.want)
+		}
+		dialog := bookDialog{tabs: tabs, tab: tabs[0]}
+		dialog.switchTab(-1)
+		if dialog.tab != filesTab {
+			t.Fatalf("moving left from %v selected %v, want files", tabs[0], dialog.tab)
+		}
+		dialog.switchTab(1)
+		if dialog.tab != tabs[0] {
+			t.Fatalf("moving right from files selected %v, want %v", dialog.tab, tabs[0])
+		}
+	}
+}
+
 func TestInitialBrowseDir(t *testing.T) {
 	working := t.TempDir()
 	library := filepath.Join(working, "library")

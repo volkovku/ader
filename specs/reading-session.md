@@ -10,7 +10,7 @@
 | READ-04 | Page numbers have an independent visibility switch and color. Place the number at the bottom left of a left page and bottom right of a right or single page, aligned to the padded text area. Only existing book pages receive numbers. With numbers enabled, measure bottom padding from the number row. With numbers disabled, measure it from the inside of the bottom frame. |
 | READ-05 | Forward and backward move by the number of visible pages and stay within the book. Recalculate wrapping, page count and progress when layout or terminal size changes. Keep the previously visible reading passage on the new current page when reflowing text. |
 | READ-06 | Use gocui for the terminal interface. The reader starts in the dark theme and cycles between the two Gruvbox themes. |
-| READ-07 | Press `c` with a book open to show a centered chapter dialog. Stack the framed `[Chapters]` and `[Preview]` panes vertically. The preview is 10 rows high including its frame. The chapter list uses the remaining height. Use rounded frames in the theme's focus color. Each label starts at the upper left of its frame. Configure the dialog width and height independently as percentages of one reading page's width and height. Both default to 90%. Configure the four inner chapter-list margins independently. Each defaults to 1. |
+| READ-07 | Press `o` with a book open to show the `[Chapters]` tab first in the centered book dialog. Keep the chapter list above the framed `[Preview]`. Use 10 rows for the preview when space permits, including its rounded frame in the theme's focus color. Place the preview's bottom frame immediately above the dialog's bottom frame. At small terminal heights, prioritize the chapter list. Configure the four inner chapter-list margins independently. Each defaults to 1. Measure the top margin from the tab labels. |
 | READ-08 | List chapter titles in reading order with dotted leaders and right-aligned starting page numbers from the current reading layout. Keep the highlighted entry visible as Up and Down change the selection. Keep the last interior row for the chapter-list footer. Show ↑ and ↓ at the right edge when more entries are available above or below. Preview the selected chapter from its heading using the active book theme and the preview pane's available text area. Leave exactly one blank row between the preview's top frame and the chapter heading. |
 | READ-09 | Press `/` to enter a case-insensitive regular expression. Enter runs the search forward from the selection with wraparound. `n` repeats forward and `N` repeats backward. Report an invalid pattern or no match in the list pane. With the search prompt closed, Enter opens the selected chapter's page. Esc dismisses the dialog and keeps the previous reading position. Left-align `Enter - Select` and `Esc - Close` in the bottom frame. |
 | READ-10 | Append an event when a book opens and when the reader turns a page or selects a chapter. Reopening the same book path restores its last saved text position in the current pagination. A resize or layout change keeps the saved position and adds no event. |
@@ -21,8 +21,7 @@
 | Left arrow or Page Up | Previous page or spread |
 | `l` | Toggle single page and spread |
 | `t` | Toggle dark and light |
-| `c` | Open the chapter dialog |
-| `o` | Open the book dialog |
+| `o` | Open the book dialog on its first available tab |
 | `q` or Ctrl+C | Quit |
 
 ## Reading history
@@ -43,7 +42,7 @@ When replaying the journal, skip malformed lines and events with invalid values.
 4. Use a theme with page numbers disabled. Check that their row returns to the text area and that footer progress remains visible. On an odd final spread, the unused right page has no number.
 5. Press `t` twice. Both themes render the same book and the second press restores the starting palette.
 
-6. Open an FB2 book with several chapters, press `c`, and check the dotted leaders and page numbers. Move down and verify that the preview shows the selected heading with one blank row above it. Press Esc and check that the reader stays on the original page.
+6. Open an FB2 book with several chapters, press `o`, and check that Chapters is the first tab and its list shows dotted leaders and page numbers. Move down and verify that the preview shows the selected heading with one blank row above it. Switch to another tab and back, then press Esc and check that the reader stays on the original page.
 7. Open the dialog again and enter a chapter title or pattern after `/`. The first Enter selects the match and updates the preview. The second opens the page shown beside the title. Change the reading layout and confirm that reopening the dialog uses the new page numbers.
 8. Turn several pages or select a chapter, quit, and launch with no arguments in a terminal with different dimensions. Check that the last opened book appears and the page contains the saved passage. Open a different book and check that it has its own reading position and ID.
 

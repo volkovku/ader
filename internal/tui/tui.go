@@ -20,7 +20,6 @@ type reader struct {
 	session                         *history.Session
 	opener                          bookDialog
 	chapters                        []chapterEntry
-	chapterDialog                   *chapterDialog
 	subheadingColor, quotationColor gocui.Attribute
 	loaded                          bool
 	sourceLines                     []sourceLine
@@ -72,9 +71,6 @@ func Run(path, workingDir, startDir string, resume bool) error {
 	g.InputEsc = true
 
 	g.SetManagerFunc(r.layout)
-	if err := r.bindChapters(g); err != nil {
-		return err
-	}
 	if err := r.bindBookDialog(g); err != nil {
 		return err
 	}
@@ -98,7 +94,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 			step = -1
 		}
 		if err := g.SetKeybinding("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
-			if r.chapterDialog == nil && !r.opener.active && r.currentPage > 0 {
+			if !r.opener.active && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
 				if next <= r.totalPages && next != r.currentPage {
 					return r.goToPage(next, r.pagePosition(next))
@@ -266,24 +262,18 @@ func (r *reader) layout(g *gocui.Gui) error {
 	status.Clear()
 	if w < 3 || h < footerHeight {
 		fmt.Fprint(status, r.footerLine(w))
-		if err := r.closeChapters(g); err != nil {
-			return err
-		}
 		return r.closeBookDialog(g)
 	}
 	innerWidth := w - 2
 	edge := strings.Repeat("─", innerWidth)
 	fmt.Fprintf(status, "╭%s╮\n│%s│\n╰%s╯", edge, r.footerLine(innerWidth), edge)
-	if err := r.drawChapters(g, theme, pageWidth, pageHeight); err != nil {
-		return err
-	}
 	return r.drawBookDialog(g, theme)
 }
 
 func (r *reader) footerLine(width int) string {
 	controls := "l Layout  t Theme  q Quit"
 	if r.loaded {
-		controls = "PgUp/PgDn Turn  c Chapters  " + controls
+		controls = "PgUp/PgDn Turn  " + controls
 	}
 	controls = "o Open  " + controls
 	progress := ""
