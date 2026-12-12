@@ -136,6 +136,40 @@ func TestFileScrollKeepsFormatFixed(t *testing.T) {
 	}
 }
 
+func TestFileSystemSortIgnoresCase(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"alpha", "Bravo", "Zulu"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"..", "alpha", "Bravo", "Zulu"}
+	checkOrder := func(showFilename bool, want []string) {
+		t.Helper()
+		entries, err := directoryEntries(root, showFilename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.name)
+		}
+		if !slices.Equal(names, want) {
+			t.Fatalf("filename view %t: order = %v, want %v", showFilename, names, want)
+		}
+	}
+	checkOrder(false, want)
+
+	for _, name := range []string{"aardvark.fb2", "B.fb2"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want = append(want, "aardvark.fb2", "B.fb2")
+	checkOrder(false, want)
+	checkOrder(true, want)
+}
+
 func TestSortFilesBySeriesNumberInMetadataView(t *testing.T) {
 	dialog := bookDialog{files: []fileEntry{
 		{name: "..", directory: true},

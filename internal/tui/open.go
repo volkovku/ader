@@ -328,9 +328,16 @@ func directoryEntries(path string, showFilename bool) ([]fileEntry, error) {
 func sortFileEntries(files []fileEntry, showFilename bool) {
 	firstBook := slices.IndexFunc(files, func(entry fileEntry) bool { return !entry.directory })
 	if firstBook < 0 {
-		return
+		firstBook = len(files)
 	}
 	alphabet := collate.New(language.Und, collate.IgnoreCase)
+	firstDir := 0
+	if firstBook > 0 && files[0].name == ".." {
+		firstDir = 1
+	}
+	slices.SortStableFunc(files[firstDir:firstBook], func(a, b fileEntry) int {
+		return alphabet.CompareString(a.name, b.name)
+	})
 	slices.SortStableFunc(files[firstBook:], func(a, b fileEntry) int {
 		if showFilename {
 			return alphabet.CompareString(a.name, b.name)
