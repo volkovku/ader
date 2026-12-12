@@ -11,6 +11,8 @@ import (
 )
 
 type reader struct {
+	chapters                        []chapterEntry
+	chapterDialog                   *chapterDialog
 	subheadingColor, quotationColor gocui.Attribute
 	loaded                          bool
 	sourceLines                     []sourceLine
@@ -37,23 +39,30 @@ func Run(b *book.Book) error {
 		return err
 	}
 	defer g.Close()
+	g.InputEsc = true
 
 	r := &reader{spread: true}
 	if b != nil {
 		r.loaded = true
 		r.sourceLines = readingLines(b)
+		r.chapters = chapterEntries(r.sourceLines)
 	}
 	g.SetManagerFunc(r.layout)
-	for _, key := range []any{'q', gocui.KeyCtrlC} {
-		if err := g.SetKeybinding("", key, gocui.ModNone, quit); err != nil {
+	if err := r.bindChapters(g); err != nil {
+		return err
+	}
+	for _, binding := range []struct {
+		key     any
+		handler func(*gocui.Gui, *gocui.View) error
+	}{
+		{gocui.KeyCtrlC, quit},
+		{'q', r.readerKey('q', quit)},
+		{'l', r.readerKey('l', r.toggleLayout)},
+		{'t', r.readerKey('t', r.toggleTheme)},
+	} {
+		if err := g.SetKeybinding("", binding.key, gocui.ModNone, binding.handler); err != nil {
 			return err
 		}
-	}
-	if err := g.SetKeybinding("", 'l', gocui.ModNone, r.toggleLayout); err != nil {
-		return err
-	}
-	if err := g.SetKeybinding("", 't', gocui.ModNone, r.toggleTheme); err != nil {
-		return err
 	}
 	for _, key := range []gocui.Key{gocui.KeyArrowRight, gocui.KeyPgdn, gocui.KeyArrowLeft, gocui.KeyPgup} {
 		step := 1
@@ -61,7 +70,7 @@ func Run(b *book.Book) error {
 			step = -1
 		}
 		if err := g.SetKeybinding("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
-			if r.currentPage > 0 {
+			if r.chapterDialog == nil && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
 				if next <= r.totalPages {
 					r.currentPage = next
@@ -104,6 +113,10 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if w < 5 || pageHeight < 3 {
 		pages = 0
 	}
+	pageWidth := min(72, w-2)
+	if pages == 2 {
+		pageWidth = w / 2
+	}
 	names := []string{"left", "right"}
 	for i, name := range names {
 		if i >= pages {
@@ -114,7 +127,7 @@ func (r *reader) layout(g *gocui.Gui) error {
 			}
 			continue
 		}
-		width := min(72, w-2)
+		width := pageWidth
 		x := (w - width) / 2
 		if pages == 2 {
 			x = i * w / 2
@@ -181,18 +194,18 @@ func (r *reader) layout(g *gocui.Gui) error {
 	status.Clear()
 	if w < 3 || h < footerHeight {
 		fmt.Fprint(status, r.footerLine(w))
-		return nil
+		return r.closeChapters(g)
 	}
 	innerWidth := w - 2
 	edge := strings.Repeat("─", innerWidth)
 	fmt.Fprintf(status, "╭%s╮\n│%s│\n╰%s╯", edge, r.footerLine(innerWidth), edge)
-	return nil
+	return r.drawChapters(g, theme, pageWidth, pageHeight)
 }
 
 func (r *reader) footerLine(width int) string {
 	controls := "l Layout  t Theme  q Quit"
 	if r.loaded {
-		controls = "PgUp/PgDn Turn  " + controls
+		controls = "PgUp/PgDn Turn  c Chapters  " + controls
 	}
 	progress := ""
 	if r.totalPages > 0 {
