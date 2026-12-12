@@ -16,32 +16,9 @@ This is a TUI application for read books in fb2, epub and txt formats.
 
 ## Specs
 
-App should support two layouts and themes.
+App specs can be found in (./specs/)[./specs/README.md] folder.
 
-### Two pages mode
+## Code navigation
 
-```
-+-----+ +-----+
-|     | |     |
-|     | |     |
-|     | |     |
-|     | |     |
-|     | |     |
-+-----+ +-----+
-
-[|=---| 99/500]
-```
-
-### Single page mode
-
-```
-   +------+
-   |      |
-   |      |
-   |      |
-   |      |
-   |      |
-   +------+
-
-[|=---| 99/500]
-```
+Prefer to use `golsp mcp`.
+If golsp mcp not found prefer `rg`.
