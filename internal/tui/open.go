@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"ader/internal/bookfile"
 	"ader/internal/history"
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
@@ -273,11 +274,8 @@ func directoryEntries(path string) ([]fileEntry, error) {
 			directories = append(directories, fileEntry{name: entry.Name(), path: filename, directory: true})
 			continue
 		}
-		if mode.IsRegular() {
-			switch strings.ToLower(filepath.Ext(entry.Name())) {
-			case ".fb2", ".zip":
-				books = append(books, fileEntry{name: entry.Name(), path: filename})
-			}
+		if mode.IsRegular() && bookfile.Supports(filename) {
+			books = append(books, fileEntry{name: entry.Name(), path: filename})
 		}
 	}
 	return append(directories, books...), nil

@@ -59,7 +59,7 @@ func TestDirectoryEntries(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "Library"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"A.FB2", "B.zip", "C.txt"} {
+	for _, name := range []string{"A.FB2", "B.zip", "C.txt", "D.EPUB"} {
 		if err := os.WriteFile(filepath.Join(root, name), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -73,6 +73,7 @@ func TestDirectoryEntries(t *testing.T) {
 		{name: "Library", path: filepath.Join(root, "Library"), directory: true},
 		{name: "A.FB2", path: filepath.Join(root, "A.FB2")},
 		{name: "B.zip", path: filepath.Join(root, "B.zip")},
+		{name: "D.EPUB", path: filepath.Join(root, "D.EPUB")},
 	}
 	if !slices.Equal(entries, want) {
 		t.Fatalf("directory entries = %+v, want %+v", entries, want)

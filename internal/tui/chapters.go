@@ -9,6 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"ader/internal/book"
+
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
 )
@@ -43,6 +45,39 @@ func chapterEntries(source []sourceLine) []chapterEntry {
 		offset += len(row.text) + 1
 	}
 	return entries
+}
+
+func tocChapters(source []sourceLine, toc []book.TOCEntry) []chapterEntry {
+	if len(toc) == 0 {
+		return chapterEntries(source)
+	}
+	targets := make(map[string]chapterEntry)
+	offset := 0
+	for i, row := range source {
+		for _, id := range row.targets {
+			if _, found := targets[id]; !found {
+				targets[id] = chapterEntry{source: i, offset: offset}
+			}
+		}
+		offset += len(row.text) + 1
+	}
+	var chapters []chapterEntry
+	var visit func([]book.TOCEntry)
+	visit = func(entries []book.TOCEntry) {
+		for _, entry := range entries {
+			if target, found := targets[entry.TargetID]; found && entry.Title != "" {
+				target.title = entry.Title
+				chapters = append(chapters, target)
+			}
+			visit(entry.Children)
+		}
+	}
+	visit(toc)
+	if len(chapters) == 0 {
+		return chapterEntries(source)
+	}
+	sort.SliceStable(chapters, func(i, j int) bool { return chapters[i].offset < chapters[j].offset })
+	return chapters
 }
 
 func (r *reader) chapterPage(entry chapterEntry) int {
@@ -150,8 +185,11 @@ func (r *reader) drawChapterPreview(preview *gocui.View, theme Theme) {
 	textRows := ph - padding.Top - padding.Bottom
 	start := r.chapters[d.selected].source
 	end := min(len(r.sourceLines), start+textRows+1)
-	if d.selected+1 < len(r.chapters) {
-		end = min(end, r.chapters[d.selected+1].source)
+	for _, next := range r.chapters[d.selected+1:] {
+		if next.source > start {
+			end = min(end, next.source)
+			break
+		}
 	}
 	sample := reader{sourceLines: r.sourceLines[start:end]}
 	sample.paginate(textWidth, textRows, 1, theme)

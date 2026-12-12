@@ -3,6 +3,8 @@ package tui
 import (
 	"regexp"
 	"testing"
+
+	"ader/internal/book"
 )
 
 func TestChapterPageAfterReflow(t *testing.T) {
@@ -45,5 +47,34 @@ func TestChapterSearchWithoutChapters(t *testing.T) {
 	dialog.find(nil, 1)
 	if dialog.message != "Pattern not found" {
 		t.Fatalf("search message = %q, want Pattern not found", dialog.message)
+	}
+}
+
+func TestTOCChaptersFollowReadingOrder(t *testing.T) {
+	b := &book.Book{
+		Title: "Title",
+		Contents: []book.Block{
+			{Kind: book.Section, ID: "first.xhtml", Children: []book.Block{
+				{Inlines: []book.Inline{{Text: "First text"}}},
+			}},
+			{Kind: book.Section, ID: "second.xhtml", Children: []book.Block{
+				{Inlines: []book.Inline{{Text: "Second text"}}},
+				{Inlines: []book.Inline{{ID: "second.xhtml#par", Text: "At anchor"}}},
+			}},
+		},
+		TOC: []book.TOCEntry{
+			{Title: "Part", Children: []book.TOCEntry{
+				{Title: "Second section", TargetID: "second.xhtml#par"},
+				{Title: "First section", TargetID: "first.xhtml"},
+			}},
+			{Title: "Unavailable", TargetID: "absent.xhtml"},
+		},
+	}
+	source := readingLines(b)
+	chapters := tocChapters(source, b.TOC)
+	if len(chapters) != 2 || chapters[0].title != "First section" || chapters[1].title != "Second section" ||
+		source[chapters[0].source].text != "First text" || source[chapters[1].source].text != "At anchor" ||
+		chapters[1].offset != len("Title\nFirst text\nSecond text\n") {
+		t.Fatalf("unexpected chapters: %+v, source: %+v", chapters, source)
 	}
 }

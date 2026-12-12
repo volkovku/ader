@@ -12,7 +12,7 @@ import (
 func main() {
 	dir := flag.String("dir", "", "initial directory in the file browser")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: ader [-dir directory] [book.fb2 | book.fb2.zip]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: ader [-dir directory] [book.fb2 | book.fb2.zip | book.epub]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

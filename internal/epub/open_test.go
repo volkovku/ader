@@ -1,0 +1,209 @@
+package epub
+
+import (
+	"archive/zip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"ader/internal/book"
+)
+
+func TestOpenEPUB3(t *testing.T) {
+	filename := fixture(t, map[string]string{
+		"OPS/book.opf": `<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+		  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+		    <dc:title>  Test Book </dc:title><dc:creator>Jane Doe</dc:creator><dc:language>en</dc:language>
+		  </metadata>
+		  <manifest>
+		    <item id="second" href="Text/second.xhtml" media-type="application/xhtml+xml"/>
+		    <item id="first" href="Text/first%20chapter.xhtml" media-type="application/xhtml+xml"/>
+		    <item id="nav" href="Nav/list.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+		    <item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>
+		  </manifest>
+		  <spine><itemref idref="first"/><itemref idref="nav" linear="no"/><itemref idref="second"/></spine>
+		</package>`,
+		"OPS/Text/first chapter.xhtml": `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+		  <section><h1 id="a">Opening</h1><p>Hello&nbsp;<em>world</em><br/>A <strong>line</strong>.
+		  <a href="second.xhtml#b">Next</a><img src="../cover.png" alt="A cover"/></p>
+		  <blockquote>Quoted text</blockquote><ol><li>List item</li></ol></section>
+		  <script>never included</script>
+		</body></html>`,
+		"OPS/Text/second.xhtml": `<html><body><h1 id="b">Second</h1><p>Fin.</p></body></html>`,
+		"OPS/Nav/list.xhtml": `<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+		  <nav epub:type="landmarks"><ol><li><a href="../cover.png">Cover</a></li></ol></nav>
+		  <nav epub:type="toc"><ol><li><span>Part</span><ol>
+		    <li><a href="../Text/first%20chapter.xhtml#a">Chapter <strong>One</strong></a></li>
+		    <li><a href="../Text/second.xhtml#b">Chapter Two</a></li>
+		  </ol></li></ol></nav>
+		</body></html>`,
+		"OPS/cover.png": "cover bytes",
+	})
+	got, err := Open(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "Test Book" || got.Language != "en" || !reflect.DeepEqual(got.Authors, []string{"Jane Doe"}) {
+		t.Fatalf("unexpected metadata: %+v", got)
+	}
+	if len(got.Contents) != 2 || got.Contents[0].ID != "OPS/Text/first%20chapter.xhtml" ||
+		got.Contents[1].ID != "OPS/Text/second.xhtml" {
+		t.Fatalf("unexpected spine: %+v", got.Contents)
+	}
+	wantTOC := []book.TOCEntry{{Title: "Part", Children: []book.TOCEntry{
+		{Title: "Chapter One", TargetID: "OPS/Text/first%20chapter.xhtml#a"},
+		{Title: "Chapter Two", TargetID: "OPS/Text/second.xhtml#b"},
+	}}}
+	if !reflect.DeepEqual(got.TOC, wantTOC) {
+		t.Fatalf("TOC = %+v, want %+v", got.TOC, wantTOC)
+	}
+	section := got.Contents[0].Children[0].Children
+	if len(section) != 4 || section[0].Kind != book.ChapterTitle || section[2].Kind != book.Quotation ||
+		section[3].Kind != book.List || section[3].Children[0].Kind != book.ListItem {
+		t.Fatalf("unexpected section: %+v", section)
+	}
+	var emphasis, strong, lineBreak, link, image bool
+	for _, run := range section[1].Inlines {
+		emphasis = emphasis || (run.Emphasis && run.Text == "world")
+		strong = strong || (run.Strong && run.Text == "line")
+		lineBreak = lineBreak || run.Kind == book.LineBreak
+		link = link || run.Link == "#OPS/Text/second.xhtml#b"
+		image = image || (run.Kind == book.Image && run.ResourceID == "OPS/cover.png" && run.Text == "A cover")
+	}
+	cover := got.Resources[got.CoverID]
+	if !emphasis || !strong || !lineBreak || !link || !image ||
+		cover.MediaType != "image/png" || string(cover.Data) != "cover bytes" {
+		t.Fatalf("unexpected inlines or cover: %+v, %+v", section[1].Inlines, cover)
+	}
+}
+
+func TestOpenEPUB2(t *testing.T) {
+	filename := fixture(t, map[string]string{
+		"OPS/book.opf": `<package version="2.0"><metadata><meta name="cover" content="cover"/></metadata>
+		  <manifest><item id="main" href="read.xhtml" media-type="application/xhtml+xml"/>
+		    <item id="toc" href="index.ncx" media-type="application/x-dtbncx+xml"/>
+		    <item id="cover" href="cover.jpg" media-type="image/jpeg"/>
+		  </manifest><spine toc="toc"><itemref idref="main"/></spine></package>`,
+		"OPS/read.xhtml": `<html><body><p id="jump">Text</p></body></html>`,
+		"OPS/index.ncx": `<ncx><navMap><navPoint><navLabel><text>First chapter</text></navLabel>
+		  <content src="read.xhtml#jump"/><navPoint><navLabel><text>Section</text></navLabel>
+		  <content src="read.xhtml#jump"/></navPoint></navPoint></navMap></ncx>`,
+		"OPS/cover.jpg": "legacy cover",
+		"META-INF/encryption.xml": `<encryption><EncryptedData>
+		  <CipherData><CipherReference URI="OPS/font.otf"/></CipherData>
+		</EncryptedData></encryption>`,
+	})
+	got, err := Open(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.TOC) != 1 || got.TOC[0].Title != "First chapter" || got.TOC[0].TargetID != "OPS/read.xhtml#jump" ||
+		len(got.TOC[0].Children) != 1 || got.CoverID != "OPS/cover.jpg" {
+		t.Fatalf("unexpected legacy TOC or cover: %+v, %q", got.TOC, got.CoverID)
+	}
+	if target := got.Contents[0].Children[0]; target.Kind != book.Paragraph {
+		t.Fatalf("ordinary text with a different TOC label was formatted as a heading: %+v", target)
+	}
+}
+
+func TestOpenXHTMLWithSelfClosingTitleAndWrappedParagraphs(t *testing.T) {
+	filename := fixture(t, map[string]string{
+		"OPS/book.opf": `<package version="2.0"><manifest>
+		  <item id="chapter" href="read.xhtml" media-type="application/xhtml+xml"/>
+		  <item id="toc" href="index.ncx" media-type="application/x-dtbncx+xml"/>
+		  </manifest><spine toc="toc"><itemref idref="chapter"/></spine></package>`,
+		"OPS/read.xhtml": `<?xml version="1.0" encoding="UTF-8"?>
+		  <html xmlns="http://www.w3.org/1999/xhtml">
+		    <head><title/><link rel="stylesheet" href="style.css"/></head>
+		    <body><span id="chapter"><div><p>1</p><p>Opening</p></div><p/>
+		    <p><em>First&nbsp;paragraph</em></p><p>Second<br/>paragraph</p></span></body>
+		  </html>`,
+		"OPS/index.ncx": `<ncx><navMap><navPoint><navLabel><text>1 Opening</text></navLabel>
+		  <content src="read.xhtml#chapter"/></navPoint></navMap></ncx>`,
+	})
+	got, err := Open(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := got.Contents[0].Children[0]
+	if wrapper.ID != "OPS/read.xhtml#chapter" || len(got.TOC) != 1 || got.TOC[0].TargetID != wrapper.ID {
+		t.Fatalf("unexpected section or navigation: %+v, %+v", wrapper, got.TOC)
+	}
+	if len(wrapper.Children) != 3 {
+		t.Fatalf("wrapped paragraphs were combined or lost: %+v", wrapper.Children)
+	}
+	heading := wrapper.Children[0].Children[0]
+	if heading.Kind != book.ChapterTitle || len(heading.Children) != 2 || heading.Children[0].Inlines[0].Text != "1" ||
+		heading.Children[1].Inlines[0].Text != "Opening" {
+		t.Fatalf("number and title were not kept as a single heading: %+v", heading)
+	}
+	first := wrapper.Children[1].Inlines
+	second := wrapper.Children[2].Inlines
+	if len(first) != 1 || first[0].Text != "First paragraph" || !first[0].Emphasis ||
+		len(second) != 3 || second[0].Text != "Second" || second[1].Kind != book.LineBreak || second[2].Text != "paragraph" {
+		t.Fatalf("unexpected paragraph content: %+v, %+v", first, second)
+	}
+}
+
+func TestRejectUnsupportedSpine(t *testing.T) {
+	const opf = `<package><manifest>
+	  <item id="text" href="read.xhtml" media-type="application/xhtml+xml"/>
+	</manifest><spine><itemref idref="text"/></spine></package>`
+	for _, tc := range []struct {
+		name, want string
+		members    map[string]string
+	}{
+		{"missing member", "missing", map[string]string{"OPS/book.opf": opf}},
+		{"malformed package", "extra root element", map[string]string{"OPS/book.opf": opf + "<extra/>"}},
+		{"encrypted content", "encrypted", map[string]string{
+			"OPS/book.opf": opf, "OPS/read.xhtml": "ciphertext",
+			"META-INF/encryption.xml": `<encryption><EncryptedData><CipherData>
+			  <CipherReference URI="OPS/read.xhtml"/></CipherData></EncryptedData></encryption>`,
+		}},
+		{"external content", "unsupported location", map[string]string{
+			"OPS/book.opf": strings.Replace(opf, "read.xhtml", "https://example.com/read.xhtml", 1),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Open(fixture(t, tc.members))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Open error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func fixture(t *testing.T, members map[string]string) string {
+	t.Helper()
+	filename := filepath.Join(t.TempDir(), "book.epub")
+	file, err := os.Create(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := zip.NewWriter(file)
+	add := func(name, data string, method uint16) {
+		t.Helper()
+		entry, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: method})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("mimetype", "application/epub+zip", zip.Store)
+	add("META-INF/container.xml", `<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+	  <rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`, zip.Deflate)
+	for name, data := range members {
+		add(name, data, zip.Deflate)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return filename
+}

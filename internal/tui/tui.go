@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ader/internal/fb2"
+	"ader/internal/bookfile"
 	"ader/internal/history"
 
 	"github.com/jroimartin/gocui"
@@ -126,7 +126,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 }
 
 func (r *reader) loadBook(path string) error {
-	b, err := fb2.Open(path)
+	b, err := bookfile.Open(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -144,7 +144,7 @@ func (r *reader) loadBook(path string) error {
 	r.session, r.position, r.savePosition = session, position, session.SavePosition
 	r.bookPath, r.loaded = path, true
 	r.sourceLines = readingLines(b)
-	r.chapters = chapterEntries(r.sourceLines)
+	r.chapters = tocChapters(r.sourceLines, b.TOC)
 	r.textLength = 0
 	for _, row := range r.sourceLines {
 		r.textLength += len(row.text) + 1

@@ -5,6 +5,7 @@ go 1.21
 require (
 	github.com/jroimartin/gocui v0.5.0
 	github.com/mattn/go-runewidth v0.0.9
+	golang.org/x/net v0.33.0
 	golang.org/x/text v0.21.0
 )
 

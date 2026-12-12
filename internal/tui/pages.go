@@ -21,6 +21,7 @@ const (
 )
 
 type sourceLine struct {
+	targets                           []string
 	subheading, quotation             bool
 	titleRole                         titleRole
 	chapter, chapterStart, chapterEnd bool
@@ -32,63 +33,80 @@ type sourceLine struct {
 
 func readingLines(b *book.Book) []sourceLine {
 	var lines []sourceLine
+	var pendingTargets []string
 	var previousKind book.BlockKind
 	hasTitlePage := false
 	var visit func([]book.Block, bool)
+	visitBlock := func(block book.Block, quotation bool) {
+		if block.Kind == book.TitlePage {
+			first := len(lines)
+			visit(block.Children, quotation)
+			printed := titlePageLines(b, lines[first:])
+			lines = append(lines[:first], printed...)
+			hasTitlePage = true
+			return
+		}
+		if block.Kind == book.ChapterTitle {
+			first := len(lines)
+			visit(block.Children, quotation)
+			for i := first; i < len(lines); i++ {
+				lines[i].chapter = true
+			}
+			if first < len(lines) {
+				lines[first].chapterStart = true
+				lines[len(lines)-1].chapterEnd = true
+			}
+			return
+		}
+		if block.Kind == book.Section || block.Kind == book.Quotation || block.Kind == book.List || block.Kind == book.ListItem {
+			visit(block.Children, quotation || block.Kind == book.Quotation)
+			return
+		}
+		if len(block.Inlines) == 1 && block.Inlines[0].Kind == book.Image && block.Inlines[0].Text == "" {
+			return
+		}
+		spaceBefore := len(lines) > 0 && lines[len(lines)-1].text != "" &&
+			(previousKind == book.Paragraph || block.Kind == book.Paragraph)
+		paragraphStart := block.Kind == book.Paragraph
+		var p strings.Builder
+		flush := func() {
+			text := strings.Join(strings.Fields(p.String()), " ")
+			lines = append(lines, sourceLine{targets: pendingTargets, subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
+			pendingTargets = nil
+			spaceBefore = false
+			paragraphStart = false
+			p.Reset()
+		}
+		for _, run := range block.Inlines {
+			if run.ID != "" {
+				pendingTargets = append(pendingTargets, run.ID)
+			}
+			switch run.Kind {
+			case book.LineBreak:
+				flush()
+			case book.Image:
+				if run.Text != "" {
+					p.WriteString("[" + run.Text + "]")
+				}
+			default:
+				p.WriteString(run.Text)
+			}
+		}
+		flush()
+		previousKind = block.Kind
+	}
 	visit = func(blocks []book.Block, quotation bool) {
 		for _, block := range blocks {
-			if block.Kind == book.TitlePage {
-				first := len(lines)
-				visit(block.Children, quotation)
-				printed := titlePageLines(b, lines[first:])
-				lines = append(lines[:first], printed...)
-				hasTitlePage = true
+			first := len(lines)
+			visitBlock(block, quotation)
+			if block.ID == "" {
 				continue
 			}
-			if block.Kind == book.ChapterTitle {
-				first := len(lines)
-				visit(block.Children, quotation)
-				for i := first; i < len(lines); i++ {
-					lines[i].chapter = true
-				}
-				if first < len(lines) {
-					lines[first].chapterStart = true
-					lines[len(lines)-1].chapterEnd = true
-				}
-				continue
+			if first == len(lines) {
+				pendingTargets = append(pendingTargets, block.ID)
+			} else {
+				lines[first].targets = append(lines[first].targets, block.ID)
 			}
-			if block.Kind == book.Section || block.Kind == book.Quotation || block.Kind == book.List || block.Kind == book.ListItem {
-				visit(block.Children, quotation || block.Kind == book.Quotation)
-				continue
-			}
-			if len(block.Inlines) == 1 && block.Inlines[0].Kind == book.Image && block.Inlines[0].Text == "" {
-				continue
-			}
-			spaceBefore := len(lines) > 0 && lines[len(lines)-1].text != "" &&
-				(previousKind == book.Paragraph || block.Kind == book.Paragraph)
-			paragraphStart := block.Kind == book.Paragraph
-			var p strings.Builder
-			flush := func() {
-				text := strings.Join(strings.Fields(p.String()), " ")
-				lines = append(lines, sourceLine{subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
-				spaceBefore = false
-				paragraphStart = false
-				p.Reset()
-			}
-			for _, run := range block.Inlines {
-				switch run.Kind {
-				case book.LineBreak:
-					flush()
-				case book.Image:
-					if run.Text != "" {
-						p.WriteString("[" + run.Text + "]")
-					}
-				default:
-					p.WriteString(run.Text)
-				}
-			}
-			flush()
-			previousKind = block.Kind
 		}
 	}
 	visit(b.Contents, false)
@@ -126,7 +144,7 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 				break
 			}
 		}
-		result = append(result, sourceLine{text: row.text, titleRole: role})
+		result = append(result, sourceLine{targets: row.targets, text: row.text, titleRole: role})
 		hasAuthor = hasAuthor || role == authorText
 		hasTitle = hasTitle || role == bookTitleText
 	}
