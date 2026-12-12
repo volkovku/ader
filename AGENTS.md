@@ -14,7 +14,7 @@ All docs should be written in English.
 
 This is a TUI application for read books in fb2, epub and txt formats.
 
-## UI
+## Specs
 
 App should support two layouts and themes.
 
