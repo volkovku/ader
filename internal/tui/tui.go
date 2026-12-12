@@ -24,6 +24,8 @@ type reader struct {
 	loaded                          bool
 	sourceLines                     []sourceLine
 	images                          bookImages
+	imageArt                        map[pageImage][]string
+	imageBackground                 gocui.Attribute
 	graphics                        *terminalGraphics
 	paragraphSpacing                int
 	paragraphIndent                 int
@@ -156,9 +158,10 @@ func (r *reader) loadBook(path string) error {
 	r.session, r.position, r.savePosition = session, position, session.SavePosition
 	r.bookPath, r.loaded = path, true
 	r.sourceLines = readingLines(b)
+	r.images = readImageSizes(b.Resources)
+	r.imageArt = nil
 	if r.graphics != nil {
 		r.graphics.clear()
-		r.images = readImageSizes(b.Resources)
 	}
 	r.chapters = tocChapters(r.sourceLines, b.TOC)
 	r.textLength = 0
@@ -182,6 +185,7 @@ func (r *reader) goToPage(page, position int) error {
 		}
 	}
 	r.position, r.currentPage = position, page
+	r.imageArt = nil
 	return nil
 }
 
@@ -195,6 +199,11 @@ func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
 func (r *reader) layout(g *gocui.Gui) error {
 	w, h := g.Size()
 	var placements []imagePlacement
+	if r.opener.active && (w < bookDialogMinWidth || h < bookDialogMinHeight) {
+		if err := r.closeBookDialog(g); err != nil {
+			return err
+		}
+	}
 	if r.themePicker != nil && (w < themePickerMinWidth || h < themePickerMinHeight) {
 		if err := r.closeThemePicker(g); err != nil {
 			return err
@@ -254,7 +263,7 @@ func (r *reader) layout(g *gocui.Gui) error {
 				r.paginate(textWidth, textHeight, pages, theme)
 			}
 			v.Clear()
-			fmt.Fprint(v, paneCells(r.pageText(r.currentPage+i, textWidth)))
+			fmt.Fprint(v, r.pageText(r.currentPage+i, textWidth))
 			if r.graphics != nil {
 				placements = r.pageImages(placements, r.currentPage+i, left+1, padding.Top+1, textWidth)
 			}

@@ -23,6 +23,7 @@ const (
 type sourceLine struct {
 	targets                           []string
 	images                            []string
+	startsWithCover                   bool
 	imageOnly                         bool
 	subheading, quotation             bool
 	titleRole                         titleRole
@@ -139,6 +140,7 @@ func readingLines(b *book.Book) []sourceLine {
 			lines = append(lines, sourceLine{imageOnly: true})
 		}
 		lines[0].images = append([]string{b.CoverID}, lines[0].images...)
+		lines[0].startsWithCover = true
 	}
 	return lines
 }
@@ -189,6 +191,7 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 
 type line struct {
 	image                 pageImage
+	imageBlockRows        int // Set on the first row of an image block, including its margins.
 	subheading, quotation bool
 	titleRole             titleRole
 	startsSourceLine      bool
@@ -320,7 +323,7 @@ func pageBoundaries(lines []line, height int) []int {
 		if i == start {
 			continue
 		}
-		if i == start+height || row.image.rows > start+height-i {
+		if i == start+height || row.imageBlockRows > start+height-i {
 			starts = append(starts, i)
 			start = i
 			continue
@@ -344,6 +347,10 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.visible = visible
 	r.paragraphStyle = theme.Paragraph
 	r.subheadingColor, r.quotationColor = theme.SubheadingColor, theme.QuotationColor
+	if r.imageBackground != theme.PageBackground {
+		r.imageBackground = theme.PageBackground
+		r.imageArt = nil
+	}
 	spacing := max(0, theme.ParagraphSpacing)
 	indent := max(0, theme.ParagraphIndent)
 	// Compare the styles after copying the new colors, which do not affect wrapping.
@@ -361,10 +368,8 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 		r.wrapped = wrap(r.sourceLines, width, spacing, indent, theme)
 	}
 	r.pageWidth, r.pageRows = width, height
-	r.lines = spaceChapterTitles(r.wrapped, height, theme.Chapter)
-	if r.graphics != nil {
-		r.lines = r.images.layout(r.sourceLines, r.lines, width, height)
-	}
+	r.imageArt = nil
+	r.lines = r.images.layout(r.sourceLines, spaceChapterTitles(r.wrapped, height, theme.Chapter), width, height)
 	r.pageStarts = pageBoundaries(r.lines, height)
 	r.totalPages = len(r.pageStarts) - 1
 	r.currentPage = r.pageAtPosition(r.position)
@@ -429,7 +434,21 @@ func (r *reader) pageText(page, width int) string {
 		return ""
 	}
 	var rows []string
-	for _, line := range r.lines[r.pageStarts[page-1]:r.pageStarts[page]] {
+	lines := r.lines[r.pageStarts[page-1]:r.pageStarts[page]]
+	showArt := r.graphics == nil && !r.opener.active && r.themePicker == nil
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if showArt && line.image.rows > 0 {
+			art := r.renderImageArt(line.image)
+			if len(art) > 0 {
+				margin := strings.Repeat(" ", (width-line.image.cols)/2)
+				for _, row := range art {
+					rows = append(rows, margin+row)
+				}
+				i += len(art) - 1
+				continue
+			}
+		}
 		text := line.text
 		var color gocui.Attribute
 		switch {
@@ -465,7 +484,7 @@ func (r *reader) pageText(page, width int) string {
 			}
 			text = fmt.Sprintf("\x1b[38;5;%d%sm%s\x1b[0m", (color&^gocui.AttrBold)-1, weight, text)
 		}
-		rows = append(rows, text)
+		rows = append(rows, paneCells(text))
 	}
 	return strings.Join(rows, "\n")
 }

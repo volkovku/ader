@@ -51,6 +51,18 @@ func TestImagePaginationAndTextFallback(t *testing.T) {
 			if p.y < 3 || p.y+p.rows > 8 || p.x != 2+(20-p.cols)/2 {
 				t.Fatalf("image crosses the page area or is off-center: %+v", p)
 			}
+			if p.id != "cover" {
+				pageRows := r.lines[r.pageStarts[page-1]:r.pageStarts[page]]
+				top, bottom := p.y-3, p.y-3+p.rows
+				if top < 1 || bottom >= len(pageRows) {
+					t.Fatalf("image margins cross the page boundary: %+v", p)
+				}
+				offset := pageRows[top].offset
+				if pageRows[top-1] != (line{offset: offset, imageBlockRows: p.rows + 2}) ||
+					pageRows[bottom] != (line{offset: offset}) {
+					t.Fatalf("expected one blank row above and below %q", p.id)
+				}
+			}
 			if r.pageAtPosition(r.pagePosition(page)) != page {
 				t.Fatalf("opening the saved position for page %d finds page %d", page, r.pageAtPosition(r.pagePosition(page)))
 			}
@@ -66,6 +78,29 @@ func TestImagePaginationAndTextFallback(t *testing.T) {
 		if row.text == "After" && !strings.Contains(r.pageText(r.pageAtPosition(row.offset), 20), "After") {
 			t.Fatal("enabling graphics changed the saved position of the text")
 		}
+	}
+}
+
+func TestImageMarginsReuseParagraphSpacing(t *testing.T) {
+	b := &book.Book{Contents: []book.Block{
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "Before"}}},
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Kind: book.Image, ResourceID: "image"}}},
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "After"}}},
+	}}
+	r := reader{
+		sourceLines: readingLines(b),
+		images:      bookImages{"image": {size: image.Config{Width: 80, Height: 8}}},
+	}
+	r.paginate(20, 8, 1, Theme{ParagraphSpacing: 2})
+	placements := r.pageImages(nil, 1, 0, 0, 20)
+	if len(placements) != 1 || placements[0].y != 2 || placements[0].rows != 1 ||
+		len(r.lines) != 5 || r.lines[4].text != "After" {
+		t.Fatalf("paragraph spacing should yield to the image margins: %+v", r.lines)
+	}
+
+	r.paginate(20, 1, 1, Theme{ParagraphSpacing: 2})
+	if placements := r.pageImages(nil, 2, 0, 0, 20); len(placements) != 1 || placements[0].rows != 1 {
+		t.Fatalf("image should fit on a one-row page: %+v", placements)
 	}
 }
 

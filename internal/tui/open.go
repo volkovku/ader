@@ -361,16 +361,17 @@ func sortFileEntries(files []fileEntry, showFilename bool) {
 	})
 }
 
+const (
+	bookDialogMinWidth  = 8
+	bookDialogMinHeight = 7 // Frame, tabs, two margins, and two rows for chapter content.
+)
+
 func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 	d := &r.opener
 	if !d.active {
 		return nil
 	}
 	w, h := g.Size()
-	const minHeight = 7 // Frame, tabs, two margins, and two rows for chapter content.
-	if w < 8 || h < minHeight {
-		return r.closeBookDialog(g)
-	}
 	width, height := min(w, 88), min(h, max(8, h*3/4))
 	if d.tab != filesTab {
 		d.stopFileScroll()

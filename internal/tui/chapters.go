@@ -200,7 +200,7 @@ func (r *reader) drawChapterPreview(preview *gocui.View, theme Theme) {
 	fmt.Fprint(preview, strings.Repeat(" \n", padding.Top))
 	text := sample.pageText(1, textWidth)
 	margin := strings.Repeat(" ", padding.Left)
-	fmt.Fprint(preview, margin+strings.ReplaceAll(paneCells(text), "\n", "\n"+margin))
+	fmt.Fprint(preview, margin+strings.ReplaceAll(text, "\n", "\n"+margin))
 }
 
 func dialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg, focus gocui.Attribute) (*gocui.View, error) {

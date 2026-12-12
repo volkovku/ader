@@ -65,7 +65,7 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 				rowLimit = max(1, (height-1)/len(row.images))
 			}
 			firstImage := true
-			for _, id := range row.images {
+			for i, id := range row.images {
 				img, ok := images[id]
 				if !ok {
 					continue
@@ -73,7 +73,12 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 				// Estimate the rectangle for cells twice as tall as they are wide.
 				// The terminal fits the image inside it using its actual cell dimensions.
 				ratio := 2 * float64(img.size.Width) / float64(img.size.Height)
-				rows := max(1, min(rowLimit, int(math.Ceil(float64(width)/ratio))))
+				hasMargins := height >= 3 && !(i == 0 && row.startsWithCover)
+				imageLimit := rowLimit
+				if hasMargins {
+					imageLimit -= 2
+				}
+				rows := max(1, min(imageLimit, int(math.Ceil(float64(width)/ratio))))
 				cols := max(1, min(width, int(math.Ceil(float64(rows)*ratio))))
 				if firstImage && index > before && wrapped[index-1] == (line{offset: anchor}) {
 					// Reuse the separator row so a page starting at the image can resume here.
@@ -82,10 +87,18 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 					}
 				}
 				firstImage = false
+				start := len(result)
+				if hasMargins {
+					result = append(result, line{offset: anchor})
+				}
 				result = append(result, line{offset: anchor, image: pageImage{id: id, cols: cols, rows: rows}})
 				for n := 1; n < rows; n++ {
 					result = append(result, line{offset: anchor})
 				}
+				if hasMargins {
+					result = append(result, line{offset: anchor})
+				}
+				result[start].imageBlockRows = len(result) - start
 			}
 		}
 		offset += row.span()
