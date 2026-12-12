@@ -9,7 +9,7 @@
 | READ-03 | In an empty session, show the empty-book message and keyboard hints. With a book open, show one-based progress as `[current/total]` at the right edge inside the footer. In a spread, current is the left page. Give the counter priority over hints when space is limited. Omit it when the complete counter cannot fit. |
 | READ-04 | Page numbers have an independent visibility switch and color. Place the number at the bottom left of a left page and bottom right of a right or single page, aligned to the padded text area. Only existing book pages receive numbers. With numbers enabled, measure bottom padding from the number row. With numbers disabled, measure it from the inside of the bottom frame. |
 | READ-05 | Forward and backward move by the number of visible pages and stay within the book. Recalculate wrapping, page count and progress when layout or terminal size changes. Keep the previously visible reading passage on the new current page when reflowing text. |
-| READ-06 | Use gocui for the terminal interface. The reader starts in the dark theme and cycles between the two Gruvbox themes. |
+| READ-06 | Use gocui for the terminal interface. On startup, apply the last confirmed supported theme from the journal, or Gruvbox Dark if none is saved. Press `t` to open the theme picker, sorted by display name. Up and Down preview the highlighted theme across the reader. Enter confirms and records that theme. Esc restores the theme that was active when the picker opened. |
 | READ-07 | Press `o` with a book open to show the `[Chapters]` tab first in the centered book dialog. Keep the chapter list above the framed `[Preview]`. Use 10 rows for the preview when space permits, including its rounded frame in the theme's focus color. Place the preview's bottom frame immediately above the dialog's bottom frame. At small terminal heights, prioritize the chapter list. Configure the four inner chapter-list margins independently. Each defaults to 1. Measure the top margin from the tab labels. |
 | READ-08 | List chapter titles in reading order with dotted leaders and right-aligned starting page numbers from the current reading layout. Keep the highlighted entry visible as Up and Down change the selection. Keep the last interior row for the chapter-list footer. Show ↑ and ↓ at the right edge when more entries are available above or below. Preview the selected chapter from its heading using the active book theme and the preview pane's available text area. Leave exactly one blank row between the preview's top frame and the chapter heading. |
 | READ-09 | Press `/` to enter a case-insensitive regular expression. Enter runs the search forward from the selection with wraparound. `n` repeats forward and `N` repeats backward. Report an invalid pattern or no match in the list pane. With the search prompt closed, Enter opens the selected chapter's page. Esc dismisses the dialog and keeps the previous reading position. Left-align `Enter - Select` and `Esc - Close` in the bottom frame. |
@@ -20,7 +20,7 @@
 | Right arrow or Page Down | Next page or spread |
 | Left arrow or Page Up | Previous page or spread |
 | `l` | Toggle single page and spread |
-| `t` | Toggle dark and light |
+| `t` | Open the theme picker |
 | `o` | Open the book dialog on its first available tab |
 | `q` or Ctrl+C | Quit |
 
@@ -32,7 +32,9 @@ Each line contains one JSON object. A `book_opened` event has `type`, `book_id`,
 
 A `page_changed` event has `type`, `book_id`, an integer `position`, and a numeric `progress_percent`. The position is a zero-based UTF-8 byte offset into the logical reading text, counting one separator byte between source lines. A page turn records the destination page's starting position. A chapter selection records the start of its heading. The completion percentage is the recorded offset divided by the logical text length, on a scale of 0 to 100 and rounded to two decimal places. Empty text has zero progress. Existing events without metadata or progress still restore the saved position.
 
-When replaying the journal, skip malformed lines and events with invalid values. Use the remaining events to restore the reading position.
+A `theme_changed` event has `type` and a stable `theme_id`. It applies to the whole reader, including sessions without a book. Previewing or canceling a theme leaves the journal unchanged. Restore the last theme whose ID is supported by the reader.
+
+When replaying the journal, skip malformed lines and events with invalid values. Use the remaining events to restore the reading position and theme.
 
 ## Terminal acceptance checks
 
@@ -40,7 +42,7 @@ When replaying the journal, skip malformed lines and events with invalid values.
 2. Open a book with at least five pages. The first spread shows page numbers 1 and 2 and progress beginning with `[1/`. Press Page Down. The spread shows 3 and 4 and progress begins with `[3/`. Page Up returns to the first spread.
 3. Press `l`. The single page is centered with its number on the right. Resize the terminal and check that the passage remains visible and the footer reflects the new pagination.
 4. Use a theme with page numbers disabled. Check that their row returns to the text area and that footer progress remains visible. On an odd final spread, the unused right page has no number.
-5. Press `t` twice. Both themes render the same book and the second press restores the starting palette.
+5. Press `t` and move through the themes. Verify that the page, frame and footer colors change while the reading position stays the same. Press Esc to restore the starting theme. Open the picker again, highlight another theme, and press Enter to record it. Restart Ader and check that the chosen theme is active.
 
 6. Open an FB2 book with several chapters, press `o`, and check that Chapters is the first tab and its list shows dotted leaders and page numbers. Move down and verify that the preview shows the selected heading with one blank row above it. Switch to another tab and back, then press Esc and check that the reader stays on the original page.
 7. Open the dialog again and enter a chapter title or pattern after `/`. The first Enter selects the match and updates the preview. The second opens the page shown beside the title. Change the reading layout and confirm that reopening the dialog uses the new page numbers.

@@ -14,6 +14,7 @@ A theme controls the appearance of a logical book in either reading layout. Hori
 | TYPE-06 | Chapter page break | If the remaining rows cannot hold the complete chapter heading, its spacing and the first following text row, move them to the next page when they fit there. Carry the margins with the title. On short pages, reduce margins to make room for text. A title taller than a page must still be readable by turning pages. |
 | TYPE-07 | Page numbers and colors | Enable page numbers by default. Configure their color, page and terminal backgrounds, page text, page borders, and footer foreground and background. Use the footer foreground for its frame. Apply the active theme to existing pages when switching. |
 | TYPE-08 | Gruvbox | Provide medium-contrast dark and light variants using the fixed xterm-256 palette. Treat the book title and chapter titles like Markdown H1/H2, subheadings like H3 and quotations like blockquotes. Preserve the book's text and semantic structure while applying these presentation roles. |
+| TYPE-09 | Additional themes | Provide Catppuccin Frappé, Latte, Macchiato, and Mocha, plus Cyberdream, Darcula, Everforest, Kanagawa Wave, Moonfly, Nightfox, Nord, Nordic, One Dark, Rosé Pine, and Tokyo Night alongside the Gruvbox variants. Adapt their colors to the reader's presentation roles using xterm-256 indices. |
 
 **Known discrepancy for TYPE-02.** Both shipped Gruvbox presets currently set `ParagraphIndent` to 2. The existing indent test exercises an explicit value of 4. It does not verify the preset default. [Theme presets](../internal/tui/theme.go) · [Pagination tests](../internal/tui/pages_test.go)
 
@@ -31,6 +32,10 @@ These are zero-based xterm indices for the current presets. The earlier yellow t
 | Quotation and page number | 245 | 243 |
 | Page border | 241 | 144 |
 | Footer background | 237 | 223 |
+
+The additional presets use the four official Catppuccin palettes and the Neovim palettes for Darcula, Kanagawa Wave, Rosé Pine Main, and Tokyo Night's Night variant. [Catppuccin palette](https://catppuccin.com/palette/) · [Darcula palette](https://github.com/xiantang/darcula-dark.nvim/blob/main/colors/themes/darcula.json) · [Kanagawa palette](https://github.com/rebelot/kanagawa.nvim/blob/master/lua/kanagawa/colors.lua) · [Rosé Pine palette](https://rosepinetheme.com/palette/) · [Tokyo Night palette](https://github.com/folke/tokyonight.nvim/blob/main/extras/lua/tokyonight_night.lua)
+
+The other presets use the default dark Cyberdream, medium-contrast dark Everforest, Moonfly, Nightfox, Nord, Nordic, and dark One Dark palettes. [Cyberdream](https://github.com/scottmckendry/cyberdream.nvim#-palette) · [Everforest](https://github.com/sainnhe/everforest/blob/master/autoload/everforest.vim) · [Moonfly](https://github.com/bluz71/vim-moonfly-colors/blob/master/lua/moonfly/init.lua) · [Nightfox](https://github.com/EdenEast/nightfox.nvim/blob/main/lua/nightfox/palette/nightfox.lua) · [Nord](https://github.com/shaunsingh/nord.nvim/blob/master/lua/nord/named_colors.lua) · [Nordic](https://github.com/AlexvZyl/nordic.nvim/blob/main/lua/nordic/colors/nordic.lua) · [One Dark](https://github.com/navarasu/onedark.nvim/blob/master/lua/onedark/palette.lua)
 
 ## Acceptance examples
 

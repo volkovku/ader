@@ -1,6 +1,10 @@
 package tui
 
-import "github.com/jroimartin/gocui"
+import (
+	"slices"
+
+	"github.com/jroimartin/gocui"
+)
 
 // Padding measures the space inside a page border in terminal cells.
 type Padding struct {
@@ -54,6 +58,7 @@ type ChapterStyle struct {
 
 // Theme defines the appearance of the reader.
 type Theme struct {
+	ID, Name           string
 	Author, BookTitle  TitleStyle
 	Chapter            ChapterStyle
 	ChapterListPadding Padding
@@ -74,34 +79,110 @@ type Theme struct {
 	FooterText         gocui.Attribute // Also used for the footer border.
 }
 
-// Gruvbox medium contrast, approximated using the fixed xterm-256 palette.
-// The title and chapter use the Markdown H1/H2 group; subheadings use H3.
-type gruvboxPalette struct {
-	bg0, bg1, bg3, fg1, fg3, gray, green, yellow, orange uint8
+// themePalette contains zero-based xterm-256 indices for the reader's color roles.
+type themePalette struct {
+	background, panel, border  uint8
+	text, secondary, muted     uint8
+	heading, subheading, focus uint8
 }
 
 func xterm(index uint8) gocui.Attribute { return gocui.Attribute(index) + 1 }
 
-func gruvbox(p gruvboxPalette) Theme {
-	heading := xterm(p.green) | gocui.AttrBold
+func makeTheme(id, name string, p themePalette) Theme {
+	heading := xterm(p.heading) | gocui.AttrBold
 	return Theme{
+		ID:                 id,
+		Name:               name,
 		ChapterListPadding: Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
-		Author:             TitleStyle{Indent: 3, Alignment: AlignCenter, Color: xterm(p.fg3)},
+		Author:             TitleStyle{Indent: 3, Alignment: AlignCenter, Color: xterm(p.secondary)},
 		BookTitle:          TitleStyle{Indent: 3, Alignment: AlignCenter, Color: heading},
 		Chapter: ChapterStyle{Color: heading, Uppercase: true, Alignment: AlignCenter,
 			Prefix: "--== ", Suffix: " ==--", SpaceAbove: 2, SpaceBelow: 1},
 		Paragraph:        ParagraphStyle{Alignment: AlignJustify},
 		ParagraphSpacing: 1, ParagraphIndent: 2,
 		PagePadding:     Padding{Top: 1, Bottom: 1, Left: 1, Right: 1},
-		ShowPageNumbers: true, PageNumberColor: xterm(p.gray),
-		Background: xterm(p.bg0), PageBackground: xterm(p.bg0),
-		PageText: xterm(p.fg1), PageBorder: xterm(p.bg3), FocusColor: xterm(p.orange),
-		FooterBackground: xterm(p.bg1), FooterText: xterm(p.fg3),
-		SubheadingColor: xterm(p.yellow) | gocui.AttrBold, QuotationColor: xterm(p.gray),
+		ShowPageNumbers: true, PageNumberColor: xterm(p.muted),
+		Background: xterm(p.background), PageBackground: xterm(p.background),
+		PageText: xterm(p.text), PageBorder: xterm(p.border), FocusColor: xterm(p.focus),
+		FooterBackground: xterm(p.panel), FooterText: xterm(p.secondary),
+		SubheadingColor: xterm(p.subheading) | gocui.AttrBold, QuotationColor: xterm(p.muted),
 	}
 }
 
+const defaultThemeID = "gruvbox-dark"
+
+// Keep the presets ordered by their display names for the picker.
 var themes = [...]Theme{
-	gruvbox(gruvboxPalette{bg0: 235, bg1: 237, bg3: 241, fg1: 223, fg3: 144, gray: 245, green: 142, yellow: 214, orange: 208}),
-	gruvbox(gruvboxPalette{bg0: 229, bg1: 223, bg3: 144, fg1: 237, fg3: 241, gray: 243, green: 100, yellow: 136, orange: 130}),
+	makeTheme("catppuccin-frappe", "Catppuccin Frappé", themePalette{
+		background: 237, panel: 239, border: 60, text: 189, secondary: 146, muted: 109,
+		heading: 182, subheading: 111, focus: 216,
+	}),
+	makeTheme("catppuccin-latte", "Catppuccin Latte", themePalette{
+		background: 255, panel: 254, border: 249, text: 240, secondary: 60, muted: 102,
+		heading: 99, subheading: 27, focus: 202,
+	}),
+	makeTheme("catppuccin-macchiato", "Catppuccin Macchiato", themePalette{
+		background: 236, panel: 238, border: 60, text: 189, secondary: 146, muted: 103,
+		heading: 183, subheading: 111, focus: 216,
+	}),
+	makeTheme("catppuccin-mocha", "Catppuccin Mocha", themePalette{
+		background: 234, panel: 237, border: 241, text: 189, secondary: 146, muted: 103,
+		heading: 183, subheading: 111, focus: 216,
+	}),
+	makeTheme("cyberdream", "Cyberdream", themePalette{
+		background: 234, panel: 235, border: 238, text: 231, secondary: 87, muted: 102,
+		heading: 83, subheading: 75, focus: 207,
+	}),
+	makeTheme("darcula", "Darcula", themePalette{
+		background: 237, panel: 238, border: 239, text: 252, secondary: 250, muted: 244,
+		heading: 221, subheading: 107, focus: 173,
+	}),
+	makeTheme("everforest", "Everforest", themePalette{
+		background: 236, panel: 238, border: 59, text: 187, secondary: 247, muted: 245,
+		heading: 144, subheading: 109, focus: 174,
+	}),
+	makeTheme(defaultThemeID, "Gruvbox Dark", themePalette{
+		background: 235, panel: 237, border: 241, text: 223, secondary: 144, muted: 245,
+		heading: 142, subheading: 214, focus: 208,
+	}),
+	makeTheme("gruvbox-light", "Gruvbox Light", themePalette{
+		background: 229, panel: 223, border: 144, text: 237, secondary: 241, muted: 243,
+		heading: 100, subheading: 136, focus: 130,
+	}),
+	makeTheme("kanagawa-wave", "Kanagawa Wave", themePalette{
+		background: 235, panel: 236, border: 59, text: 187, secondary: 180, muted: 242,
+		heading: 110, subheading: 107, focus: 215,
+	}),
+	makeTheme("moonfly", "Moonfly", themePalette{
+		background: 232, panel: 234, border: 238, text: 250, secondary: 251, muted: 244,
+		heading: 111, subheading: 116, focus: 141,
+	}),
+	makeTheme("nightfox", "Nightfox", themePalette{
+		background: 235, panel: 234, border: 239, text: 252, secondary: 145, muted: 66,
+		heading: 74, subheading: 80, focus: 215,
+	}),
+	makeTheme("nord", "Nord", themePalette{
+		background: 237, panel: 238, border: 240, text: 254, secondary: 109, muted: 66,
+		heading: 110, subheading: 109, focus: 186,
+	}),
+	makeTheme("nordic", "Nordic", themePalette{
+		background: 235, panel: 234, border: 240, text: 251, secondary: 109, muted: 66,
+		heading: 109, subheading: 144, focus: 139,
+	}),
+	makeTheme("one-dark", "One Dark", themePalette{
+		background: 236, panel: 237, border: 238, text: 249, secondary: 245, muted: 243,
+		heading: 75, subheading: 176, focus: 180,
+	}),
+	makeTheme("rose-pine", "Rosé Pine", themePalette{
+		background: 234, panel: 235, border: 240, text: 189, secondary: 103, muted: 60,
+		heading: 181, subheading: 152, focus: 182,
+	}),
+	makeTheme("tokyo-night", "Tokyo Night", themePalette{
+		background: 234, panel: 233, border: 239, text: 153, secondary: 146, muted: 67,
+		heading: 141, subheading: 117, focus: 111,
+	}),
+}
+
+func themeIndexForID(id string) int {
+	return slices.IndexFunc(themes[:], func(theme Theme) bool { return theme.ID == id })
 }

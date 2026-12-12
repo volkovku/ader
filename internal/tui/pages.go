@@ -308,7 +308,10 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.subheadingColor, r.quotationColor = theme.SubheadingColor, theme.QuotationColor
 	spacing := max(0, theme.ParagraphSpacing)
 	indent := max(0, theme.ParagraphIndent)
-	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent || theme.Chapter != r.chapterStyle || theme.Author != r.authorStyle || theme.BookTitle != r.bookTitleStyle
+	// Compare the styles after copying the new colors, which do not affect wrapping.
+	r.chapterStyle.Color, r.authorStyle.Color, r.bookTitleStyle.Color = theme.Chapter.Color, theme.Author.Color, theme.BookTitle.Color
+	rewrap := width != r.pageWidth || spacing != r.paragraphSpacing || indent != r.paragraphIndent ||
+		theme.Chapter != r.chapterStyle || theme.Author != r.authorStyle || theme.BookTitle != r.bookTitleStyle
 	if !rewrap && height == r.pageRows {
 		return
 	}

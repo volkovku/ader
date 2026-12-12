@@ -22,6 +22,27 @@ func TestPaginateAndResize(t *testing.T) {
 	}
 }
 
+func TestThemePreviewRecolorsWithoutReflow(t *testing.T) {
+	r := reader{themeIndex: themeIndexForID(defaultThemeID), sourceLines: []sourceLine{
+		{text: "Book", titleRole: bookTitleText},
+		{text: "Chapter", chapter: true, chapterStart: true, chapterEnd: true},
+		{text: "Body"},
+	}}
+	r.paginate(24, 3, 1, r.activeTheme())
+	wrapped := &r.wrapped[0]
+	before := r.pageText(r.currentPage, r.pageWidth)
+	r.themePicker = &themePicker{openList: openList{selected: themeIndexForID("darcula")}}
+	r.paginate(24, 3, 1, r.activeTheme())
+	if themes[r.themeIndex].ID != defaultThemeID || &r.wrapped[0] != wrapped || r.pageText(r.currentPage, r.pageWidth) == before {
+		t.Fatal("preview should recolor the page without reflow or changing the confirmed theme")
+	}
+	r.themePicker = nil
+	r.paginate(24, 3, 1, r.activeTheme())
+	if r.pageText(r.currentPage, r.pageWidth) != before {
+		t.Fatal("closing preview should restore the confirmed colors")
+	}
+}
+
 func TestParagraphSpacing(t *testing.T) {
 	b := book.Book{Contents: []book.Block{
 		{Inlines: []book.Inline{{Text: "one"}, {Kind: book.LineBreak}, {Text: "two"}}},
@@ -95,7 +116,7 @@ func TestChapterTitle(t *testing.T) {
 		{Inlines: []book.Inline{{Text: "Текст"}}},
 	}}
 	r := reader{sourceLines: readingLines(&b)}
-	style := Theme{Chapter: themes[0].Chapter}
+	style := Theme{Chapter: themes[themeIndexForID(defaultThemeID)].Chapter}
 	r.paginate(21, 5, 1, style)
 	if got := r.pageText(1, 21); got != "\n\n\x1b[38;5;142;1m  --== ГЛАВА I ==--\x1b[0m\n\nТекст" {
 		t.Fatalf("default chapter style: %q", got)

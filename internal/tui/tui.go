@@ -36,6 +36,7 @@ type reader struct {
 	visible                         int
 	spread                          bool
 	themeIndex                      int
+	themePicker                     *themePicker
 	textLength                      int
 	position                        int
 	savePosition                    func(int, float64) error
@@ -44,18 +45,28 @@ type reader struct {
 }
 
 func Run(path, workingDir, startDir string, resume bool) error {
-	r := &reader{spread: true, workingDir: workingDir, startDir: startDir}
+	var themeIDs [len(themes)]string
+	for i, theme := range themes {
+		themeIDs[i] = theme.ID
+	}
+	startup, err := history.ReadStartup(themeIDs[:])
+	if err != nil {
+		return err
+	}
+	if startup.ThemeID == "" {
+		startup.ThemeID = defaultThemeID
+	}
+	r := &reader{
+		spread: true, workingDir: workingDir, startDir: startDir,
+		themeIndex: themeIndexForID(startup.ThemeID),
+	}
 	defer func() {
 		if r.session != nil {
 			r.session.Close()
 		}
 	}()
 	if resume {
-		var err error
-		path, err = history.LastBookPath()
-		if err != nil {
-			return err
-		}
+		path = startup.BookPath
 	}
 	if !resume || path != "" {
 		if err := r.loadBook(path); err != nil && !(resume && errors.Is(err, os.ErrNotExist)) {
@@ -74,6 +85,9 @@ func Run(path, workingDir, startDir string, resume bool) error {
 	if err := r.bindBookDialog(g); err != nil {
 		return err
 	}
+	if err := r.bindThemePicker(g); err != nil {
+		return err
+	}
 	for _, binding := range []struct {
 		key     any
 		handler func(*gocui.Gui, *gocui.View) error
@@ -82,7 +96,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 		{'o', r.readerKey('o', r.showBookDialog)},
 		{'q', r.readerKey('q', quit)},
 		{'l', r.readerKey('l', r.toggleLayout)},
-		{'t', r.readerKey('t', r.toggleTheme)},
+		{'t', r.readerKey('t', r.openThemePicker)},
 	} {
 		if err := g.SetKeybinding("", binding.key, gocui.ModNone, binding.handler); err != nil {
 			return err
@@ -94,7 +108,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 			step = -1
 		}
 		if err := g.SetKeybinding("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
-			if !r.opener.active && r.currentPage > 0 {
+			if !r.opener.active && r.themePicker == nil && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
 				if next <= r.totalPages && next != r.currentPage {
 					return r.goToPage(next, r.pagePosition(next))
@@ -162,14 +176,14 @@ func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
 	return nil
 }
 
-func (r *reader) toggleTheme(*gocui.Gui, *gocui.View) error {
-	r.themeIndex = (r.themeIndex + 1) % len(themes)
-	return nil
-}
-
 func (r *reader) layout(g *gocui.Gui) error {
 	w, h := g.Size()
-	theme := themes[r.themeIndex]
+	if r.themePicker != nil && (w < themePickerMinWidth || h < themePickerMinHeight) {
+		if err := r.closeThemePicker(g); err != nil {
+			return err
+		}
+	}
+	theme := r.activeTheme()
 	g.FgColor, g.BgColor = theme.PageText, theme.Background
 
 	const footerHeight = 3
@@ -267,7 +281,10 @@ func (r *reader) layout(g *gocui.Gui) error {
 	innerWidth := w - 2
 	edge := strings.Repeat("─", innerWidth)
 	fmt.Fprintf(status, "╭%s╮\n│%s│\n╰%s╯", edge, r.footerLine(innerWidth), edge)
-	return r.drawBookDialog(g, theme)
+	if err := r.drawBookDialog(g, theme); err != nil {
+		return err
+	}
+	return r.drawThemePicker(g, theme)
 }
 
 func (r *reader) footerLine(width int) string {

@@ -10,24 +10,27 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
 )
 
 const (
-	bookOpened  = "book_opened"
-	pageChanged = "page_changed"
+	bookOpened   = "book_opened"
+	pageChanged  = "page_changed"
+	themeChanged = "theme_changed"
 )
 
 type event struct {
 	Type            string   `json:"type"`
-	BookID          string   `json:"book_id"`
+	BookID          string   `json:"book_id,omitempty"`
 	Path            string   `json:"path,omitempty"`
 	Author          *string  `json:"author,omitempty"`
 	Title           *string  `json:"title,omitempty"`
 	Position        *int     `json:"position,omitempty"`
 	ProgressPercent *float64 `json:"progress_percent,omitempty"`
+	ThemeID         string   `json:"theme_id,omitempty"`
 }
 
 // Session appends history for one book to the shared journal.
@@ -36,23 +39,48 @@ type Session struct {
 	bookID string
 }
 
-// LastBookPath returns the most recently opened book, or an empty path if there is none.
-func LastBookPath() (string, error) {
-	filename, err := historyPath()
-	if err != nil {
-		return "", err
-	}
-	return lastBookPath(filename)
+// Startup contains the last book path and the last theme supported by the reader.
+type Startup struct {
+	BookPath, ThemeID string
 }
 
-func lastBookPath(filename string) (string, error) {
-	var path string
+func ReadStartup(availableThemes []string) (Startup, error) {
+	filename, err := historyPath()
+	if err != nil {
+		return Startup{}, err
+	}
+	return readStartup(filename, availableThemes)
+}
+
+func readStartup(filename string, availableThemes []string) (Startup, error) {
+	var state Startup
 	err := readHistory(filename, func(entry event) {
-		if entry.Type == bookOpened {
-			path = entry.Path
+		switch {
+		case entry.Type == bookOpened:
+			state.BookPath = entry.Path
+		case entry.Type == themeChanged && slices.Contains(availableThemes, entry.ThemeID):
+			state.ThemeID = entry.ThemeID
 		}
 	})
-	return path, err
+	return state, err
+}
+
+// SaveTheme records a confirmed theme selection independently of any book.
+func SaveTheme(themeID string) error {
+	filename, err := historyPath()
+	if err != nil {
+		return err
+	}
+	return saveTheme(filename, themeID)
+}
+
+func saveTheme(filename, themeID string) error {
+	file, err := openJournal(filename)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return appendEvent(file, event{Type: themeChanged, ThemeID: themeID})
 }
 
 // RecentBook describes a book and its last recorded progress.
@@ -176,12 +204,9 @@ func openBook(filename, path, author, title string) (*Session, int, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("resolve book path for history: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
-		return nil, 0, fmt.Errorf("create reading history directory: %w", err)
-	}
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
+	file, err := openJournal(filename)
 	if err != nil {
-		return nil, 0, fmt.Errorf("open reading history: %w", err)
+		return nil, 0, err
 	}
 	bookID, position, err := replay(file, path)
 	if err != nil {
@@ -193,11 +218,22 @@ func openBook(filename, path, author, title string) (*Session, int, error) {
 		bookID = fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
 	}
 	session := &Session{file: file, bookID: bookID}
-	if err := session.append(event{Type: bookOpened, BookID: bookID, Path: path, Author: &author, Title: &title}); err != nil {
+	if err := appendEvent(file, event{Type: bookOpened, BookID: bookID, Path: path, Author: &author, Title: &title}); err != nil {
 		session.Close()
 		return nil, 0, err
 	}
 	return session, position, nil
+}
+
+func openJournal(filename string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
+		return nil, fmt.Errorf("create reading history directory: %w", err)
+	}
+	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("open reading history: %w", err)
+	}
+	return file, nil
 }
 
 func replay(file *os.File, path string) (string, int, error) {
@@ -222,15 +258,8 @@ func readEvents(file *os.File, visit func(event)) error {
 			return err
 		}
 		var entry event
-		if utf8.Valid(line) && json.Unmarshal(line, &entry) == nil && strings.TrimSpace(entry.BookID) != "" {
-			switch {
-			case entry.Type == bookOpened && filepath.IsAbs(entry.Path):
-				visit(entry)
-			case entry.Type == pageChanged && entry.Position != nil && *entry.Position >= 0:
-				if percent := entry.ProgressPercent; percent == nil || (*percent >= 0 && *percent <= 100) {
-					visit(entry)
-				}
-			}
+		if utf8.Valid(line) && json.Unmarshal(line, &entry) == nil && entry.valid() {
+			visit(entry)
 		}
 		if err == io.EOF {
 			return nil
@@ -238,32 +267,46 @@ func readEvents(file *os.File, visit func(event)) error {
 	}
 }
 
+func (e event) valid() bool {
+	switch e.Type {
+	case bookOpened:
+		return strings.TrimSpace(e.BookID) != "" && filepath.IsAbs(e.Path)
+	case pageChanged:
+		percent := e.ProgressPercent
+		return strings.TrimSpace(e.BookID) != "" && e.Position != nil && *e.Position >= 0 &&
+			(percent == nil || (*percent >= 0 && *percent <= 100))
+	case themeChanged:
+		return strings.TrimSpace(e.ThemeID) != ""
+	}
+	return false
+}
+
 // SavePosition records the text offset and its corresponding completion percentage.
 func (s *Session) SavePosition(position int, progressPercent float64) error {
-	return s.append(event{Type: pageChanged, BookID: s.bookID, Position: &position, ProgressPercent: &progressPercent})
+	return appendEvent(s.file, event{Type: pageChanged, BookID: s.bookID, Position: &position, ProgressPercent: &progressPercent})
 }
 
 func (s *Session) Close() error { return s.file.Close() }
 
-func (s *Session) append(entry event) error {
-	if err := s.writeLine(entry); err != nil {
-		return fmt.Errorf("append to history %q: %w", s.file.Name(), err)
+func appendEvent(file *os.File, entry event) error {
+	if err := writeLine(file, entry); err != nil {
+		return fmt.Errorf("append to history %q: %w", file.Name(), err)
 	}
 	return nil
 }
 
-func (s *Session) writeLine(entry event) error {
+func writeLine(file *os.File, entry event) error {
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return err
 	}
-	info, err := s.file.Stat()
+	info, err := file.Stat()
 	if err != nil {
 		return err
 	}
 	if info.Size() > 0 {
 		var last [1]byte
-		if _, err := s.file.ReadAt(last[:], info.Size()-1); err != nil {
+		if _, err := file.ReadAt(last[:], info.Size()-1); err != nil {
 			return err
 		}
 		// Isolate a previous interrupted write so the next event stays readable.
@@ -271,6 +314,6 @@ func (s *Session) writeLine(entry event) error {
 			data = append([]byte{'\n'}, data...)
 		}
 	}
-	_, err = s.file.Write(append(data, '\n'))
+	_, err = file.Write(append(data, '\n'))
 	return err
 }

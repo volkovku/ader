@@ -181,8 +181,8 @@ func TestReplaySkipsDamagedRecords(t *testing.T) {
 func TestLastBookPath(t *testing.T) {
 	dir := t.TempDir()
 	journal := filepath.Join(dir, "history.jsonl")
-	if path, err := lastBookPath(journal); err != nil || path != "" {
-		t.Fatalf("missing journal returned path %q and error %v", path, err)
+	if state, err := readStartup(journal, nil); err != nil || state != (Startup{}) {
+		t.Fatalf("missing journal returned %+v and error %v", state, err)
 	}
 	first, _, err := openBook(journal, filepath.Join(dir, "first.fb2"), "", "")
 	if err != nil {
@@ -204,7 +204,47 @@ func TestLastBookPath(t *testing.T) {
 		`{"type":"book_opened","path":`); err != nil {
 		t.Fatal(err)
 	}
-	if path, err := lastBookPath(journal); err != nil || path != want {
-		t.Fatalf("last book path = %q, error = %v, want %q", path, err, want)
+	if state, err := readStartup(journal, nil); err != nil || state.BookPath != want {
+		t.Fatalf("last book path = %q, error = %v, want %q", state.BookPath, err, want)
+	}
+}
+
+func TestRestoreConfirmedTheme(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "ader", "history.jsonl")
+	available := []string{"darcula", "kanagawa-wave"}
+	if err := saveTheme(journal, "darcula"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "{\"type\":\"theme_changed\",\"theme_id\":\"darcula\"}\n"; string(data) != want {
+		t.Fatalf("theme event = %q, want %q", data, want)
+	}
+	if state, err := readStartup(journal, available); err != nil || state != (Startup{ThemeID: "darcula"}) {
+		t.Fatalf("startup with only theme history = %+v, error = %v", state, err)
+	}
+
+	book := filepath.Join(dir, "book.fb2")
+	session, _, err := openBook(journal, book, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { session.Close() })
+	if err := saveTheme(journal, "kanagawa-wave"); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.SavePosition(42, 20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.file.WriteString(`{"type":"theme_changed","theme_id":"unsupported"}` + "\n" +
+		`{"type":"theme_changed","theme_id":`); err != nil {
+		t.Fatal(err)
+	}
+	want := Startup{BookPath: book, ThemeID: "kanagawa-wave"}
+	if state, err := readStartup(journal, available); err != nil || state != want {
+		t.Fatalf("startup with mixed history = %+v, error = %v, want %+v", state, err, want)
 	}
 }

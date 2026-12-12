@@ -53,6 +53,9 @@ func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error)
 			}
 			return nil
 		}
+		if r.themePicker != nil {
+			return nil
+		}
 		return handler(g, v)
 	}
 }
