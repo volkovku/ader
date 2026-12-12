@@ -79,8 +79,8 @@ func TestRestorePositionInsideWrappedTitle(t *testing.T) {
 	if want := len("ſиний "); saved != want {
 		t.Fatalf("saved position = %d, want %d", saved, want)
 	}
-	if progress != 57.89 {
-		t.Fatalf("saved progress = %v, want 57.89", progress)
+	if progress != 100 {
+		t.Fatalf("saved progress on the last page = %v, want 100", progress)
 	}
 
 	reopened := reader{sourceLines: source, position: saved}

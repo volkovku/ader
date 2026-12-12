@@ -188,7 +188,7 @@ func (r *reader) loadBook(path string) error {
 
 func (r *reader) goToPage(page, position int) error {
 	if r.savePosition != nil {
-		if err := r.savePosition(position, progressPercent(r.progressFraction(position))); err != nil {
+		if err := r.savePosition(position, progressPercent(r.readingFraction(page, position))); err != nil {
 			return err
 		}
 	}

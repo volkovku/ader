@@ -127,7 +127,7 @@ func recentBooks(filename string) ([]RecentBook, error) {
 			opens[entry.Path] = opening{entry, order}
 			order++
 		case pageChanged:
-			if *entry.Position == 0 {
+			if *entry.Position == 0 && entry.ProgressPercent == nil {
 				progress[entry.BookID] = &zero
 			} else {
 				progress[entry.BookID] = entry.ProgressPercent

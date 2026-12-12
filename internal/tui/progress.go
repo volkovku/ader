@@ -14,6 +14,14 @@ func (r *reader) progressFraction(position int) float64 {
 	return float64(min(max(0, position), r.textLength)) / float64(r.textLength)
 }
 
+func (r *reader) readingFraction(page, position int) float64 {
+	if page > 0 && r.totalPages > 0 && page >= r.totalPages-max(1, r.visible)+1 {
+		return 1
+	}
+	// A book can have pages with only illustrations after the last text offset.
+	return min(r.progressFraction(position), 0.9999)
+}
+
 func progressPercent(fraction float64) float64 {
 	return math.Round(fraction*10000) / 100
 }
@@ -36,7 +44,7 @@ func (r *reader) progressLine(width int, theme Theme) string {
 	if r.totalPages == 0 || width <= 0 {
 		return ""
 	}
-	fraction := r.progressFraction(r.position)
+	fraction := r.readingFraction(r.currentPage, r.position)
 	total := strconv.Itoa(r.totalPages)
 	label := fmt.Sprintf("[%6.2f%% %*d/%s]", progressPercent(fraction), len(total), r.currentPage, total)
 	if len(label) > width {

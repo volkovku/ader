@@ -92,6 +92,16 @@ func TestBookHistory(t *testing.T) {
 		*recents[0].ProgressPercent != 0 || recents[1].ProgressPercent == nil || *recents[1].ProgressPercent != 45.6 {
 		t.Fatalf("recent books have incorrect metadata or progress: %+v", recents)
 	}
+	if err := reopened.SavePosition(0, 100); err != nil {
+		t.Fatal(err)
+	}
+	recents, err = recentBooks(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress := recents[0].ProgressPercent; progress == nil || *progress != 100 {
+		t.Fatalf("lost completion at zero offset: %+v", recents[0])
+	}
 }
 
 func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {

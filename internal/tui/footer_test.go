@@ -54,6 +54,44 @@ func TestProgressLineWidthStaysFixed(t *testing.T) {
 	}
 }
 
+func TestReadingProgressReaches100OnLastVisiblePage(t *testing.T) {
+	theme := themes[themeIndexForID(defaultThemeID)]
+	for _, tc := range []struct {
+		page, total, visible, position int
+		want                           float64
+	}{
+		{page: 4, total: 5, visible: 1, position: 80, want: 80},
+		{page: 5, total: 5, visible: 1, position: 90, want: 100},
+		{page: 3, total: 4, visible: 2, position: 80, want: 100},
+		{page: 5, total: 5, visible: 2, position: 95, want: 100},
+		{page: 3, total: 5, visible: 2, position: 100, want: 99.99},
+	} {
+		var savedPosition int
+		var savedPercent float64
+		r := reader{
+			textLength: 100, totalPages: tc.total, visible: tc.visible,
+			savePosition: func(position int, percent float64) error {
+				savedPosition, savedPercent = position, percent
+				return nil
+			},
+		}
+		if err := r.goToPage(tc.page, tc.position); err != nil {
+			t.Fatal(err)
+		}
+		if savedPosition != tc.position || savedPercent != tc.want {
+			t.Errorf("page %d/%d (%d visible): saved (%d, %.2f%%), want (%d, %.2f%%)", tc.page, tc.total, tc.visible, savedPosition, savedPercent, tc.position, tc.want)
+		}
+		line := r.progressLine(80, theme)
+		label := fmt.Sprintf("[%6.2f%% %d/%d]", tc.want, tc.page, tc.total)
+		if !strings.HasSuffix(line, label) {
+			t.Errorf("expected %s, got %q", label, line)
+		}
+		if tc.want == 100 && !strings.HasPrefix(line, fmt.Sprintf("\x1b[38;5;%dm", progressColors(theme)[2])) {
+			t.Errorf("expected a filled bar, got %q", line)
+		}
+	}
+}
+
 func TestProgressShadesForEveryTheme(t *testing.T) {
 	for _, theme := range themes {
 		bg := xtermPalette[int(theme.Background)-1]
