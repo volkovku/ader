@@ -16,20 +16,24 @@ import (
 	"golang.org/x/text/encoding/charmap"
 )
 
-func TestReadMetadataStopsBeforeAnnotation(t *testing.T) {
+func TestReadMetadataStopsAfterSeriesNumber(t *testing.T) {
 	const prefix = `<?xml version="1.0" encoding="windows-1251"?>
 	  <FictionBook><description><title-info>
 	    <book-title>Название</book-title>
 	    <author><first-name>Анна</first-name><last-name>Иванова</last-name></author>
 	    <author><nickname>Борис</nickname></author>
-	    <annotation>`
+	    <annotation><p>Пропускаем описание.</p></annotation>
+	    <sequence name="Цикл"><sequence name="Серия" number="2"/></sequence>`
 	data, err := charmap.Windows1251.NewEncoder().String(prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := io.MultiReader(strings.NewReader(data), iotest.ErrReader(errors.New("read past the annotation start")))
+	in := io.MultiReader(strings.NewReader(data), iotest.ErrReader(errors.New("read past the series number")))
 	got, err := readMetadata(in)
-	want := book.Metadata{Title: "Название", Authors: []string{"Анна Иванова", "Борис"}}
+	want := book.Metadata{
+		Title: "Название", Authors: []string{"Анна Иванова", "Борис"},
+		SeriesNumber: book.ParseSeriesNumber("2", false),
+	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("metadata = %+v, error = %v, want %+v", got, err, want)
 	}

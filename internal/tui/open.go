@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"ader/internal/book"
 	"ader/internal/bookfile"
 	"ader/internal/history"
 	"github.com/jroimartin/gocui"
@@ -34,6 +35,7 @@ type openList struct {
 type fileEntry struct {
 	name, path            string
 	author, title, format string
+	seriesNumber          *book.SeriesNumber
 	directory             bool
 }
 
@@ -313,6 +315,7 @@ func directoryEntries(path string, showFilename bool) ([]fileEntry, error) {
 			if metadata, err := bookfile.ReadMetadata(filename); err == nil {
 				entry.author = strings.Join(metadata.Authors, ", ")
 				entry.title = metadata.Title
+				entry.seriesNumber = metadata.SeriesNumber
 			}
 			books = append(books, entry)
 		}
@@ -331,6 +334,9 @@ func sortFileEntries(files []fileEntry, showFilename bool) {
 	slices.SortStableFunc(files[firstBook:], func(a, b fileEntry) int {
 		if showFilename {
 			return alphabet.CompareString(a.name, b.name)
+		}
+		if byNumber := a.seriesNumber.Compare(b.seriesNumber); byNumber != 0 {
+			return byNumber
 		}
 		switch {
 		case a.author == "" && b.author != "":
@@ -511,6 +517,9 @@ func (d *bookDialog) fileLabel(entry fileEntry) string {
 	title := entry.displayTitle()
 	if entry.author != "" {
 		title = entry.author + " · " + title
+	}
+	if entry.seriesNumber != nil {
+		title = entry.seriesNumber.String() + " · " + title
 	}
 	return displayOpenText(title)
 }

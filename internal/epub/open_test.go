@@ -115,8 +115,15 @@ func TestReadMetadataBeforeManifest(t *testing.T) {
 	const prefix = `<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 	  <dc:creator> First Author </dc:creator><dc:title> Book title </dc:title>
 	  <meta property="dcterms:modified">Ignored</meta><dc:creator>Second Author</dc:creator>
+	  <meta name="calibre:series_index" content="9"/>
+	  <meta property="group-position" refines="#series">2.10</meta>
+	  <meta property="belongs-to-collection" id="series">Example</meta>
+	  <meta property="collection-type" refines="#series">series</meta>
 	  </metadata>`
-	want := book.Metadata{Title: "Book title", Authors: []string{"First Author", "Second Author"}}
+	want := book.Metadata{
+		Title: "Book title", Authors: []string{"First Author", "Second Author"},
+		SeriesNumber: book.ParseSeriesNumber("2.10", true),
+	}
 	in := io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(errors.New("read past package metadata")))
 	if got, err := readMetadata(in); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("streamed metadata = %+v, error = %v, want %+v", got, err, want)
@@ -131,6 +138,16 @@ func TestReadMetadataBeforeManifest(t *testing.T) {
 	}
 	if _, err := Open(filename); err == nil {
 		t.Fatal("an incomplete book should only be accepted by the metadata reader")
+	}
+}
+
+func TestReadCalibreSeriesNumber(t *testing.T) {
+	got, err := readMetadata(strings.NewReader(`<package><metadata>
+	  <title>Book</title><meta name="calibre:series" content="Example"/>
+	  <meta name="calibre:series_index" content="1.5"/></metadata>`))
+	if err != nil || got.SeriesNumber == nil || got.SeriesNumber.String() != "1.5" ||
+		got.SeriesNumber.Compare(book.ParseSeriesNumber("1.6", false)) >= 0 {
+		t.Fatalf("Calibre metadata = %+v, error = %v", got, err)
 	}
 }
 

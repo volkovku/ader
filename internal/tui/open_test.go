@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"ader/internal/book"
 	"ader/internal/history"
 	"github.com/mattn/go-runewidth"
 )
@@ -132,6 +133,26 @@ func TestFileScrollKeepsFormatFixed(t *testing.T) {
 			t.Fatalf("unfocused file row moved from %q to %q", unfocused, got)
 		}
 		dialog.fileScroll.advance()
+	}
+}
+
+func TestSortFilesBySeriesNumberInMetadataView(t *testing.T) {
+	dialog := bookDialog{files: []fileEntry{
+		{name: "..", directory: true},
+		{name: "a.fb2", path: "a.fb2", author: "Able", title: "Standalone", format: "FB2"},
+		{name: "b.epub", path: "b.epub", author: "Baker", title: "Later", format: "EPUB", seriesNumber: book.ParseSeriesNumber("10", true)},
+		{name: "z.fb2", path: "z.fb2", author: "Zed", title: "Earlier", format: "FB2", seriesNumber: book.ParseSeriesNumber("2", false)},
+	}, filesList: openList{selected: 3}}
+
+	dialog.setFileView(false)
+	if dialog.files[1].name != "z.fb2" || dialog.files[2].name != "b.epub" || dialog.files[3].name != "a.fb2" ||
+		dialog.filesList.selected != 1 || !strings.HasPrefix(dialog.fileLine(1, 30), "2 · Zed · Earlier") {
+		t.Fatalf("unexpected metadata view or selection: %+v, selected %d", dialog.files, dialog.filesList.selected)
+	}
+	dialog.setFileView(true)
+	if dialog.files[1].name != "a.fb2" || dialog.files[2].name != "b.epub" || dialog.files[3].name != "z.fb2" ||
+		dialog.filesList.selected != 3 || !strings.HasPrefix(dialog.fileLine(3, 30), "z.fb2") {
+		t.Fatalf("unexpected filename view or selection: %+v, selected %d", dialog.files, dialog.filesList.selected)
 	}
 }
 

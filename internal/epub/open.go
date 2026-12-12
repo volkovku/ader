@@ -30,11 +30,7 @@ type packageDocument struct {
 	XMLName  xml.Name `xml:"package"`
 	Metadata struct {
 		displayMetadata
-		Languages  []string `xml:"language"`
-		Properties []struct {
-			Name    string `xml:"name,attr"`
-			Content string `xml:"content,attr"`
-		} `xml:"meta"`
+		Languages []string `xml:"language"`
 	} `xml:"metadata"`
 	Items []manifestItem `xml:"manifest>item"`
 	Spine struct {

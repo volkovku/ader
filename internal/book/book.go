@@ -3,8 +3,9 @@ package book
 
 // Metadata is the bibliographic information needed to list a book.
 type Metadata struct {
-	Title   string
-	Authors []string
+	Title        string
+	Authors      []string
+	SeriesNumber *SeriesNumber
 }
 
 // Book contains the content in reading order. Importers assign book-wide IDs
