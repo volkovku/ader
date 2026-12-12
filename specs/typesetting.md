@@ -1,0 +1,46 @@
+# Themes and typesetting
+
+A theme controls the appearance of a logical book in either reading layout. Horizontal measurements use terminal cells. Vertical measurements use rows. Page numbers and footer progress have separate settings and positions. [Reading session](reading-session.md)
+
+## Requirements and defaults
+
+| ID | Element | Behavior |
+| --- | --- | --- |
+| TYPE-01 | Page | Configure top, bottom, left and right padding independently. Each defaults to 1. Fit padding to the available area and leave room for text on small pages. |
+| TYPE-02 | Paragraph | Configure color, alignment, first-line indent and spacing independently. Default to the page text color, justified alignment, a first-line indent of **4 cells** and **1 blank row** between paragraphs. Zero disables the corresponding indent or spacing. Apply the indent once per paragraph. A wrapped continuation or an explicit line break does not start a new paragraph. |
+| TYPE-03 | Justification and dialogue | Support left, center, right and justified alignment. For justification, distribute spare cells between words on wrapped lines. Keep the final line and a line ending at an explicit break at the left. Preserve the first-line indent. After an opening hyphen, en dash or em dash, preserve zero or one space and distribute any extra width among later words. |
+| TYPE-04 | Author and book title | Give each its own color, alignment and indent. Both default to centered with a configured indent of 3 cells. Left alignment reserves the indent at the left edge, right alignment reserves it at the right edge, and centering uses the full text width. Apply the edge indent to wrapped lines too. |
+| TYPE-05 | Chapter title | Configure color, uppercase conversion, alignment, prefix, suffix and vertical spacing. Defaults are uppercase, centered, prefix `--== `, suffix ` ==--`, 2 blank rows above and 1 below. Apply the affixes once around the complete title. Align each wrapped line separately. Chapter spacing controls the gap to the following paragraph. |
+| TYPE-06 | Chapter page break | If the remaining rows cannot hold the complete chapter heading, its spacing and the first following text row, move them to the next page when they fit there. Carry the margins with the title. On short pages, reduce margins to make room for text. A title taller than a page must still be readable by turning pages. |
+| TYPE-07 | Page numbers and colors | Enable page numbers by default. Configure their color, page and terminal backgrounds, page text, page borders, and footer foreground and background. Use the footer foreground for its frame. Apply the active theme to existing pages when switching. |
+| TYPE-08 | Gruvbox | Provide medium-contrast dark and light variants using the fixed xterm-256 palette. Treat the book title and chapter titles like Markdown H1/H2, subheadings like H3 and quotations like blockquotes. Preserve the book's text and semantic structure while applying these presentation roles. |
+
+**Known discrepancy for TYPE-02.** Both shipped Gruvbox presets currently set `ParagraphIndent` to 2. The existing indent test exercises an explicit value of 4. It does not verify the preset default. [Theme presets](../internal/tui/theme.go) · [Pagination tests](../internal/tui/pages_test.go)
+
+### Gruvbox color roles
+
+These are zero-based xterm indices for the current presets. The earlier yellow title and dark-gray page-number defaults preceded the switch to role-based Gruvbox colors.
+
+| Role | Dark | Light |
+| --- | ---: | ---: |
+| Terminal and page background | 235 | 229 |
+| Page text and inherited paragraph color | 223 | 237 |
+| Book title and chapter, bold green | 142 | 100 |
+| Subheading, bold yellow | 214 | 136 |
+| Author and footer foreground | 144 | 241 |
+| Quotation and page number | 245 | 243 |
+| Page border | 241 | 144 |
+| Footer background | 237 | 223 |
+
+## Acceptance examples
+
+| Given | When | Then |
+| --- | --- | --- |
+| A paragraph wraps across lines and pages | Render with indent 4 and spacing 1 | Only its first line starts four cells in. Exactly one automatic blank row separates consecutive paragraphs. An explicit break keeps the next line within the same paragraph. |
+| A justified line begins with `—   Hello there` | Expand the line to fill its available width | The opening reads `— Hello`. With `—Hello` in the source it reads `—Hello`. The same rule applies to `-` and `–`. |
+| A right-aligned author and a centered title both have indent 3 | Render in a 20-cell text area | The author's rightmost cell is cell 17, counting from 1. The title is centered across all 20 cells. A left-aligned author starts at cell 4. |
+| A chapter is named “Chapter II” | Render the default style with enough room | The centered title reads `--== CHAPTER II ==--`, with two empty rows above and one below. Ordinary paragraphs retain their case. |
+| A full page can fit five text rows and only four remain | Lay out a one-line chapter title with default margins and one following text row | The preceding page ends early. The next page contains two empty rows, the heading, one empty row and the first row of text. |
+| A book contains a title, a chapter, a subheading and a quotation | Switch between the dark and light themes | The title and chapter remain bold green, the subheading bold yellow and the quotation muted, using the respective palette above. |
+
+Run `go test ./internal/tui` for paragraph layout, dialogue, title-page rendering and chapter break examples. Inspect a real book in both themes for terminal color and frame rendering. [Typesetting tests](../internal/tui/pages_test.go)

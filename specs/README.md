@@ -1,0 +1,15 @@
+# Ader reader specifications
+
+Ader is a Go terminal book reader built with gocui. This baseline records the product decisions through commit `c121bb7`. Each specification gives the observable behavior, acceptance examples and a way to verify it.
+
+| Capability | Specification |
+| --- | --- |
+| Launch, import and logical book model | [Book input](book-input.md) |
+| Page layout, navigation and progress | [Reading session](reading-session.md) |
+| Typography, pagination and color | [Themes and typesetting](typesetting.md) |
+
+FB2 and ZIP input are implemented. EPUB and plain text are product goals. The shared book model is ready to receive content from additional importers. Their file-loading behavior remains to be specified.
+
+The original theme decisions used yellow for titles and dark gray for page numbers. The subsequent Gruvbox decision assigns colors by Markdown role in both shipped themes. One default still differs between the discussion and the code: the requested first-line indent is **4 cells**, and both shipped presets use **2**. See TYPE-02 for the acceptance target.
+
+When changing a capability, update its requirement and acceptance example, then check the example against the implementation. Run `go test ./...` for the existing automated checks. The reading-session specification also gives terminal checks for geometry and keyboard interaction.
