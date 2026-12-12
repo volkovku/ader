@@ -94,18 +94,18 @@ func TestRestorePositionInsideWrappedTitle(t *testing.T) {
 	}
 }
 
-func TestParagraphIndent(t *testing.T) {
+func TestParagraphAndSubheadingIndent(t *testing.T) {
 	b := book.Book{Contents: []book.Block{
-		{Kind: book.Heading, Inlines: []book.Inline{{Text: "Title"}}},
+		{Kind: book.Heading, Inlines: []book.Inline{{Text: "Top Main"}, {Kind: book.LineBreak}, {Text: "More"}}},
 		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "one two"}, {Kind: book.LineBreak}, {Text: "three"}}},
 	}}
 	r := reader{sourceLines: readingLines(&b)}
-	r.paginate(7, 5, 1, Theme{ParagraphIndent: 4})
-	if got := r.pageText(1, r.pageWidth); got != "Title\n    one\ntwo\nthree" {
+	r.paginate(7, 6, 1, Theme{ParagraphIndent: 4})
+	if got := r.pageText(1, r.pageWidth); got != "    Top\nMain\nMore\n    one\ntwo\nthree" {
 		t.Fatalf("indented page = %q", got)
 	}
-	r.paginate(7, 5, 1, Theme{})
-	if got := r.pageText(1, r.pageWidth); got != "Title\none two\nthree" {
+	r.paginate(12, 6, 1, Theme{})
+	if got := r.pageText(1, r.pageWidth); got != "Top Main\nMore\none two\nthree" {
 		t.Fatalf("page without indent = %q", got)
 	}
 }
@@ -199,7 +199,7 @@ func TestParagraphAlignmentAndColor(t *testing.T) {
 	r := reader{sourceLines: readingLines(&b)}
 	theme := Theme{ParagraphIndent: 2, Paragraph: ParagraphStyle{Alignment: AlignJustify}}
 	r.paginate(10, 2, 2, theme)
-	if got := r.pageText(1, 10); got != "Title\n  а   б  в" {
+	if got := r.pageText(1, 10); got != "  Title\n  а   б  в" {
 		t.Fatalf("justified first line: %q", got)
 	}
 	if got := r.pageText(2, 10); got != "длинное\nг д" {

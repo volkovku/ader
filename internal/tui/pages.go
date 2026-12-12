@@ -30,7 +30,7 @@ type sourceLine struct {
 	chapter, chapterStart, chapterEnd bool
 	text                              string
 	spaceBefore                       bool
-	paragraphStart                    bool
+	indentFirstLine                   bool
 	paragraph                         bool
 }
 
@@ -84,15 +84,15 @@ func readingLines(b *book.Book) []sourceLine {
 		}
 		spaceBefore := len(lines) > 0 && lines[len(lines)-1].text != "" &&
 			(previousKind == book.Paragraph || block.Kind == book.Paragraph)
-		paragraphStart := block.Kind == book.Paragraph
+		indentFirstLine := block.Kind == book.Paragraph || block.Kind == book.Heading
 		var p strings.Builder
 		flush := func() {
 			text := strings.Join(strings.Fields(p.String()), " ")
-			lines = append(lines, sourceLine{targets: pendingTargets, images: pendingImages, subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", paragraphStart: paragraphStart, paragraph: block.Kind == book.Paragraph})
+			lines = append(lines, sourceLine{targets: pendingTargets, images: pendingImages, subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", indentFirstLine: indentFirstLine, paragraph: block.Kind == book.Paragraph})
 			pendingTargets = nil
 			pendingImages = nil
 			spaceBefore = false
-			paragraphStart = false
+			indentFirstLine = false
 			p.Reset()
 		}
 		for _, run := range block.Inlines {
@@ -241,7 +241,7 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 			lines = append(lines, line{offset: offset})
 		}
 		padding := 0
-		if row.paragraphStart && paragraph != "" {
+		if row.indentFirstLine && paragraph != "" {
 			first, _ := utf8.DecodeRuneInString(paragraph)
 			padding = min(indent, max(0, width-max(1, runewidth.RuneWidth(first))))
 		}
