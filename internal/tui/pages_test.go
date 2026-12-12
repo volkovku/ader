@@ -178,6 +178,19 @@ func TestChapterMarginsMoveWithTitle(t *testing.T) {
 	}
 }
 
+func TestChapterKeepsTextAfterExplicitBlankLine(t *testing.T) {
+	r := reader{sourceLines: []sourceLine{
+		{text: "Intro"},
+		{text: "Part", chapter: true, chapterStart: true, chapterEnd: true},
+		{},
+		{text: "Body"},
+	}}
+	r.paginate(20, 5, 1, Theme{Chapter: ChapterStyle{SpaceAbove: 2, SpaceBelow: 1}})
+	if r.totalPages != 2 || r.pageText(1, 20) != "Intro" || r.pageText(2, 20) != "\nPart\n\n\nBody" {
+		t.Fatalf("unexpected pages: %q / %q", r.pageText(1, 20), r.pageText(2, 20))
+	}
+}
+
 func TestParagraphAlignmentAndColor(t *testing.T) {
 	b := book.Book{Contents: []book.Block{
 		{Kind: book.Heading, Inlines: []book.Inline{{Text: "Title"}}},

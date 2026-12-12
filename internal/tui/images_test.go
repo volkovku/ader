@@ -104,6 +104,44 @@ func TestImageMarginsReuseParagraphSpacing(t *testing.T) {
 	}
 }
 
+func TestChapterMovesWithOpeningIllustration(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		imageWidth   int
+		pageHeight   int
+		wantImageRow int
+		wantRows     int
+	}{
+		{name: "image block crosses boundary", imageWidth: 400, pageHeight: 6, wantImageRow: 4, wantRows: 1},
+		{name: "tall image is resized", imageWidth: 10, pageHeight: 7, wantImageRow: 4, wantRows: 2},
+		{name: "short page reduces heading margins", imageWidth: 10, pageHeight: 4, wantImageRow: 2, wantRows: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &book.Book{Contents: []book.Block{
+				{Inlines: []book.Inline{{Text: "Intro"}}},
+				{Kind: book.ChapterTitle, Children: []book.Block{{Inlines: []book.Inline{{Text: "Chapter"}}}}},
+				{Inlines: []book.Inline{{Kind: book.Image, ResourceID: "image"}}},
+				{Inlines: []book.Inline{{Text: "Body"}}},
+			}}
+			r := reader{
+				sourceLines: readingLines(b),
+				images:      bookImages{"image": {size: image.Config{Width: tc.imageWidth, Height: 40}}},
+			}
+			r.paginate(20, tc.pageHeight, 1, Theme{Chapter: ChapterStyle{SpaceAbove: 1, SpaceBelow: 1}})
+			if got := r.pageText(1, 20); got != "Intro" {
+				t.Fatalf("chapter stayed on the first page: %q", got)
+			}
+			if page := r.chapterPage(chapterEntries(r.sourceLines)[0]); page != 2 {
+				t.Fatalf("chapter on page %d, want 2", page)
+			}
+			pictures := r.pageImages(nil, 2, 0, 0, 20)
+			if len(pictures) != 1 || pictures[0].y != tc.wantImageRow || pictures[0].rows != tc.wantRows {
+				t.Fatalf("opening illustration placement = %+v", pictures)
+			}
+		})
+	}
+}
+
 func TestKittyGraphicsLifecycle(t *testing.T) {
 	var jpegData, out bytes.Buffer
 	pixels := image.NewRGBA(image.Rect(0, 0, 12, 16))

@@ -276,7 +276,7 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 	return lines
 }
 
-// Reserve room for the title and the first following text row on short pages.
+// Reserve room for the title and its opening content on short pages.
 func spaceChapterTitles(lines []line, height int, style ChapterStyle) []line {
 	if style.SpaceAbove <= 0 && style.SpaceBelow <= 0 {
 		return lines
@@ -296,7 +296,15 @@ func spaceChapterTitles(lines []line, height int, style ChapterStyle) []line {
 		available := height - (end - i)
 		below := 0
 		if end < len(lines) {
-			available--
+			next := chapterOpening(lines, end)
+			openingRows := 1
+			if next < len(lines) {
+				fit := next - end + max(1, lines[next].imageBlockRows)
+				if fit <= available {
+					openingRows = fit
+				}
+			}
+			available -= openingRows
 			below = min(max(0, style.SpaceBelow), max(0, available))
 		}
 		above := min(max(0, style.SpaceAbove), max(0, available-below))
@@ -307,15 +315,26 @@ func spaceChapterTitles(lines []line, height int, style ChapterStyle) []line {
 		result = append(result, first)
 		result = append(result, lines[i+1:end]...)
 		for n := 0; n < below; n++ {
-			result = append(result, line{offset: lines[end].offset - 1})
+			result = append(result, line{offset: max(lines[end-1].offset, lines[end].offset-1)})
 		}
 		i = end
 	}
 	return result
 }
 
+func chapterOpening(lines []line, start int) int {
+	for start < len(lines) {
+		row := lines[start]
+		if row.chapterStart || row.imageBlockRows > 0 || (!row.chapter && row.text != "") {
+			break
+		}
+		start++
+	}
+	return start
+}
+
 // pageBoundaries includes a final sentinel so even a shortened page has an
-// explicit end. Keep a chapter title with the next nonblank line when possible.
+// explicit end. Keep a chapter title with the first text row or image block.
 func pageBoundaries(lines []line, height int) []int {
 	starts := []int{0}
 	start := 0
@@ -331,11 +350,12 @@ func pageBoundaries(lines []line, height int) []int {
 		if !row.chapterStart {
 			continue
 		}
-		next := i + 1
-		for next < len(lines) && !lines[next].chapterStart && (lines[next].chapter || (lines[next].text == "" && lines[next].image.rows == 0)) {
-			next++
+		next := chapterOpening(lines, i+1)
+		if next == len(lines) {
+			continue
 		}
-		if next < len(lines) && next >= start+height {
+		end := next + max(1, lines[next].imageBlockRows)
+		if end > start+height && end-i <= height {
 			starts = append(starts, i)
 			start = i
 		}
@@ -369,7 +389,7 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	}
 	r.pageWidth, r.pageRows = width, height
 	r.imageArt = nil
-	r.lines = r.images.layout(r.sourceLines, spaceChapterTitles(r.wrapped, height, theme.Chapter), width, height)
+	r.lines = spaceChapterTitles(r.images.layout(r.sourceLines, r.wrapped, width, height, theme.Chapter), height, theme.Chapter)
 	r.pageStarts = pageBoundaries(r.lines, height)
 	r.totalPages = len(r.pageStarts) - 1
 	r.currentPage = r.pageAtPosition(r.position)

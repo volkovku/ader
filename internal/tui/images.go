@@ -44,7 +44,7 @@ type pageImage struct {
 	cols, rows int
 }
 
-func (images bookImages) layout(source []sourceLine, wrapped []line, width, height int) []line {
+func (images bookImages) layout(source []sourceLine, wrapped []line, width, height int, chapter ChapterStyle) []line {
 	if len(images) == 0 {
 		return wrapped
 	}
@@ -70,16 +70,6 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 				if !ok {
 					continue
 				}
-				// Estimate the rectangle for cells twice as tall as they are wide.
-				// The terminal fits the image inside it using its actual cell dimensions.
-				ratio := 2 * float64(img.size.Width) / float64(img.size.Height)
-				hasMargins := height >= 3 && !(i == 0 && row.startsWithCover)
-				imageLimit := rowLimit
-				if hasMargins {
-					imageLimit -= 2
-				}
-				rows := max(1, min(imageLimit, int(math.Ceil(float64(width)/ratio))))
-				cols := max(1, min(width, int(math.Ceil(float64(rows)*ratio))))
 				if firstImage && index > before && wrapped[index-1] == (line{offset: anchor}) {
 					// Reuse the separator row so a page starting at the image can resume here.
 					for len(result) > 0 && result[len(result)-1] == (line{offset: anchor}) {
@@ -87,15 +77,24 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 					}
 				}
 				firstImage = false
+				// Estimate the rectangle for cells twice as tall as they are wide.
+				ratio := 2 * float64(img.size.Width) / float64(img.size.Height)
+				margin := 0
+				if height >= 3 && !(i == 0 && row.startsWithCover) {
+					margin = 1
+				}
+				limit := min(rowLimit, chapterImageLimit(result, height, 1+2*margin, chapter))
+				rows := max(1, min(limit-2*margin, int(math.Ceil(float64(width)/ratio))))
+				cols := max(1, min(width, int(math.Ceil(float64(rows)*ratio))))
 				start := len(result)
-				if hasMargins {
+				if margin != 0 {
 					result = append(result, line{offset: anchor})
 				}
 				result = append(result, line{offset: anchor, image: pageImage{id: id, cols: cols, rows: rows}})
 				for n := 1; n < rows; n++ {
 					result = append(result, line{offset: anchor})
 				}
-				if hasMargins {
+				if margin != 0 {
 					result = append(result, line{offset: anchor})
 				}
 				result[start].imageBlockRows = len(result) - start
@@ -104,6 +103,25 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 		offset += row.span()
 	}
 	return append(result, wrapped[index:]...)
+}
+
+// Size the first illustration to fit with its heading on a fresh page.
+func chapterImageLimit(lines []line, height, minBlock int, style ChapterStyle) int {
+	for i := len(lines) - 1; i >= 0; i-- {
+		row := lines[i]
+		if row.chapterStart {
+			available := height - (len(lines) - i)
+			if available >= minBlock {
+				margins := max(0, style.SpaceAbove) + max(0, style.SpaceBelow)
+				return max(minBlock, available-margins)
+			}
+			break
+		}
+		if row.imageBlockRows > 0 || (!row.chapter && row.text != "") {
+			break
+		}
+	}
+	return height
 }
 
 type imagePlacement struct {
