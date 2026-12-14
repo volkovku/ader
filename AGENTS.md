@@ -22,3 +22,10 @@ App specs can be found in (./specs/)[./specs/README.md] folder.
 
 Prefer to use `golsp mcp`.
 If golsp mcp not found prefer `rg`.
+
+## Code flow
+
+Code in order of:
+1. Add or edit specs corresponding to conversation
+2. Add, replace or delete unit tests corresponding to specs.
+3. Write code till tests will be green.
