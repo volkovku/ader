@@ -21,10 +21,10 @@ func TestBookHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { first.Close() })
-	if position != 0 {
-		t.Fatalf("new book position = %d, want 0", position)
+	if position != (Position{Offset: 0}) {
+		t.Fatalf("new book position = %+v, want 0", position)
 	}
-	if err := first.SavePosition(123, 12.34); err != nil {
+	if err := first.SavePosition(Position{Offset: 123}, 12.34); err != nil {
 		t.Fatal(err)
 	}
 	other, position, err := openBook(journal, otherBook, "", "")
@@ -32,10 +32,10 @@ func TestBookHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { other.Close() })
-	if position != 0 || other.bookID == first.bookID {
-		t.Fatalf("second book has position %d and ID %q", position, other.bookID)
+	if position != (Position{Offset: 0}) || other.bookID == first.bookID {
+		t.Fatalf("second book has position %+v and ID %q", position, other.bookID)
 	}
-	if err := other.SavePosition(456, 45.6); err != nil {
+	if err := other.SavePosition(Position{Offset: 456}, 45.6); err != nil {
 		t.Fatal(err)
 	}
 	reopened, position, err := openBook(journal, book, author, title)
@@ -43,10 +43,10 @@ func TestBookHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { reopened.Close() })
-	if position != 123 || reopened.bookID != first.bookID {
-		t.Fatalf("reopened book has position %d and ID %q, want 123 and %q", position, reopened.bookID, first.bookID)
+	if position != (Position{Offset: 123}) || reopened.bookID != first.bookID {
+		t.Fatalf("reopened book has position %+v and ID %q, want 123 and %q", position, reopened.bookID, first.bookID)
 	}
-	if err := reopened.SavePosition(0, 0); err != nil {
+	if err := reopened.SavePosition(Position{Offset: 0}, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -92,7 +92,7 @@ func TestBookHistory(t *testing.T) {
 		*recents[0].ProgressPercent != 0 || recents[1].ProgressPercent == nil || *recents[1].ProgressPercent != 45.6 {
 		t.Fatalf("recent books have incorrect metadata or progress: %+v", recents)
 	}
-	if err := reopened.SavePosition(0, 100); err != nil {
+	if err := reopened.SavePosition(Position{Offset: 0}, 100); err != nil {
 		t.Fatal(err)
 	}
 	recents, err = recentBooks(journal)
@@ -114,7 +114,7 @@ func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {
 	}
 	t.Cleanup(func() { session.Close() })
 	appendRawHistory(t, journal, `{"type":"page_changed","position":`)
-	if err := session.SavePosition(42, 10); err != nil {
+	if err := session.SavePosition(Position{Offset: 42}, 10); err != nil {
 		t.Fatal(err)
 	}
 	reopened, position, err := openBook(journal, book, "", "")
@@ -122,8 +122,8 @@ func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { reopened.Close() })
-	if position != 42 {
-		t.Fatalf("position after interrupted write = %d, want 42", position)
+	if position != (Position{Offset: 42}) {
+		t.Fatalf("position after interrupted write = %+v, want offset 42", position)
 	}
 }
 
@@ -145,8 +145,8 @@ func TestReplayHistoryWithoutMetadataOrProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	if session.bookID != "old" || position != 42 {
-		t.Fatalf("restored ID and position = %q, %d, want old, 42", session.bookID, position)
+	if session.bookID != "old" || position != (Position{Offset: 42}) {
+		t.Fatalf("restored ID and position = %q, %+v, want old and offset 42", session.bookID, position)
 	}
 }
 
@@ -181,8 +181,8 @@ func TestReplaySkipsDamagedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	if session.bookID != "book" || position != 50 {
-		t.Fatalf("restored ID and position = %q, %d, want book, 50", session.bookID, position)
+	if session.bookID != "book" || position != (Position{Offset: 50}) {
+		t.Fatalf("restored ID and position = %q, %+v, want book and offset 50", session.bookID, position)
 	}
 }
 
@@ -205,7 +205,7 @@ func TestLastBookPath(t *testing.T) {
 	t.Cleanup(func() { second.Close() })
 
 	// A page turn in another session does not change the last opened book.
-	if err := first.SavePosition(10, 5); err != nil {
+	if err := first.SavePosition(Position{Offset: 10}, 5); err != nil {
 		t.Fatal(err)
 	}
 	appendRawHistory(t, journal, `{"type":"book_opened","book_id":"damaged","path":"relative.fb2"}`+"\n"+
@@ -242,7 +242,7 @@ func TestRestoreConfirmedTheme(t *testing.T) {
 	if err := recordEvent(journal, event{Type: themeChanged, ThemeID: "kanagawa-wave"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := session.SavePosition(42, 20); err != nil {
+	if err := session.SavePosition(Position{Offset: 42}, 20); err != nil {
 		t.Fatal(err)
 	}
 	appendRawHistory(t, journal, `{"type":"theme_changed","theme_id":"unsupported"}`+"\n"+

@@ -32,9 +32,16 @@ type event struct {
 	Author          *string  `json:"author,omitempty"`
 	Title           *string  `json:"title,omitempty"`
 	Position        *int     `json:"position,omitempty"`
+	PositionRow     int      `json:"position_row,omitempty"`
 	ProgressPercent *float64 `json:"progress_percent,omitempty"`
 	ThemeID         string   `json:"theme_id,omitempty"`
 	ShowFilename    *bool    `json:"show_filename,omitempty"`
+}
+
+// Position identifies a logical byte offset and a rendered row within that offset.
+type Position struct {
+	Offset int
+	Row    int
 }
 
 // Session appends history for one book to the shared journal.
@@ -186,10 +193,10 @@ func readHistory(filename string, visit func(event)) error {
 }
 
 // OpenBook records a successful book open and returns the last saved position.
-func OpenBook(path, author, title string) (*Session, int, error) {
+func OpenBook(path, author, title string) (*Session, Position, error) {
 	filename, err := historyPath()
 	if err != nil {
-		return nil, 0, err
+		return nil, Position{}, err
 	}
 	return openBook(filename, path, author, title)
 }
@@ -222,13 +229,13 @@ func historyPath() (string, error) {
 	return filepath.Join(base, "ader", "history.jsonl"), nil
 }
 
-func openBook(filename, path, author, title string) (*Session, int, error) {
+func openBook(filename, path, author, title string) (*Session, Position, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return nil, 0, fmt.Errorf("resolve book path for history: %w", err)
+		return nil, Position{}, fmt.Errorf("resolve book path for history: %w", err)
 	}
 	var bookID string
-	var position int
+	var position Position
 	err = updateJournal(filename, func(file *os.File) error {
 		var err error
 		bookID, position, err = replay(file, path)
@@ -241,7 +248,7 @@ func openBook(filename, path, author, title string) (*Session, int, error) {
 		return appendEvent(file, event{Type: bookOpened, BookID: bookID, Path: path, Author: &author, Title: &title})
 	})
 	if err != nil {
-		return nil, 0, err
+		return nil, Position{}, err
 	}
 	return &Session{filename: filename, bookID: bookID}, position, nil
 }
@@ -276,15 +283,15 @@ func lockJournal(filename string) (*os.File, error) {
 	return lock, nil
 }
 
-func replay(file *os.File, path string) (string, int, error) {
+func replay(file *os.File, path string) (string, Position, error) {
 	var bookID string
-	positions := make(map[string]int)
+	positions := make(map[string]Position)
 	err := readEvents(file, func(entry event) {
 		switch {
 		case entry.Type == bookOpened && entry.Path == path:
 			bookID = entry.BookID
 		case entry.Type == pageChanged:
-			positions[entry.BookID] = *entry.Position
+			positions[entry.BookID] = Position{Offset: *entry.Position, Row: entry.PositionRow}
 		}
 	})
 	return bookID, positions[bookID], err
@@ -313,7 +320,7 @@ func (e event) valid() bool {
 		return strings.TrimSpace(e.BookID) != "" && filepath.IsAbs(e.Path)
 	case pageChanged:
 		percent := e.ProgressPercent
-		return strings.TrimSpace(e.BookID) != "" && e.Position != nil && *e.Position >= 0 &&
+		return strings.TrimSpace(e.BookID) != "" && e.Position != nil && *e.Position >= 0 && e.PositionRow >= 0 &&
 			(percent == nil || (*percent >= 0 && *percent <= 100))
 	case themeChanged:
 		return strings.TrimSpace(e.ThemeID) != ""
@@ -323,14 +330,16 @@ func (e event) valid() bool {
 	return false
 }
 
-// SavePosition records the text offset and its corresponding completion percentage.
-func (s *Session) SavePosition(position int, progressPercent float64) error {
+// SavePosition records the reading position and its corresponding completion percentage.
+func (s *Session) SavePosition(position Position, progressPercent float64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return os.ErrClosed
 	}
-	return recordEvent(s.filename, event{Type: pageChanged, BookID: s.bookID, Position: &position, ProgressPercent: &progressPercent})
+	return recordEvent(s.filename, event{
+		Type: pageChanged, BookID: s.bookID, Position: &position.Offset, PositionRow: position.Row, ProgressPercent: &progressPercent,
+	})
 }
 
 func (s *Session) Close() error {

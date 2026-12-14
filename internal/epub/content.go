@@ -1,6 +1,7 @@
 package epub
 
 import (
+	"slices"
 	"strings"
 
 	"ader/internal/book"
@@ -67,17 +68,24 @@ func (r contentReader) blocks(node *html.Node, style book.Inline) []book.Block {
 // Promote source paragraphs only when they match the TOC label at this target.
 // Keep their text, anchors and line breaks for stable reading positions.
 func formatChapterTitle(blocks []book.Block, title string) []book.Block {
-	if len(blocks) == 0 || title == "" {
+	if title == "" {
 		return blocks
 	}
-	if blocks[0].Kind == book.Section {
-		blocks[0].Children = formatChapterTitle(blocks[0].Children, title)
+	start := 0
+	for start < len(blocks) && blocks[start].Kind == book.Separator {
+		start++
+	}
+	if start == len(blocks) {
+		return blocks
+	}
+	if blocks[start].Kind == book.Section {
+		blocks[start].Children = formatChapterTitle(blocks[start].Children, title)
 		return blocks
 	}
 
 	var heading strings.Builder
 	match := strings.ToLower(title)
-	for i, block := range blocks {
+	for i, block := range blocks[start:] {
 		if block.Kind != book.Paragraph && block.Kind != book.Heading {
 			break
 		}
@@ -94,11 +102,13 @@ func formatChapterTitle(blocks []book.Block, title string) []book.Block {
 		}
 		candidate := strings.ToLower(normalText(heading.String()))
 		if candidate == match {
-			children := append([]book.Block(nil), blocks[:i+1]...)
+			end := start + i + 1
+			children := append([]book.Block(nil), blocks[start:end]...)
 			for j := range children {
 				children[j].Kind = book.Heading
 			}
-			return append([]book.Block{{Kind: book.ChapterTitle, Children: children}}, blocks[i+1:]...)
+			prefix := append(blocks[:start:start], book.Block{Kind: book.ChapterTitle, Children: children})
+			return append(prefix, blocks[end:]...)
 		}
 		if candidate == "" || !strings.HasPrefix(match, candidate+" ") {
 			break
@@ -210,18 +220,17 @@ func (r contentReader) appendInline(runs []book.Inline, node *html.Node, style b
 		return append(runs, book.Inline{Kind: book.Image, Text: attr(node, "alt"), ResourceID: member, Link: style.Link})
 	}
 	style = r.inlineStyle(node, style)
-	marker := style
-	if node.Data == "sup" || node.Data == "sub" {
+	start := len(runs)
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		runs = r.appendInline(runs, child, style)
+	}
+	if (node.Data == "sup" || node.Data == "sub") && book.HasScriptContent(runs[start:]) {
+		marker := style
 		marker.Kind = book.Superscript
 		if node.Data == "sub" {
 			marker.Kind = book.Subscript
 		}
-		runs = append(runs, marker)
-	}
-	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		runs = r.appendInline(runs, child, style)
-	}
-	if marker.Kind != book.Text {
+		runs = slices.Insert(runs, start, marker)
 		marker.Kind = book.ScriptEnd
 		runs = append(runs, marker)
 	}

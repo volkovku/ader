@@ -45,8 +45,8 @@ type reader struct {
 	helpOpen                        bool
 	helpTop                         int
 	textLength                      int
-	position                        int
-	savePosition                    func(int, float64) error
+	position                        history.Position
+	savePosition                    func(history.Position, float64) error
 	currentPage                     int
 	totalPages                      int
 }
@@ -187,9 +187,9 @@ func (r *reader) loadBook(path string) error {
 	return nil
 }
 
-func (r *reader) goToPage(page, position int) error {
+func (r *reader) goToPage(page int, position history.Position) error {
 	if r.savePosition != nil {
-		if err := r.savePosition(position, progressPercent(r.readingFraction(page, position))); err != nil {
+		if err := r.savePosition(position, progressPercent(r.readingFraction(page, position.Offset))); err != nil {
 			return err
 		}
 	}

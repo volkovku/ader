@@ -32,6 +32,23 @@ func (row sourceLine) logicalOffset(displayOffset int) int {
 	return displayOffset - removed
 }
 
+func (row sourceLine) logicalText() string {
+	if len(row.insertions) == 0 {
+		return row.text
+	}
+	var text strings.Builder
+	for start, ch := range row.text {
+		if row.logicalOffset(start+utf8.RuneLen(ch)) == row.logicalOffset(start) {
+			continue
+		}
+		if unicode.IsSpace(ch) {
+			ch = ' '
+		}
+		text.WriteRune(ch)
+	}
+	return text.String()
+}
+
 type sourceText struct {
 	text       strings.Builder
 	styles     []textStyle

@@ -234,7 +234,7 @@ func readInlines(d *xml.Decoder, style book.Inline, depth int) ([]book.Inline, e
 			if len(children) > 0 && attr(s, "id") != "" {
 				children[0].ID = attr(s, "id")
 			}
-			if len(children) > 0 && (s.Name.Local == "sup" || s.Name.Local == "sub") {
+			if (s.Name.Local == "sup" || s.Name.Local == "sub") && book.HasScriptContent(children) {
 				marker := style
 				marker.Kind = book.Superscript
 				if s.Name.Local == "sub" {

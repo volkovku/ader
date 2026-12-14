@@ -2,6 +2,7 @@ package tui
 
 import (
 	"archive/zip"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,108 @@ import (
 
 	"ader/internal/book"
 	"ader/internal/bookfile"
+	"ader/internal/history"
 )
+
+func TestPagePositionWithRepeatedLogicalOffsets(t *testing.T) {
+	paragraph := func(text string) book.Block {
+		return book.Block{Inlines: []book.Inline{{Text: text}}}
+	}
+	for _, tc := range []struct {
+		name   string
+		blocks []book.Block
+		width  int
+		height int
+		offset int
+	}{
+		{"image after break", []book.Block{
+			paragraph("Before"), {Kind: book.Separator},
+			{Inlines: []book.Inline{{Kind: book.Image, ResourceID: "image"}}}, paragraph("next"),
+		}, 20, 3, len("Before")},
+		{"leading tab", []book.Block{
+			{Kind: book.Preformatted, Inlines: []book.Inline{{Text: "\tA"}}},
+		}, 10, 2, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := readingLines(&book.Book{Contents: tc.blocks})
+			images := bookImages{"image": {size: image.Config{Width: 80, Height: 8}}}
+			var saved history.Position
+			r := reader{sourceLines: source, images: images, savePosition: func(position history.Position, _ float64) error {
+				saved = position
+				return nil
+			}}
+			r.paginate(tc.width, tc.height, 1, Theme{})
+			if err := r.goToPage(2, r.pagePosition(2)); err != nil {
+				t.Fatal(err)
+			}
+			if saved.Offset != tc.offset || saved.Row == 0 {
+				t.Fatalf("saved position = %+v", saved)
+			}
+			reopened := reader{sourceLines: source, images: images, position: saved}
+			reopened.paginate(tc.width, tc.height, 1, Theme{})
+			if reopened.currentPage != 2 {
+				t.Fatalf("reopened page = %d, want 2", reopened.currentPage)
+			}
+			reopened.paginate(40, 30, 1, Theme{})
+			if reopened.currentPage != 1 {
+				t.Fatalf("reflow page = %d, want 1", reopened.currentPage)
+			}
+		})
+	}
+}
+
+func TestPrintedTitleAndAuthorWithScript(t *testing.T) {
+	b := book.Book{
+		Title: "H2O", Authors: []string{"Emily Brontë"},
+		Contents: []book.Block{
+			{Kind: book.TitlePage, Children: []book.Block{
+				{Inlines: []book.Inline{{Text: "E. Brontë"}}},
+				{Inlines: []book.Inline{{Text: "H"}, {Kind: book.Subscript}, {Text: "2"}, {Kind: book.ScriptEnd}, {Text: "O"}}},
+			}},
+			{Kind: book.ChapterTitle, Children: []book.Block{{Inlines: []book.Inline{{Text: "Chapter"}}}}},
+		},
+	}
+	rows := readingLines(&b)
+	if len(rows) != 3 || rows[0].text != "E. Brontë" || rows[0].titleRole != authorText || rows[1].text != "H_{2}O" {
+		t.Fatalf("unexpected printed title page: %+v", rows)
+	}
+	if got := chapterEntries(rows)[0].offset; got != len("E. Brontë\nH2O\n") {
+		t.Fatalf("chapter byte offset = %d", got)
+	}
+}
+
+func TestListItemsContainingHeadings(t *testing.T) {
+	heading := func(text string) book.Block {
+		return book.Block{Kind: book.Heading, Inlines: []book.Inline{{Text: text}}}
+	}
+	b := book.Book{Contents: []book.Block{{Kind: book.List, Children: []book.Block{
+		{Kind: book.ListItem, Children: []book.Block{{Kind: book.ChapterTitle, Children: []book.Block{heading("Main heading")}}}},
+		{Kind: book.ListItem, Children: []book.Block{heading("Subheading")}},
+		{Kind: book.ListItem, Children: []book.Block{heading("Last heading")}},
+	}}}}
+	r := reader{sourceLines: readingLines(&b)}
+	r.paginate(20, 10, 1, Theme{ParagraphSpacing: 1})
+	if got := r.pageText(1, 20); got != " - Main heading\n\n - Subheading\n\n - Last heading" {
+		t.Fatalf("list formatting = %q", got)
+	}
+}
+
+func TestDocumentTargetStartsAtHeadingAfterThematicBreak(t *testing.T) {
+	b := book.Book{
+		Contents: []book.Block{{Kind: book.Section, ID: "doc", Children: []book.Block{
+			{Kind: book.Separator},
+			{Kind: book.ChapterTitle, Children: []book.Block{{Inlines: []book.Inline{{Text: "Heading"}}}}},
+			{Inlines: []book.Inline{{Text: "Body"}}},
+		}}},
+		TOC: []book.TOCEntry{{TargetID: "doc", Title: "Heading"}},
+	}
+	r := reader{sourceLines: readingLines(&b)}
+	r.paginate(20, 2, 1, Theme{})
+	entry := tocChapters(r.sourceLines, b.TOC)[0]
+	if !r.sourceLines[entry.source].chapterStart || r.chapterPage(entry) != 2 {
+		t.Fatalf("chapter preview or jump starts before the heading: %+v, page %d", entry, r.chapterPage(entry))
+	}
+}
 
 func TestInsetBlocks(t *testing.T) {
 	paragraph := func(text string) book.Block {

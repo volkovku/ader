@@ -44,7 +44,7 @@ func (r *reader) progressLine(width int, theme Theme) string {
 	if r.totalPages == 0 || width <= 0 {
 		return ""
 	}
-	fraction := r.readingFraction(r.currentPage, r.position)
+	fraction := r.readingFraction(r.currentPage, r.position.Offset)
 	total := strconv.Itoa(r.totalPages)
 	label := fmt.Sprintf("[%6.2f%% %*d/%s]", progressPercent(fraction), len(total), r.currentPage, total)
 	if len(label) > width {

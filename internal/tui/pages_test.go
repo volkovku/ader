@@ -1,10 +1,13 @@
 package tui
 
 import (
-	"ader/internal/book"
-	"github.com/jroimartin/gocui"
 	"strings"
 	"testing"
+
+	"ader/internal/book"
+	"ader/internal/history"
+
+	"github.com/jroimartin/gocui"
 )
 
 func TestPaginateAndResize(t *testing.T) {
@@ -65,9 +68,9 @@ func TestParagraphSpacing(t *testing.T) {
 func TestRestorePositionInsideWrappedTitle(t *testing.T) {
 	source := []sourceLine{{text: "ſиний цвет", chapter: true, chapterStart: true, chapterEnd: true}}
 	theme := Theme{Chapter: ChapterStyle{Uppercase: true, Prefix: "["}}
-	var saved int
+	var saved history.Position
 	var progress float64
-	r := reader{sourceLines: source, textLength: len(source[0].text), savePosition: func(position int, percent float64) error {
+	r := reader{sourceLines: source, textLength: len(source[0].text), savePosition: func(position history.Position, percent float64) error {
 		saved = position
 		progress = percent
 		return nil
@@ -76,8 +79,8 @@ func TestRestorePositionInsideWrappedTitle(t *testing.T) {
 	if err := r.goToPage(2, r.pagePosition(2)); err != nil {
 		t.Fatal(err)
 	}
-	if want := len("ſиний "); saved != want {
-		t.Fatalf("saved position = %d, want %d", saved, want)
+	if want := (history.Position{Offset: len("ſиний ")}); saved != want {
+		t.Fatalf("saved position = %+v, want %+v", saved, want)
 	}
 	if progress != 100 {
 		t.Fatalf("saved progress on the last page = %v, want 100", progress)
@@ -90,7 +93,7 @@ func TestRestorePositionInsideWrappedTitle(t *testing.T) {
 	}
 	reopened.paginate(7, 1, 1, theme)
 	if reopened.currentPage != 2 || reopened.position != saved {
-		t.Fatalf("after returning to original size, page = %d, position = %d", reopened.currentPage, reopened.position)
+		t.Fatalf("after returning to original size, page = %d, position = %+v", reopened.currentPage, reopened.position)
 	}
 }
 

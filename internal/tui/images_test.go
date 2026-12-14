@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"ader/internal/book"
+	"ader/internal/history"
 )
 
 func TestImagePaginationAndTextFallback(t *testing.T) {
@@ -75,7 +76,7 @@ func TestImagePaginationAndTextFallback(t *testing.T) {
 		t.Fatal("cover pushed the opening text onto a page with the same reading position")
 	}
 	for _, row := range textOnly.lines {
-		if row.text == "After" && !strings.Contains(r.pageText(r.pageAtPosition(row.offset), 20), "After") {
+		if row.text == "After" && !strings.Contains(r.pageText(r.pageAtPosition(history.Position{Offset: row.offset}), 20), "After") {
 			t.Fatal("enabling graphics changed the saved position of the text")
 		}
 	}

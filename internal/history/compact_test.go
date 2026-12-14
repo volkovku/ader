@@ -14,7 +14,7 @@ func TestJournalCompactsAboveLimit(t *testing.T) {
 	journal := filepath.Join(dir, "history.jsonl")
 	firstPath := filepath.Join(dir, "first.fb2")
 	secondPath := filepath.Join(dir, "second.epub")
-	open := func(path, author, title string) (*Session, int) {
+	open := func(path, author, title string) (*Session, Position) {
 		t.Helper()
 		session, position, err := openBook(journal, path, author, title)
 		if err != nil {
@@ -31,9 +31,9 @@ func TestJournalCompactsAboveLimit(t *testing.T) {
 	}
 
 	first, _ := open(firstPath, "Old author", "Old title")
-	check(first.SavePosition(10, 5))
+	check(first.SavePosition(Position{Offset: 10}, 5))
 	second, _ := open(secondPath, "Second author", "Second title")
-	check(second.SavePosition(22, 11))
+	check(second.SavePosition(Position{Offset: 22}, 11))
 	latestFirst, _ := open(firstPath, "First author", "First title")
 	show, hide := true, false
 	check(recordEvent(journal, event{Type: fileViewChanged, ShowFilename: &hide}))
@@ -56,7 +56,7 @@ func TestJournalCompactsAboveLimit(t *testing.T) {
 		t.Fatalf("compacted at the limit or wrote an unexpected size: %d", info.Size())
 	}
 
-	check(first.SavePosition(52, 26))
+	check(first.SavePosition(Position{Offset: 52}, 26))
 	info, err = os.Stat(journal)
 	check(err)
 	if info.Size() >= journalSizeLimit {
@@ -100,15 +100,15 @@ func TestJournalCompactsAboveLimit(t *testing.T) {
 
 	// Sessions opened before compaction can still write to the new journal.
 	errs := make(chan error, 2)
-	go func() { errs <- first.SavePosition(58, 29) }()
-	go func() { errs <- second.SavePosition(64, 32) }()
+	go func() { errs <- first.SavePosition(Position{Offset: 58}, 29) }()
+	go func() { errs <- second.SavePosition(Position{Offset: 64}, 32) }()
 	check(<-errs)
 	check(<-errs)
-	if _, position := open(firstPath, "First author", "First title"); position != 58 {
-		t.Fatalf("reopened first book position = %d, want 58", position)
+	if _, position := open(firstPath, "First author", "First title"); position != (Position{Offset: 58}) {
+		t.Fatalf("reopened first book position = %+v, want 58", position)
 	}
-	if _, position := open(secondPath, "Second author", "Second title"); position != 64 {
-		t.Fatalf("reopened book position = %d, want 64", position)
+	if _, position := open(secondPath, "Second author", "Second title"); position != (Position{Offset: 64}) {
+		t.Fatalf("reopened book position = %+v, want 64", position)
 	}
 }
 
@@ -121,7 +121,8 @@ func TestCompactionRetainsPositionsBeforeLatestOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	if err := session.SavePosition(42, 15); err != nil {
+	wantPosition := Position{Offset: 42, Row: 2}
+	if err := session.SavePosition(wantPosition, 15); err != nil {
 		t.Fatal(err)
 	}
 	appendRawHistory(t, journal, strings.Repeat("?", journalSizeLimit))
@@ -131,15 +132,15 @@ func TestCompactionRetainsPositionsBeforeLatestOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if position != 42 || reopened.bookID != session.bookID {
-		t.Fatalf("after reopening and compacting, got position %d and ID %q", position, reopened.bookID)
+	if position != wantPosition || reopened.bookID != session.bookID {
+		t.Fatalf("after reopening and compacting, got position %+v and ID %q", position, reopened.bookID)
 	}
 	entries := make([]event, 0, 2)
 	if err := readHistory(journal, func(entry event) { entries = append(entries, entry) }); err != nil {
 		t.Fatal(err)
 	}
 	if len(entries) != 2 || entries[0].Type != pageChanged || entries[1].Type != bookOpened ||
-		entries[1].Author == nil || *entries[1].Author != "Author" {
+		entries[0].PositionRow != wantPosition.Row || entries[1].Author == nil || *entries[1].Author != "Author" {
 		t.Fatalf("unexpected compacted events: %+v", entries)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"ader/internal/book"
+	"ader/internal/history"
 
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
@@ -74,6 +75,9 @@ func readingLines(b *book.Book) []sourceLine {
 		if block.Kind == book.ChapterTitle {
 			first := len(lines)
 			visit(block.Children, layout)
+			if layout.bullet != nil {
+				return
+			}
 			for i := first; i < len(lines); i++ {
 				lines[i].chapter = true
 			}
@@ -123,6 +127,7 @@ func readingLines(b *book.Book) []sourceLine {
 			}
 			if text != "" && layout.bullet != nil && *layout.bullet {
 				row.bullet = true
+				row.spaceBefore = len(lines) > 0 && lines[len(lines)-1].text != ""
 				*layout.bullet = false
 			}
 			lines = append(lines, row)
@@ -162,6 +167,15 @@ func readingLines(b *book.Book) []sourceLine {
 			if first == len(lines) {
 				pendingTargets = append(pendingTargets, block.ID)
 			} else {
+				if block.Kind == book.Section && lines[first].separator {
+					next := first
+					for next < len(lines) && lines[next].separator {
+						next++
+					}
+					if next < len(lines) && lines[next].chapterStart {
+						first = next
+					}
+				}
 				lines[first].targets = append(lines[first].targets, block.ID)
 			}
 		}
@@ -189,7 +203,7 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 	title := strings.Join(strings.Fields(b.Title), " ")
 	titleIndex := -1
 	for i, row := range printed {
-		if title != "" && strings.EqualFold(row.text, title) {
+		if title != "" && strings.EqualFold(row.logicalText(), title) {
 			titleIndex = i
 			break
 		}
@@ -197,6 +211,7 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 	var result []sourceLine
 	hasAuthor, hasTitle := false, false
 	for i, row := range printed {
+		text := row.logicalText()
 		if row.text == "" {
 			result = append(result, row)
 			continue
@@ -206,7 +221,7 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 			role = authorText
 		}
 		for _, author := range b.Authors {
-			if strings.EqualFold(row.text, strings.Join(strings.Fields(author), " ")) {
+			if strings.EqualFold(text, strings.Join(strings.Fields(author), " ")) {
 				role = authorText
 				break
 			}
@@ -458,14 +473,26 @@ func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.currentPage = r.pageAtPosition(r.position)
 }
 
-func (r *reader) pagePosition(page int) int {
-	return r.lines[r.pageStarts[page-1]].offset
+func (r *reader) pagePosition(page int) history.Position {
+	return r.linePosition(r.pageStarts[page-1])
 }
 
-func (r *reader) pageAtPosition(position int) int {
-	index := sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset >= position })
-	if index == len(r.lines) || r.lines[index].offset != position {
+func (r *reader) linePosition(index int) history.Position {
+	offset := r.lines[index].offset
+	return history.Position{Offset: offset, Row: index - r.firstLineAtOffset(offset)}
+}
+
+func (r *reader) firstLineAtOffset(offset int) int {
+	return sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset >= offset })
+}
+
+func (r *reader) pageAtPosition(position history.Position) int {
+	index := r.firstLineAtOffset(position.Offset)
+	if index == len(r.lines) || r.lines[index].offset != position.Offset {
 		index = max(0, index-1)
+	} else if position.Row > 0 {
+		end := sort.Search(len(r.lines), func(i int) bool { return r.lines[i].offset > position.Offset })
+		index += min(position.Row, end-index-1)
 	}
 	return sort.Search(len(r.pageStarts), func(i int) bool { return r.pageStarts[i] > index })
 }

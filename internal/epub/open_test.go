@@ -42,6 +42,36 @@ func TestFormattingElements(t *testing.T) {
 	}
 }
 
+func TestChapterHeadingAfterLeadingThematicBreak(t *testing.T) {
+	doc, err := html.Parse(strings.NewReader(`<body><hr id="divider"><p id="heading">Chapter</p><p>Name</p><p>Text</p></body>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := contentReader{member: "book.xhtml"}
+	blocks := formatChapterTitle(reader.blocks(firstElement(doc, "body"), book.Inline{}), "Chapter Name")
+	if len(blocks) != 3 || blocks[0].Kind != book.Separator || blocks[0].ID != "book.xhtml#divider" ||
+		blocks[1].Kind != book.ChapterTitle || len(blocks[1].Children) != 2 ||
+		blocks[1].Children[0].ID != "book.xhtml#heading" || blocks[2].Kind != book.Paragraph {
+		t.Fatalf("unexpected chapter structure: %+v", blocks)
+	}
+}
+
+func TestEmptyScriptDoesNotCreateParagraph(t *testing.T) {
+	doc, err := html.Parse(strings.NewReader(`<sup></sup><sub> <span></span> </sub><p id="x">next</p><p>a<sup id="anchor"></sup>b</p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := contentReader{member: "book.xhtml"}
+	blocks := reader.blocks(firstElement(doc, "body"), book.Inline{})
+	if len(blocks) != 2 || blocks[0].ID != "book.xhtml#x" {
+		t.Fatalf("empty scripts created content before the target: %+v", blocks)
+	}
+	want := []book.Inline{{Text: "a"}, {ID: "book.xhtml#anchor"}, {Text: "b"}}
+	if !reflect.DeepEqual(blocks[1].Inlines, want) {
+		t.Fatalf("empty script delimiters or missing anchor: %+v", blocks[1].Inlines)
+	}
+}
+
 func TestOpenEPUB3(t *testing.T) {
 	filename := fixture(t, map[string]string{
 		"OPS/book.opf": `<package xmlns="http://www.idpf.org/2007/opf" version="3.0">

@@ -5,12 +5,14 @@ import (
 	"strings"
 	"testing"
 
+	"ader/internal/history"
+
 	"github.com/mattn/go-runewidth"
 )
 
 func TestReadingProgressLine(t *testing.T) {
 	r := reader{
-		position: 50, textLength: 100, currentPage: 3, totalPages: 7,
+		position: history.Position{Offset: 50}, textLength: 100, currentPage: 3, totalPages: 7,
 		chapters: []chapterEntry{{offset: 20}, {offset: 60}},
 	}
 	theme := themes[themeIndexForID(defaultThemeID)]
@@ -46,7 +48,7 @@ func TestProgressLineWidthStaysFixed(t *testing.T) {
 		{9999, 99, "[ 99.99%  99/120]"},
 		{10_000, 120, "[100.00% 120/120]"},
 	} {
-		r.position, r.currentPage = tc.position, tc.page
+		r.position, r.currentPage = history.Position{Offset: tc.position}, tc.page
 		line := r.progressLine(width, theme)
 		if !strings.HasSuffix(line, tc.counter) || strings.Count(line, "⣿") != barWidth {
 			t.Errorf("position %d, page %d: unexpected progress line %q", tc.position, tc.page, line)
@@ -70,12 +72,12 @@ func TestReadingProgressReaches100OnLastVisiblePage(t *testing.T) {
 		var savedPercent float64
 		r := reader{
 			textLength: 100, totalPages: tc.total, visible: tc.visible,
-			savePosition: func(position int, percent float64) error {
-				savedPosition, savedPercent = position, percent
+			savePosition: func(position history.Position, percent float64) error {
+				savedPosition, savedPercent = position.Offset, percent
 				return nil
 			},
 		}
-		if err := r.goToPage(tc.page, tc.position); err != nil {
+		if err := r.goToPage(tc.page, history.Position{Offset: tc.position}); err != nil {
 			t.Fatal(err)
 		}
 		if savedPosition != tc.position || savedPercent != tc.want {

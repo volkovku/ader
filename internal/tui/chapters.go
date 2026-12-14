@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"ader/internal/book"
+	"ader/internal/history"
 
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
@@ -81,7 +82,18 @@ func tocChapters(source []sourceLine, toc []book.TOCEntry) []chapterEntry {
 }
 
 func (r *reader) chapterPage(entry chapterEntry) int {
-	return r.pageAtPosition(entry.offset)
+	return r.pageAtPosition(r.chapterPosition(entry))
+}
+
+func (r *reader) chapterPosition(entry chapterEntry) history.Position {
+	if r.sourceLines[entry.source].chapterStart {
+		for i := r.firstLineAtOffset(entry.offset); i < len(r.lines) && r.lines[i].offset == entry.offset; i++ {
+			if r.lines[i].chapterStart {
+				return r.linePosition(i)
+			}
+		}
+	}
+	return history.Position{Offset: entry.offset}
 }
 
 type chapterDialog struct {
@@ -133,7 +145,8 @@ func (r *reader) selectChapter(g *gocui.Gui) error {
 		return nil
 	}
 	entry := r.chapters[d.selected]
-	if err := r.goToPage(r.chapterPage(entry), entry.offset); err != nil {
+	position := r.chapterPosition(entry)
+	if err := r.goToPage(r.pageAtPosition(position), position); err != nil {
 		return err
 	}
 	return r.closeBookDialog(g)

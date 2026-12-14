@@ -1,6 +1,8 @@
 // Package book holds the logical content of a book before pagination.
 package book
 
+import "strings"
+
 // Metadata is the bibliographic information needed to list a book.
 type Metadata struct {
 	Title        string
@@ -81,4 +83,14 @@ type Inline struct {
 	Quotation  bool
 	Link       string // "#id" for an internal target, or an external URL.
 	ResourceID string // Key in Book.Resources for an image.
+}
+
+// HasScriptContent reports whether the runs need superscript or subscript delimiters.
+func HasScriptContent(runs []Inline) bool {
+	for _, run := range runs {
+		if run.Kind == Image || (run.Kind == Text && strings.TrimSpace(run.Text) != "") {
+			return true
+		}
+	}
+	return false
 }
