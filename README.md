@@ -1,4 +1,4 @@
-# Ader
+# ~~Re~~ader
 
 ![The cover of Alice's Adventures in Wonderland rendered in Ader with colored terminal half-blocks](docs/images/ader-cover.png)
 
