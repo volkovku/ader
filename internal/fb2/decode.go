@@ -234,6 +234,18 @@ func readInlines(d *xml.Decoder, style book.Inline, depth int) ([]book.Inline, e
 			if len(children) > 0 && attr(s, "id") != "" {
 				children[0].ID = attr(s, "id")
 			}
+			if len(children) > 0 && (s.Name.Local == "sup" || s.Name.Local == "sub") {
+				marker := style
+				marker.Kind = book.Superscript
+				if s.Name.Local == "sub" {
+					marker.Kind = book.Subscript
+				}
+				runs = append(runs, marker)
+				runs = append(runs, children...)
+				marker.Kind = book.ScriptEnd
+				runs = append(runs, marker)
+				continue
+			}
 			runs = append(runs, children...)
 		}
 	}

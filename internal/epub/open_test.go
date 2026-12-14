@@ -12,7 +12,35 @@ import (
 	"testing/iotest"
 
 	"ader/internal/book"
+
+	"golang.org/x/net/html"
 )
+
+func TestFormattingElements(t *testing.T) {
+	doc, err := html.Parse(strings.NewReader(`<dl><dt>Term</dt><dd><p>Definition</p></dd></dl>
+<pre>  x
+
+	y</pre><hr id="break"><p>A <q>quote</q> x<sup><b>2</b></sup> H<sub>2</sub>O</p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := contentReader{member: "book.xhtml"}
+	blocks := reader.blocks(firstElement(doc, "body"), book.Inline{})
+	if len(blocks) != 4 || blocks[0].Kind != book.List || len(blocks[0].Children) != 2 ||
+		blocks[0].Children[0].Kind != book.Definition || blocks[0].Children[1].Kind != book.Definition ||
+		blocks[1].Kind != book.Preformatted || blocks[2].Kind != book.Separator || blocks[2].ID != "book.xhtml#break" {
+		t.Fatalf("unexpected blocks: %+v", blocks)
+	}
+	pre := blocks[1].Inlines
+	if len(pre) != 5 || pre[0].Text != "  x" || pre[1].Kind != book.LineBreak || pre[3].Kind != book.LineBreak || pre[4].Text != "\ty" {
+		t.Fatalf("preformatted lines: %+v", pre)
+	}
+	runs := blocks[3].Inlines
+	if len(runs) != 11 || !runs[1].Quotation || runs[3].Kind != book.Superscript || !runs[4].Strong ||
+		runs[5].Kind != book.ScriptEnd || runs[7].Kind != book.Subscript || runs[9].Kind != book.ScriptEnd || runs[10].Text != "O" {
+		t.Fatalf("formatted inlines: %+v", runs)
+	}
+}
 
 func TestOpenEPUB3(t *testing.T) {
 	filename := fixture(t, map[string]string{

@@ -8,6 +8,20 @@ import (
 	"golang.org/x/text/encoding/charmap"
 )
 
+func TestFormattingScripts(t *testing.T) {
+	b, err := decode(strings.NewReader(`<FictionBook><body><section><p>H<sub>2</sub>O</p>
+<p>x<sup>2</sup></p></section></body></FictionBook>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, kind := range []book.InlineKind{book.Subscript, book.Superscript} {
+		runs := b.Contents[0].Children[i].Inlines
+		if len(runs) < 4 || runs[1].Kind != kind || runs[2].Text != "2" || runs[3].Kind != book.ScriptEnd {
+			t.Fatalf("unexpected script runs: %+v", runs)
+		}
+	}
+}
+
 func TestDecode(t *testing.T) {
 	const source = `<?xml version="1.0" encoding="windows-1251"?>
 <FictionBook xmlns:l="http://www.w3.org/1999/xlink">

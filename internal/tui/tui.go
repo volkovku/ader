@@ -21,6 +21,7 @@ type reader struct {
 	opener                          bookDialog
 	chapters                        []chapterEntry
 	subheadingColor, quotationColor gocui.Attribute
+	pageForeground                  gocui.Attribute
 	loaded                          bool
 	sourceLines                     []sourceLine
 	images                          bookImages

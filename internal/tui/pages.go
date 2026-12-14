@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -26,19 +25,29 @@ type sourceLine struct {
 	startsWithCover                   bool
 	imageOnly                         bool
 	subheading, quotation             bool
+	preformatted, bullet, separator   bool
+	inset                             int
 	titleRole                         titleRole
 	chapter, chapterStart, chapterEnd bool
 	text                              string
+	styles                            []textStyle
+	insertions                        []textInsertion
 	spaceBefore                       bool
 	indentFirstLine                   bool
 	paragraph                         bool
 }
 
 func (row sourceLine) span() int {
-	if row.imageOnly {
+	if row.imageOnly || row.separator {
 		return 0
 	}
-	return len(row.text) + 1
+	return row.logicalOffset(len(row.text)) + 1
+}
+
+type blockLayout struct {
+	inset     int
+	quotation bool
+	bullet    *bool
 }
 
 func readingLines(b *book.Book) []sourceLine {
@@ -52,11 +61,11 @@ func readingLines(b *book.Book) []sourceLine {
 	}
 	var previousKind book.BlockKind
 	hasTitlePage := false
-	var visit func([]book.Block, bool)
-	visitBlock := func(block book.Block, quotation bool) {
+	var visit func([]book.Block, blockLayout)
+	visitBlock := func(block book.Block, layout blockLayout) {
 		if block.Kind == book.TitlePage {
 			first := len(lines)
-			visit(block.Children, quotation)
+			visit(block.Children, layout)
 			printed := titlePageLines(b, lines[first:])
 			lines = append(lines[:first], printed...)
 			hasTitlePage = true
@@ -64,7 +73,7 @@ func readingLines(b *book.Book) []sourceLine {
 		}
 		if block.Kind == book.ChapterTitle {
 			first := len(lines)
-			visit(block.Children, quotation)
+			visit(block.Children, layout)
 			for i := first; i < len(lines); i++ {
 				lines[i].chapter = true
 			}
@@ -74,8 +83,22 @@ func readingLines(b *book.Book) []sourceLine {
 			}
 			return
 		}
-		if block.Kind == book.Section || block.Kind == book.Quotation || block.Kind == book.List || block.Kind == book.ListItem {
-			visit(block.Children, quotation || block.Kind == book.Quotation)
+		switch block.Kind {
+		case book.Quotation, book.Definition:
+			layout.inset += 3
+			layout.quotation = layout.quotation || block.Kind == book.Quotation
+		case book.ListItem:
+			layout.inset += 3
+			bullet := true
+			layout.bullet = &bullet
+		case book.Separator:
+			lines = append(lines, sourceLine{separator: true, images: pendingImages})
+			pendingImages = nil
+			return
+		}
+		switch block.Kind {
+		case book.Section, book.Quotation, book.Definition, book.List, book.ListItem:
+			visit(block.Children, layout)
 			return
 		}
 		if len(block.Inlines) == 1 && block.Inlines[0].Kind == book.Image && block.Inlines[0].Text == "" {
@@ -85,15 +108,29 @@ func readingLines(b *book.Book) []sourceLine {
 		spaceBefore := len(lines) > 0 && lines[len(lines)-1].text != "" &&
 			(previousKind == book.Paragraph || block.Kind == book.Paragraph)
 		indentFirstLine := block.Kind == book.Paragraph || block.Kind == book.Heading
-		var p strings.Builder
+		preformatted := block.Kind == book.Preformatted
+		p := sourceText{preserve: preformatted}
 		flush := func() {
-			text := strings.Join(strings.Fields(p.String()), " ")
-			lines = append(lines, sourceLine{targets: pendingTargets, images: pendingImages, subheading: block.Kind == book.Heading, quotation: quotation, text: text, spaceBefore: spaceBefore && text != "", indentFirstLine: indentFirstLine, paragraph: block.Kind == book.Paragraph})
+			text := p.text.String()
+			row := sourceLine{
+				targets: pendingTargets, images: pendingImages, subheading: block.Kind == book.Heading,
+				quotation: layout.quotation || p.quotation, inset: layout.inset, preformatted: preformatted,
+				text: text, styles: p.styles, insertions: p.logicalInsertions(), spaceBefore: spaceBefore && text != "",
+				indentFirstLine: indentFirstLine, paragraph: block.Kind == book.Paragraph,
+			}
+			if p.quotation {
+				row.inset += 3
+			}
+			if text != "" && layout.bullet != nil && *layout.bullet {
+				row.bullet = true
+				*layout.bullet = false
+			}
+			lines = append(lines, row)
 			pendingTargets = nil
 			pendingImages = nil
 			spaceBefore = false
 			indentFirstLine = false
-			p.Reset()
+			p = sourceText{preserve: preformatted}
 		}
 		for _, run := range block.Inlines {
 			if run.ID != "" {
@@ -105,19 +142,20 @@ func readingLines(b *book.Book) []sourceLine {
 			case book.Image:
 				addImage(run.ResourceID)
 				if run.Text != "" {
-					p.WriteString("[" + run.Text + "]")
+					run.Text = "[" + run.Text + "]"
+					p.write(run)
 				}
 			default:
-				p.WriteString(run.Text)
+				p.write(run)
 			}
 		}
 		flush()
 		previousKind = block.Kind
 	}
-	visit = func(blocks []book.Block, quotation bool) {
+	visit = func(blocks []book.Block, layout blockLayout) {
 		for _, block := range blocks {
 			first := len(lines)
-			visitBlock(block, quotation)
+			visitBlock(block, layout)
 			if block.ID == "" {
 				continue
 			}
@@ -128,7 +166,7 @@ func readingLines(b *book.Book) []sourceLine {
 			}
 		}
 	}
-	visit(b.Contents, false)
+	visit(b.Contents, blockLayout{})
 	if !hasTitlePage {
 		lines = append(titlePageLines(b, nil), lines...)
 	}
@@ -173,7 +211,9 @@ func titlePageLines(b *book.Book, printed []sourceLine) []sourceLine {
 				break
 			}
 		}
-		result = append(result, sourceLine{targets: row.targets, images: row.images, text: row.text, titleRole: role})
+		result = append(result, sourceLine{
+			targets: row.targets, images: row.images, text: row.text, titleRole: role, styles: row.styles, insertions: row.insertions,
+		})
 		hasAuthor = hasAuthor || role == authorText
 		hasTitle = hasTitle || role == bookTitleText
 	}
@@ -199,8 +239,10 @@ type line struct {
 	continues             bool
 	chapterStart          bool
 	chapter               bool
+	separator             bool
 	offset                int
 	text                  string
+	styles                *[]textStyle
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
@@ -213,6 +255,11 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 	for i := 0; i < len(source); {
 		row := source[i]
 		if row.imageOnly {
+			i++
+			continue
+		}
+		if row.separator {
+			lines = append(lines, line{separator: true, text: strings.Repeat("*", min(3, width)), offset: max(0, offset-1)})
 			i++
 			continue
 		}
@@ -240,20 +287,27 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 		if paragraph == "" {
 			lines = append(lines, line{offset: offset})
 		}
-		padding := 0
-		if row.indentFirstLine && paragraph != "" {
-			first, _ := utf8.DecodeRuneInString(paragraph)
-			padding = min(indent, max(0, width-max(1, runewidth.RuneWidth(first))))
-		}
 		for start := 0; start < len(paragraph); {
+			first, _ := utf8.DecodeRuneInString(paragraph[start:])
+			room := max(0, lineWidth-max(1, runewidth.RuneWidth(first)))
+			left, right := row.inset, 0
+			switch {
+			case row.preformatted:
+				left += 3
+				right = 3
+			case left == 0 && row.indentFirstLine && start == 0:
+				left = indent
+			}
+			padding := min(left, room)
+			limit := lineWidth - min(right, room-padding)
 			end, cells, space := start, padding, -1
 			for end < len(paragraph) {
 				ch, n := utf8.DecodeRuneInString(paragraph[end:])
-				if ch == ' ' {
+				if ch == ' ' && !row.preformatted {
 					space = end
 				}
 				size := max(1, runewidth.RuneWidth(ch))
-				if end > start && cells+size > lineWidth {
+				if end > start && cells+size > limit {
 					break
 				}
 				end += n
@@ -263,8 +317,16 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 			if end < len(paragraph) && space > start {
 				end, next = space, space+1
 			}
-			lines = append(lines, line{subheading: row.subheading, quotation: row.quotation, titleRole: row.titleRole, startsSourceLine: start == 0, offset: offset + start, text: strings.Repeat(" ", padding) + paragraph[start:end], paragraph: row.paragraph, continues: next < len(paragraph)})
-			padding = 0
+			prefix := strings.Repeat(" ", padding)
+			if row.bullet && start == 0 && padding >= 3 {
+				prefix = prefix[:padding-2] + "- "
+			}
+			lines = append(lines, line{
+				subheading: row.subheading, quotation: row.quotation, titleRole: row.titleRole,
+				startsSourceLine: start == 0, offset: offset + row.logicalOffset(start),
+				text: prefix + paragraph[start:end], styles: sliceStyles(row.styles, start, end, padding),
+				paragraph: row.paragraph && row.inset == 0, continues: next < len(paragraph),
+			})
 			start = next
 		}
 		offset += row.span()
@@ -366,6 +428,7 @@ func pageBoundaries(lines []line, height int) []int {
 func (r *reader) paginate(width, height, visible int, theme Theme) {
 	r.visible = visible
 	r.paragraphStyle = theme.Paragraph
+	r.pageForeground = theme.PageText
 	r.subheadingColor, r.quotationColor = theme.SubheadingColor, theme.QuotationColor
 	if r.imageBackground != theme.PageBackground {
 		r.imageBackground = theme.PageBackground
@@ -486,6 +549,9 @@ func (r *reader) pageText(page, width int) string {
 		case line.chapter:
 			text = line.aligned(width, r.chapterStyle.Alignment)
 			color = r.chapterStyle.Color
+		case line.separator:
+			text = line.aligned(width, AlignCenter)
+			color = r.quotationColor
 		case line.subheading:
 			color = r.subheadingColor
 		case line.quotation:
@@ -497,13 +563,7 @@ func (r *reader) pageText(page, width int) string {
 			text = line.aligned(width, r.paragraphStyle.Alignment)
 			color = r.paragraphStyle.Color
 		}
-		if color != gocui.ColorDefault {
-			weight := ""
-			if color&gocui.AttrBold != 0 {
-				weight = ";1"
-			}
-			text = fmt.Sprintf("\x1b[38;5;%d%sm%s\x1b[0m", (color&^gocui.AttrBold)-1, weight, text)
-		}
+		text = styledLine(text, line, color, r.pageForeground)
 		rows = append(rows, paneCells(text))
 	}
 	return strings.Join(rows, "\n")

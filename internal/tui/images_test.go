@@ -104,6 +104,36 @@ func TestImageMarginsReuseParagraphSpacing(t *testing.T) {
 	}
 }
 
+func TestIllustrationsStayOnTheirSideOfThematicBreak(t *testing.T) {
+	imageBlock := func(id string) book.Block {
+		return book.Block{Inlines: []book.Inline{{Kind: book.Image, ResourceID: id}}}
+	}
+	b := &book.Book{Contents: []book.Block{
+		imageBlock("closing"),
+		{Kind: book.Separator},
+		imageBlock("opening"),
+		{Inlines: []book.Inline{{Text: "Text"}}},
+	}}
+	size := image.Config{Width: 80, Height: 8}
+	r := reader{
+		sourceLines: readingLines(b),
+		images:      bookImages{"closing": {size: size}, "opening": {size: size}},
+	}
+	r.paginate(20, 10, 1, Theme{})
+	var order []string
+	for _, row := range r.lines {
+		switch {
+		case row.image.id != "":
+			order = append(order, row.image.id)
+		case row.text != "":
+			order = append(order, row.text)
+		}
+	}
+	if want := []string{"closing", "***", "opening", "Text"}; !reflect.DeepEqual(order, want) {
+		t.Fatalf("reading order = %q, want %q", order, want)
+	}
+}
+
 func TestChapterMovesWithOpeningIllustration(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

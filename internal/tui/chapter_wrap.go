@@ -25,35 +25,52 @@ func chapterTitleEnd(source []sourceLine, start int) int {
 
 func wrapChapter(source []sourceLine, width, offset int, style ChapterStyle) ([]line, int) {
 	var raw strings.Builder
+	var rawStyles []textStyle
+	consumed := 0
 	for _, row := range source {
+		for _, s := range row.styles {
+			rawStyles = append(rawStyles, textStyle{raw.Len() + s.start, raw.Len() + s.end, s.attributes})
+		}
 		raw.WriteString(row.text)
 		raw.WriteByte(' ')
+		consumed += row.span()
 	}
 	limit := max(1, width*3/4)
 	text, parts := chapterParts(raw.String(), limit, style.Uppercase)
+	styles := projectStyles(raw.String(), text, rawStyles)
 	if runewidth.StringWidth(text) <= limit {
 		framed := style.Prefix + text + style.Suffix
+		padding := 0
 		if text != "" && runewidth.StringWidth(framed) <= limit {
-			text = framed
+			padding = len(style.Prefix)
+		} else {
+			framed = text
 		}
-		return []line{{text: text, offset: offset, chapter: true, chapterStart: true}}, raw.Len()
+		return []line{{text: framed, styles: sliceStyles(styles, 0, len(text), padding), offset: offset, chapter: true, chapterStart: true}}, consumed
 	}
 
 	breaks := balancedChapterBreaks(parts, limit)
 	var lines []line
+	row, displayBase, logicalBase := 0, 0, 0
 	for start := 0; start < len(parts); {
 		end := breaks[start]
-		position := offset + parts[start].offset
+		for parts[start].offset >= displayBase+len(source[row].text)+1 {
+			displayBase += len(source[row].text) + 1
+			logicalBase += source[row].span()
+			row++
+		}
+		position := offset + logicalBase + source[row].logicalOffset(parts[start].offset-displayBase)
 		if start == 0 {
 			position = offset
 		}
 		lines = append(lines, line{
 			text: text[parts[start].start:parts[end-1].end], offset: position,
+			styles:  sliceStyles(styles, parts[start].start, parts[end-1].end, 0),
 			chapter: true, chapterStart: start == 0,
 		})
 		start = end
 	}
-	return lines, raw.Len()
+	return lines, consumed
 }
 
 func chapterParts(source string, limit int, uppercase bool) (string, []chapterPart) {

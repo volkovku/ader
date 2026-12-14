@@ -53,7 +53,7 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 	for _, row := range source {
 		if len(row.images) != 0 {
 			before := index
-			for index < len(wrapped) && wrapped[index].offset < offset {
+			for index < len(wrapped) && wrapped[index].offset < offset && !wrapped[index].separator {
 				result = append(result, wrapped[index])
 				index++
 			}
@@ -98,6 +98,16 @@ func (images bookImages) layout(source []sourceLine, wrapped []line, width, heig
 					result = append(result, line{offset: anchor})
 				}
 				result[start].imageBlockRows = len(result) - start
+			}
+		}
+		if row.separator {
+			for index < len(wrapped) {
+				current := wrapped[index]
+				result = append(result, current)
+				index++
+				if current.separator {
+					break
+				}
 			}
 		}
 		offset += row.span()

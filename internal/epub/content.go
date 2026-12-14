@@ -44,14 +44,15 @@ func (r contentReader) blocks(node *html.Node, style book.Inline) []book.Block {
 		switch kind {
 		case book.Paragraph, book.Heading:
 			block.Inlines = r.inlines(child, style)
-		case book.Verse:
-			block.Inlines = verseLines(r.inlines(child, style))
+		case book.Preformatted:
+			block.Inlines = explicitLines(r.inlines(child, style))
+		case book.Separator:
 		case book.ChapterTitle:
 			block.Children = []book.Block{{Kind: book.Heading, Inlines: r.inlines(child, style)}}
 		default:
 			block.Children = r.blocks(child, r.inlineStyle(child, style))
 		}
-		if len(block.Inlines) != 0 || len(block.Children) != 0 || block.ID != "" {
+		if len(block.Inlines) != 0 || len(block.Children) != 0 || block.ID != "" || kind == book.Separator {
 			if title := r.titles[block.ID]; title != "" {
 				blocks = append(blocks, formatChapterTitle([]book.Block{block}, title)...)
 			} else {
@@ -108,17 +109,19 @@ func formatChapterTitle(blocks []book.Block, title string) []book.Block {
 
 func blockKind(node *html.Node) (book.BlockKind, bool) {
 	switch node.Data {
-	case "p", "dt", "figcaption", "td", "th", "caption":
+	case "p", "figcaption", "td", "th", "caption":
 		return book.Paragraph, true
 	case "pre":
-		return book.Verse, true
+		return book.Preformatted, true
+	case "hr":
+		return book.Separator, true
 	case "h1", "h2":
 		return book.ChapterTitle, true
 	case "h3", "h4", "h5", "h6":
 		return book.Heading, true
 	case "article", "aside", "div", "section", "header", "footer", "main", "figure",
-		"blockquote", "ul", "ol", "li", "dl", "dd", "table", "thead", "tbody", "tfoot", "tr",
-		"hr", "svg", "g":
+		"blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr",
+		"svg", "g":
 		return containerKind(node), true
 	default:
 		return book.Section, false
@@ -144,6 +147,8 @@ func containerKind(node *html.Node) book.BlockKind {
 		return book.List
 	case "li":
 		return book.ListItem
+	case "dt", "dd":
+		return book.Definition
 	}
 	if hasWord(attr(node, "epub:type"), "titlepage") {
 		return book.TitlePage
@@ -205,8 +210,20 @@ func (r contentReader) appendInline(runs []book.Inline, node *html.Node, style b
 		return append(runs, book.Inline{Kind: book.Image, Text: attr(node, "alt"), ResourceID: member, Link: style.Link})
 	}
 	style = r.inlineStyle(node, style)
+	marker := style
+	if node.Data == "sup" || node.Data == "sub" {
+		marker.Kind = book.Superscript
+		if node.Data == "sub" {
+			marker.Kind = book.Subscript
+		}
+		runs = append(runs, marker)
+	}
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		runs = r.appendInline(runs, child, style)
+	}
+	if marker.Kind != book.Text {
+		marker.Kind = book.ScriptEnd
+		runs = append(runs, marker)
 	}
 	return runs
 }
@@ -217,6 +234,8 @@ func (r contentReader) inlineStyle(node *html.Node, style book.Inline) book.Inli
 		style.Emphasis = true
 	case "strong", "b":
 		style.Strong = true
+	case "q":
+		style.Quotation = true
 	case "a":
 		href := attr(node, "href")
 		style.Link = href
@@ -238,7 +257,7 @@ func (r contentReader) nodeID(node *html.Node) string {
 	return targetID(r.member, id)
 }
 
-func verseLines(runs []book.Inline) []book.Inline {
+func explicitLines(runs []book.Inline) []book.Inline {
 	var lines []book.Inline
 	for _, run := range runs {
 		if run.Kind != book.Text {

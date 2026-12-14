@@ -44,6 +44,9 @@ const (
 	ListItem
 	ChapterTitle // Contains the heading blocks of one chapter.
 	TitlePage    // Contains the primary body title as printed in the book.
+	Definition   // A term or description containing ordered children.
+	Preformatted
+	Separator
 )
 
 // Block holds either ordered Children (sections, quotations and lists) or
@@ -62,6 +65,9 @@ const (
 	Text InlineKind = iota
 	LineBreak
 	Image
+	Superscript
+	Subscript
+	ScriptEnd
 )
 
 // Inline is one run with uniform formatting. Importers split text at style
@@ -72,6 +78,7 @@ type Inline struct {
 	Text       string // Text content, or alternative text for an image.
 	Emphasis   bool
 	Strong     bool
+	Quotation  bool
 	Link       string // "#id" for an internal target, or an external URL.
 	ResourceID string // Key in Book.Resources for an image.
 }

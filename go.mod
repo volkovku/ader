@@ -10,3 +10,5 @@ require (
 )
 
 require github.com/nsf/termbox-go v1.1.1 // indirect
+
+replace github.com/jroimartin/gocui => ./third_party/gocui
