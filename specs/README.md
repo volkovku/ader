@@ -7,6 +7,7 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | Launch, import and logical book model | [Book input](book-input.md) |
 | Page layout, navigation and progress | [Reading session](reading-session.md) |
 | Typography, pagination and color | [Themes and typesetting](typesetting.md) |
+| Text preparation for speech synthesis | [Speech planning](speech-planning.md) |
 
 The reader imports FB2, ZIP archives containing FB2, and EPUB. Plain text remains a product goal.
 

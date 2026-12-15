@@ -17,6 +17,8 @@ go build -o ader ./cmd/ader
 
 Run `./ader` with no arguments to resume the last opened book. Use `./ader -dir path/to/books` to set the initial folder in the file browser.
 
+Use `./ader -speech-plan path/to/book.epub` to export sentences, prosody and stress annotations as JSON. Add `-stress-lexicon path/to/words.txt` to supply Russian word forms with marked stress. [Speech planning specification](specs/speech-planning.md)
+
 ## Try it with Alice
 
 The screenshots show the cover and first chapter of Lewis Carroll's *Alice's Adventures in Wonderland*. Download the EPUB3 edition and place `pg11-images-3.epub` in the repository root, or pass the path to your copy. [Project Gutenberg ebook page](https://www.gutenberg.org/ebooks/11)

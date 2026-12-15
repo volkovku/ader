@@ -11,16 +11,25 @@ import (
 
 func main() {
 	dir := flag.String("dir", "", "initial directory in the file browser")
+	speechPlan := flag.Bool("speech-plan", false, "write an intermediate speech plan as JSON")
+	stressLexicon := flag.String("stress-lexicon", "", "Russian stress lexicon for -speech-plan")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: ader [-dir directory] [book.fb2 | book.fb2.zip | book.epub]")
+		fmt.Fprintln(flag.CommandLine.Output(), "       ader -speech-plan [-stress-lexicon path] book")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() > 1 {
+	if flag.NArg() > 1 || (*speechPlan && flag.NArg() != 1) || (!*speechPlan && *stressLexicon != "") {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(flag.Arg(0), *dir, flag.NArg() == 0); err != nil {
+	var err error
+	if *speechPlan {
+		err = exportSpeechPlan(os.Stdout, flag.Arg(0), *stressLexicon)
+	} else {
+		err = run(flag.Arg(0), *dir, flag.NArg() == 0)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "ader:", err)
 		os.Exit(1)
 	}

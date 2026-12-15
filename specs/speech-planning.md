@@ -1,0 +1,20 @@
+# Speech planning
+
+| ID | Behavior |
+| --- | --- |
+| TTS-01 | `ader -speech-plan book.epub` writes a versioned JSON speech plan to stdout. Use the same book importer as the reader. Plan from logical blocks in reading order so terminal layout and saved reading position have no effect. Keep adjacent styled runs together, include image alternative text when present, and keep explicit lines in verse, headings and preformatted blocks. |
+| TTS-02 | Keep UTF-8 byte spans into the flattened logical block for each sentence. Flatten text and image alternatives in order, pad image alternatives with a space on either side, and represent explicit line breaks as a newline. Sentence spans omit surrounding whitespace. Keep decimals, initials, common abbreviations, ellipses and closing quotes together where the surrounding text calls for it. Keep lowercase dialogue attributions with the quoted sentence. |
+| TTS-03 | Represent pre-synthesis prosody as phrase ranges, relative tempo, intonation and pauses in milliseconds. Keep punctuation in the sentence text. Mark questions, exclamations, trailing-off and continuation separately. Use longer pauses at paragraph and heading boundaries. For long sentences, prefer clause punctuation for chunking, then whitespace. Keep a single oversized token intact. Phrase offsets and internal pause offsets are UTF-8 bytes relative to the sentence text. |
+| TTS-04 | Preserve explicit Russian acute accents and mark the vowel in words with a single `ё`. Add stress from a small built-in lexicon, or from extra word forms provided with `-stress-lexicon path`. The file is UTF-8 with one accented word per line. Blank lines and lines starting with `#` are allowed. Multiple pronunciations for a word leave it to the contextual resolver or synthesizer. The Go planner accepts an optional contextual resolver that receives the entire sentence and a word span. Ignore proposals outside the word or on a consonant. Return the byte offset of each stressed vowel and the origin of the annotation without rewriting the source text. |
+
+The plan is intended for speech synthesis adapters. Offsets use half-open intervals and block paths use zero-based child indices starting in `Book.Contents`. A pause is a timing hint at the given offset, so an adapter can account for pauses its engine already inserts for punctuation. A pause may also carry the intonation of the preceding clause. `rate_percent` is relative to the engine's base speaking rate. `intonation` values are `level`, `falling`, `question`, `exclamation`, `trailing` and `continuation`. Automatic dictionary and contextual lookup use the book's Russian language tag. Explicit stress and `ё` in Russian spellings are recognized even when that tag is absent.
+
+## Acceptance examples
+
+- `«Куда?» — спросил А. С. Пушкин. Цена 3.14 руб. Потом он ушёл…` yields three sentences. The question mark, closing quote and lowercase attribution stay in the first sentence.
+- `«Ты придёшь?» — спросил он.` keeps the question contour on the quoted words. `«Конечно!» — Она улыбнулась.` starts a separate sentence at the dash.
+- A long sentence with a semicolon before the phrase limit breaks after the semicolon. Its first phrase carries continuation intonation. A final question carries question intonation on the last phrase.
+- In `Ёлка, звонит, за́мок и мука.`, mark the `Ё`, the `и` in `звонит` and the explicitly marked `а` in `за́мок`. Leave `мука` open when no contextual result or unambiguous dictionary entry is available.
+- Run `go test ./...`. Export a plan from an FB2 or EPUB book and check that the JSON contains its logical text and annotations.
+
+Sentence segmentation follows the default Unicode rules with book-specific adjustments. The prosody fields describe controls also used in SSML. Russian homographs can require sentence context. [Unicode Standard Annex #29](https://www.unicode.org/reports/tr29/#Sentence_Boundaries) · [W3C Speech Synthesis Markup Language](https://www.w3.org/TR/speech-synthesis11/) · [RUAccent research](https://aclanthology.org/2025.coling-main.444/)
