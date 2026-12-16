@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -38,6 +39,7 @@ func wrapChapter(source []sourceLine, width, offset int, style ChapterStyle) ([]
 	limit := max(1, width*3/4)
 	text, parts := chapterParts(raw.String(), limit, style.Uppercase)
 	styles := projectStyles(raw.String(), text, rawStyles)
+	speech := chapterSpeechRuns(source, raw.String(), text, parts, offset)
 	if runewidth.StringWidth(text) <= limit {
 		framed := style.Prefix + text + style.Suffix
 		padding := 0
@@ -46,7 +48,8 @@ func wrapChapter(source []sourceLine, width, offset int, style ChapterStyle) ([]
 		} else {
 			framed = text
 		}
-		return []line{{text: framed, styles: sliceStyles(styles, 0, len(text), padding), offset: offset, chapter: true, chapterStart: true}}, consumed
+		return []line{{text: framed, styles: sliceStyles(styles, 0, len(text), padding),
+			speech: cropSpeechRuns(speech, 0, len(text), padding), offset: offset, chapter: true, chapterStart: true}}, consumed
 	}
 
 	breaks := balancedChapterBreaks(parts, limit)
@@ -66,11 +69,41 @@ func wrapChapter(source []sourceLine, width, offset int, style ChapterStyle) ([]
 		lines = append(lines, line{
 			text: text[parts[start].start:parts[end-1].end], offset: position,
 			styles:  sliceStyles(styles, parts[start].start, parts[end-1].end, 0),
+			speech:  cropSpeechRuns(speech, parts[start].start, parts[end-1].end, 0),
 			chapter: true, chapterStart: start == 0,
 		})
 		start = end
 	}
 	return lines, consumed
+}
+
+func chapterSpeechRuns(source []sourceLine, raw, rendered string, parts []chapterPart, base int) []speechRun {
+	var runs []speechRun
+	row, rawBase := 0, 0
+	for _, part := range parts {
+		position, start := part.offset, part.start
+		if start > 0 && rendered[start-1] == ' ' {
+			start--
+			_, size := utf8.DecodeLastRuneInString(raw[:position])
+			position -= size
+		}
+		for i, ch := range rendered[start:part.end] {
+			for position >= rawBase+len(source[row].text)+1 {
+				rawBase += len(source[row].text) + 1
+				base += source[row].span()
+				row++
+			}
+			_, size := utf8.DecodeRuneInString(raw[position:])
+			relative := position - rawBase
+			if source[row].span() != 0 {
+				display := start + i
+				runs = appendSpeechRun(runs, display, display+utf8.RuneLen(ch),
+					base+source[row].logicalOffset(relative), base+source[row].logicalOffset(relative+size))
+			}
+			position += size
+		}
+	}
+	return runs
 }
 
 func chapterParts(source string, limit int, uppercase bool) (string, []chapterPart) {

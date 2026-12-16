@@ -43,6 +43,9 @@ func (kb *keybinding) matchView(v *View) bool {
 // Key represents special keys or keys combinations.
 type Key termbox.Key
 
+// KeyBacktab is the Shift+Tab key.
+const KeyBacktab = Key(termbox.KeyBacktab)
+
 // Special keys.
 const (
 	KeyF1         Key = Key(termbox.KeyF1)

@@ -220,13 +220,24 @@ func projectStyles(source, formatted string, styles []textStyle) []textStyle {
 	return result
 }
 
-func styledLine(text string, row line, color, foreground gocui.Attribute) string {
-	if row.styles == nil {
+func styledLine(text string, row line, color, foreground gocui.Attribute, highlights []textStyle) string {
+	var styles []textStyle
+	if row.styles != nil {
+		styles = *row.styles
+	}
+	if len(highlights) != 0 {
+		styles = mergeSpeechStyles(row.text, styles, highlights)
+	}
+	if len(styles) == 0 {
 		return ansiText(text, color)
+	}
+	styles = projectStyles(row.text, text, styles)
+	if len(highlights) != 0 {
+		styles = fillSpeechWhitespace(text, styles, highlights[0].attributes)
 	}
 	var output strings.Builder
 	start := 0
-	for _, style := range projectStyles(row.text, text, *row.styles) {
+	for _, style := range styles {
 		output.WriteString(ansiText(text[start:style.start], color))
 		base := color
 		if base == gocui.ColorDefault {
@@ -239,11 +250,50 @@ func styledLine(text string, row line, color, foreground gocui.Attribute) string
 	return output.String()
 }
 
+func fillSpeechWhitespace(text string, styles []textStyle, highlight gocui.Attribute) []textStyle {
+	var gaps []textStyle
+	end := -1
+	for _, style := range styles {
+		if style.attributes&highlight == 0 {
+			continue
+		}
+		if end >= 0 && end < style.start && strings.TrimSpace(text[end:style.start]) == "" {
+			gaps = append(gaps, textStyle{end, style.start, highlight})
+		}
+		end = style.end
+	}
+	if len(gaps) == 0 {
+		return styles
+	}
+	return mergeSpeechStyles(text, styles, gaps)
+}
+
+func mergeSpeechStyles(text string, styles, highlights []textStyle) []textStyle {
+	var merged []textStyle
+	for i, ch := range text {
+		for len(styles) != 0 && styles[0].end <= i {
+			styles = styles[1:]
+		}
+		for len(highlights) != 0 && highlights[0].end <= i {
+			highlights = highlights[1:]
+		}
+		var attrs gocui.Attribute
+		if len(styles) != 0 && styles[0].start <= i {
+			attrs = styles[0].attributes
+		}
+		if len(highlights) != 0 && highlights[0].start <= i {
+			attrs |= highlights[0].attributes
+		}
+		merged = appendStyle(merged, i, i+utf8.RuneLen(ch), attrs)
+	}
+	return merged
+}
+
 func ansiText(text string, color gocui.Attribute) string {
 	if text == "" || color == gocui.ColorDefault {
 		return text
 	}
-	attrs := color & (gocui.AttrBold | gocui.AttrItalic)
+	attrs := color & (gocui.AttrBold | gocui.AttrItalic | gocui.AttrUnderline | gocui.AttrReverse)
 	var params string
 	if base := color &^ attrs; base != gocui.ColorDefault {
 		params = fmt.Sprintf("38;5;%d", base-1)
@@ -253,6 +303,12 @@ func ansiText(text string, color gocui.Attribute) string {
 	}
 	if attrs&gocui.AttrItalic != 0 {
 		params += ";3"
+	}
+	if attrs&gocui.AttrUnderline != 0 {
+		params += ";4"
+	}
+	if attrs&gocui.AttrReverse != 0 {
+		params += ";7"
 	}
 	return "\x1b[" + strings.TrimPrefix(params, ";") + "m" + text + "\x1b[0m"
 }

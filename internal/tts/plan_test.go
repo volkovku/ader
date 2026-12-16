@@ -132,8 +132,28 @@ func TestPlanStress(t *testing.T) {
 	if got := Build(textBook("uk", "звонит, яблуко."), options).Sentences[0].Stress; len(got) != 0 {
 		t.Fatalf("applied Russian lexicon to Ukrainian: %+v", got)
 	}
-	if got := Build(textBook("", "Текст. Він зателефонував."), Options{}); got.Language != "" {
+	if got := Build(textBook("", "123. 🎶"), Options{}); got.Language != "" {
 		t.Fatalf("unexpected language: %q", got.Language)
+	}
+}
+
+func TestSpeechLanguage(t *testing.T) {
+	for _, tc := range []struct{ tag, text, want string }{
+		{"ru-RU", "English title", "ru-RU"},
+		{"fr-FR", "Bonjour", "fr-FR"},
+		{"", "Звонит телефон. Да.", "ru"},
+		{"und", "The opening sentence is English.", "en"},
+		{"", "日本語の文章です。", ""},
+		{"", "Espresso. Звонит телефон.", "ru"},
+		{"", "Українська книжка.", "uk"},
+	} {
+		if got := BookLanguage(textBook(tc.tag, tc.text)); got != tc.want {
+			t.Errorf("language for %q/%q = %q, want %q", tc.tag, tc.text, got, tc.want)
+		}
+	}
+	plan := Build(textBook("", "Звонит телефон."), Options{})
+	if plan.Language != "ru" || len(plan.Sentences[0].Stress) != 2 {
+		t.Fatalf("Russian stress dictionary not selected: %+v", plan)
 	}
 }
 

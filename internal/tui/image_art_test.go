@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +54,7 @@ func TestTerminalArtSharesImagePagination(t *testing.T) {
 	}
 	native := reader{sourceLines: r.sourceLines, images: r.images, graphics: &terminalGraphics{}}
 	native.paginate(16, 5, 1, Theme{})
-	if !slices.Equal(r.lines, native.lines) || !slices.Equal(r.pageStarts, native.pageStarts) {
+	if !reflect.DeepEqual(r.lines, native.lines) || !slices.Equal(r.pageStarts, native.pageStarts) {
 		t.Fatal("image rendering mode changed page boundaries")
 	}
 	r.opener.active = true

@@ -258,6 +258,7 @@ type line struct {
 	offset                int
 	text                  string
 	styles                *[]textStyle
+	speech                *[]speechRun
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
@@ -340,6 +341,7 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 				subheading: row.subheading, quotation: row.quotation, titleRole: row.titleRole,
 				startsSourceLine: start == 0, offset: offset + row.logicalOffset(start),
 				text: prefix + paragraph[start:end], styles: sliceStyles(row.styles, start, end, padding),
+				speech:    row.speechRuns(start, end, padding, offset),
 				paragraph: row.paragraph && row.inset == 0, continues: next < len(paragraph),
 			})
 			start = next
@@ -590,7 +592,15 @@ func (r *reader) pageText(page, width int) string {
 			text = line.aligned(width, r.paragraphStyle.Alignment)
 			color = r.paragraphStyle.Color
 		}
-		text = styledLine(text, line, color, r.pageForeground)
+		var highlights []textStyle
+		if job := r.narration.job; job != nil {
+			style := job.previewStyle
+			if style == 0 {
+				style = gocui.AttrReverse
+			}
+			highlights = line.speechStyles(job.highlight, style)
+		}
+		text = styledLine(text, line, color, r.pageForeground, highlights)
 		rows = append(rows, paneCells(text))
 	}
 	return strings.Join(rows, "\n")

@@ -85,6 +85,9 @@ func (r *reader) helpContent() (string, []string) {
 	var keys []string
 	if r.loaded {
 		keys = append(keys, "j / → / PgDn    Next page or spread", "k / ← / PgUp    Previous page or spread")
+		if r.narration.engine.Available() {
+			keys = append(keys, "s               Read aloud / stop", "Space           Pause / resume speech", "Tab / Shift+Tab Next / previous phrase")
+		}
 	}
 	return "Reader", append(keys, "o               Open book dialog", "l               Toggle page layout", "t               Choose theme", "q / Ctrl+C      Quit")
 }

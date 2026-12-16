@@ -22,6 +22,8 @@
 | `l` | Toggle single page and spread |
 | `t` | Open the theme picker |
 | `o` | Open the book dialog on its first available tab |
+| `s` | Start or stop reading the visible text aloud when a [Piper voice](speech-planning.md) is configured |
+| `Space` | Pause or resume narration |
 | `?` | Open or close the shortcut list for the reader, active book tab, chapter search or theme picker |
 | `q` or Ctrl+C | Quit |
 

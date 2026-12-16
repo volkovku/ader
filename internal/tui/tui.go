@@ -10,6 +10,8 @@ import (
 
 	"ader/internal/bookfile"
 	"ader/internal/history"
+	"ader/internal/piper"
+	"ader/internal/tts"
 
 	"github.com/jroimartin/gocui"
 )
@@ -17,6 +19,8 @@ import (
 type reader struct {
 	bookPath, workingDir, startDir  string
 	bookLabel, version              string
+	bookLanguage                    string
+	narration                       narration
 	session                         *history.Session
 	opener                          bookDialog
 	chapters                        []chapterEntry
@@ -51,7 +55,7 @@ type reader struct {
 	totalPages                      int
 }
 
-func Run(path, workingDir, startDir string, resume bool) error {
+func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, speech tts.Options) error {
 	var themeIDs [len(themes)]string
 	for i, theme := range themes {
 		themeIDs[i] = theme.ID
@@ -68,6 +72,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 		version:    buildVersion(),
 		themeIndex: themeIndexForID(startup.ThemeID),
 		opener:     bookDialog{showFilename: startup.ShowFilename},
+		narration:  narration{engine: engine, options: speech},
 	}
 	defer func() {
 		if r.session != nil {
@@ -93,6 +98,10 @@ func Run(path, workingDir, startDir string, resume bool) error {
 		return err
 	}
 	defer g.Close()
+	defer func() {
+		r.narration.stop()
+		r.narration.workers.Wait()
+	}()
 	if r.graphics != nil {
 		defer r.graphics.clear()
 	}
@@ -109,6 +118,27 @@ func Run(path, workingDir, startDir string, resume bool) error {
 	if err := r.bindHelp(g); err != nil {
 		return err
 	}
+	if engine.Available() {
+		if err := g.SetKeybinding("", 's', gocui.ModNone, r.withoutNarrationModal(r.readerKey('s', r.toggleNarration))); err != nil {
+			return err
+		}
+		if err := r.bindNarrationDialog(g); err != nil {
+			return err
+		}
+		if err := g.SetKeybinding("", gocui.KeySpace, gocui.ModNone, r.toggleNarrationPause); err != nil {
+			return err
+		}
+		if err := g.SetKeybinding("", gocui.KeyTab, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+			return r.seekNarration(g, 1)
+		}); err != nil {
+			return err
+		}
+		if err := g.SetKeybinding("", gocui.KeyBacktab, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+			return r.seekNarration(g, -1)
+		}); err != nil {
+			return err
+		}
+	}
 	for _, binding := range []struct {
 		key     any
 		handler func(*gocui.Gui, *gocui.View) error
@@ -120,7 +150,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 		{'t', r.readerKey('t', r.openThemePicker)},
 		{'?', r.toggleHelp},
 	} {
-		if err := g.SetKeybinding("", binding.key, gocui.ModNone, binding.handler); err != nil {
+		if err := g.SetKeybinding("", binding.key, gocui.ModNone, r.withoutNarrationModal(binding.handler)); err != nil {
 			return err
 		}
 	}
@@ -141,7 +171,7 @@ func Run(path, workingDir, startDir string, resume bool) error {
 		if ch, ok := key.(rune); ok {
 			turn = r.readerKey(ch, turn)
 		}
-		if err := g.SetKeybinding("", key, gocui.ModNone, turn); err != nil {
+		if err := g.SetKeybinding("", key, gocui.ModNone, r.withoutNarrationModal(turn)); err != nil {
 			return err
 		}
 	}
@@ -169,7 +199,11 @@ func (r *reader) loadBook(path string) error {
 		r.session.Close()
 	}
 	r.session, r.position, r.savePosition = session, position, session.SavePosition
+	r.narration.stop()
 	r.bookPath, r.loaded = path, true
+	if r.narration.engine.Available() {
+		r.bookLanguage = tts.BookLanguage(b)
+	}
 	r.bookLabel = bookStatusLabel(author, b.Title, filepath.Base(path))
 	r.sourceLines = readingLines(b)
 	r.images = readImageSizes(b.Resources)
@@ -188,6 +222,14 @@ func (r *reader) loadBook(path string) error {
 }
 
 func (r *reader) goToPage(page int, position history.Position) error {
+	if err := r.setReadingPage(page, position); err != nil {
+		return err
+	}
+	r.narration.stop()
+	return nil
+}
+
+func (r *reader) setReadingPage(page int, position history.Position) error {
 	if r.savePosition != nil {
 		if err := r.savePosition(position, progressPercent(r.readingFraction(page, position.Offset))); err != nil {
 			return err
@@ -201,6 +243,7 @@ func (r *reader) goToPage(page int, position history.Position) error {
 func quit(*gocui.Gui, *gocui.View) error { return gocui.ErrQuit }
 
 func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
+	r.narration.stop()
 	r.spread = !r.spread
 	return nil
 }
@@ -335,8 +378,11 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if err := r.drawHelp(g, theme); err != nil {
 		return err
 	}
+	if err := r.drawNarrationDialog(g, theme); err != nil {
+		return err
+	}
 	if r.graphics != nil {
-		if r.opener.active || r.themePicker != nil || r.helpOpen {
+		if r.opener.active || r.themePicker != nil || r.helpOpen || r.narration.modal() {
 			placements = nil
 		}
 		r.graphics.show(r.bookPath, w, h, placements, r.images, func(draw func()) {

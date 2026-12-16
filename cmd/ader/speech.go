@@ -11,24 +11,40 @@ import (
 )
 
 func exportSpeechPlan(output io.Writer, path, lexiconPath string) error {
-	var options tts.Options
-	if lexiconPath != "" {
-		file, err := os.Open(lexiconPath)
-		if err != nil {
-			return err
-		}
-		options.Lexicon, err = tts.ReadLexicon(file)
-		file.Close()
-		if err != nil {
-			return fmt.Errorf("%s: %w", lexiconPath, err)
-		}
+	options, err := speechOptions(lexiconPath)
+	if err != nil {
+		return err
 	}
-	b, err := bookfile.Open(path)
+	plan, err := loadSpeechPlan(path, options)
 	if err != nil {
 		return err
 	}
 	encoder := json.NewEncoder(output)
 	encoder.SetIndent("", "  ")
 	encoder.SetEscapeHTML(false)
-	return encoder.Encode(tts.Build(b, options))
+	return encoder.Encode(plan)
+}
+
+func speechOptions(lexiconPath string) (tts.Options, error) {
+	if lexiconPath == "" {
+		return tts.Options{}, nil
+	}
+	file, err := os.Open(lexiconPath)
+	if err != nil {
+		return tts.Options{}, err
+	}
+	defer file.Close()
+	lexicon, err := tts.ReadLexicon(file)
+	if err != nil {
+		return tts.Options{}, fmt.Errorf("%s: %w", lexiconPath, err)
+	}
+	return tts.Options{Lexicon: lexicon}, nil
+}
+
+func loadSpeechPlan(path string, options tts.Options) (tts.Plan, error) {
+	b, err := bookfile.Open(path)
+	if err != nil {
+		return tts.Plan{}, err
+	}
+	return tts.Build(b, options), nil
 }

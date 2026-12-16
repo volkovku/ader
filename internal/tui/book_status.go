@@ -70,6 +70,21 @@ func (r *reader) drawBookStatus(g *gocui.Gui, theme Theme, show bool) error {
 }
 
 func (r *reader) bookStatusLine(width int) string {
+	if r.narration.status != "" {
+		return runewidth.Truncate(r.narration.status, width, "…")
+	}
+	if job := r.narration.job; job != nil && job.playing {
+		state, action := "playing", "Pause"
+		if job.playback.Paused() {
+			state, action = "paused", "Resume"
+		}
+		keys := "s Stop · Space " + action + " · Tab/Shift+Tab"
+		label := "TTS: " + state + " · " + keys + " Next/Prev"
+		if runewidth.StringWidth(label) <= width {
+			return label
+		}
+		return runewidth.Truncate(keys, width, "…")
+	}
 	const hint = "? - help"
 	version := "Adre " + r.version
 	if width < len(hint)+2 {

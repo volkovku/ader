@@ -49,7 +49,10 @@ type Pause struct {
 }
 
 type Options struct {
-	Lexicon Lexicon
+	// Language overrides the book's language selection. Use "und" when the
+	// caller has already examined the book and its language is unknown.
+	Language string
+	Lexicon  Lexicon
 	// ResolveStress can supply the byte offset of the stressed vowel in a
 	// Russian word, using the entire sentence as context.
 	ResolveStress func(sentence string, word Span) (offset int, ok bool)
@@ -61,7 +64,10 @@ func Build(b *book.Book, options Options) Plan {
 	if b == nil {
 		return plan
 	}
-	plan.Language = strings.TrimSpace(b.Language)
+	plan.Language = options.Language
+	if plan.Language == "" {
+		plan.Language = BookLanguage(b)
+	}
 	tag, _ := language.Parse(plan.Language)
 	base, confidence := tag.Base()
 	russian := confidence != language.No && base.String() == "ru"
