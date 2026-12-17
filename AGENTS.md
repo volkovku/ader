@@ -18,6 +18,7 @@ Guidance for AI coding agents working on this repository.
 * `roles/contract.md` — Go Contract & Type Scaffolding Sub-Agent (`GPT-6.2-Sol`, `medium` reasoning).
 * `roles/qa.md` — Automated Go QA Sub-Agent (`GPT-6.2-Sol`, `medium` reasoning).
 * `roles/dev.md` — Go Software Implementation Sub-Agent (`GPT-6.2-Sol`, `medium` reasoning).
+* `roles/reviewer.md` — Principal Go Code Reviewer (`GPT-6.2-Sol`, `high` reasoning).
 
 ---
 
@@ -25,12 +26,14 @@ Guidance for AI coding agents working on this repository.
 
 All changes MUST follow this sequential pipeline. Never skip stages or combine isolated roles into one context.
 
-### 1. Specification (`Analyst` — `GPT-6.2-Sol xhigh`)
+### 1. Specification & Human Confirmation (`Analyst` — `GPT-6.2-Sol xhigh`)
 * **Role Prompt:** `roles/analyst.md`
 * **Actions:**
-  1. Add or edit `specs/<feature_name>.md` corresponding to the user's requirements, and update the index in `specs/README.md`.
-  2. Surface clarifying questions to the user if critical business/TUI behavior is ambiguous.
-  3. **Constraint:** Do NOT create or modify any `.go` code or `*_test.go` files.
+  1. **Clarify:** Ask concise, numbered questions if requirements have ambiguities or edge cases. Wait for user answers.
+  2. **Summarize & Confirm (Mandatory Gate):** Present a clear, human-readable summary of the planned behavior, edge cases, and scope, and ask the user: *"Did I understand everything correctly?"* **Pause execution until the user explicitly confirms.**
+  3. **Write Spec:** Only after user confirmation, write `specs/<feature_name>.md` and update `specs/README.md`.
+  4. **Constraint:** Do NOT create or modify any `.go` code or `*_test.go` files.
+* **Gate:** User explicit approval + `specs/<feature_name>.md` written before proceeding to Stage 2.
 
 ### 2. Contract Scaffolding (`Contract` — `GPT-6.2-Sol medium`)
 * **Role Prompt:** `roles/contract.md`
@@ -59,17 +62,26 @@ All changes MUST follow this sequential pipeline. Never skip stages or combine i
 ### 5. Self-Healing Loop (On Test Failure)
 * If `go test -v -race ./...` fails after Stage 4, re-invoke the **Dev Sub-Agent** (`roles/dev.md`, `medium`) with `specs/<feature_name>.md`, the implementation file(s), and the exact test failure output (up to **3 attempts**). Never alter `specs/` or `*_test.go` to force a pass.
 
+### 6. Independent Code Review (`Reviewer` — `GPT-6.2-Sol high`)
+* **Role Prompt:** `roles/reviewer.md`
+* **Input:** `specs/<feature_name>.md` + all contract, implementation, and `*_test.go` files (Read-Only).
+* **Constraint:** Reviewer is strictly read-only and cannot modify any files.
+* **Action:**
+  1. Audit the implementation and tests against `specs/<feature_name>.md`, Go resource safety, and `gocui` concurrency rules.
+  2. If `Verdict: APPROVE`, proceed to Final Verification and finish the task.
+  3. If `Verdict: REQUEST_CHANGES`, route each `[Dev]` blocking issue to `Dev` (`roles/dev.md`, `medium`) and any `[QA]` test-gap issue to `QA` (`roles/qa.md`, `medium`), re-run `go test -v -race ./...`, and re-run `Reviewer` (up to **2 review cycles**).
+
 ---
 
 ## File Permissions Matrix
 
-| Path / Pattern | Analyst (`xhigh`) | Contract (`medium`) | QA (`medium`) | Dev (`medium`) |
-| :--- | :---: | :---: | :---: | :---: |
-| `roles/*.md` | Read-Only | Read-Only | Read-Only | Read-Only |
-| `specs/*.md` | **Write** | Read-Only | Read-Only | Read-Only |
-| Contracts / Interfaces / Errors | Forbidden | **Write** | Read-Only | Read-Only |
-| Implementation `.go` files | Forbidden | **Write (Stubs)** | Forbidden | **Write (Impl)** |
-| `*_test.go` | Forbidden | Forbidden | **Write** | Forbidden (Initial) |
+| Path / Pattern | Analyst (`xhigh`) | Contract (`medium`) | QA (`medium`) | Dev (`medium`) | Reviewer (`high`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `roles/*.md` | Read-Only | Read-Only | Read-Only | Read-Only | Read-Only |
+| `specs/*.md` | **Write** | Read-Only | Read-Only | Read-Only | Read-Only |
+| Contracts / Interfaces / Errors | Forbidden | **Write** | Read-Only | Read-Only | Read-Only |
+| Implementation `.go` files | Forbidden | **Write (Stubs)** | Forbidden | **Write (Impl)** | Read-Only |
+| `*_test.go` | Forbidden | Forbidden | **Write** | Forbidden (Initial) | Read-Only |
 
 ## Final Verification
 Before finishing any task, run:
