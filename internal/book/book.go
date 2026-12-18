@@ -7,6 +7,7 @@ import "strings"
 type Metadata struct {
 	Title        string
 	Authors      []string
+	Series       string
 	SeriesNumber *SeriesNumber
 }
 

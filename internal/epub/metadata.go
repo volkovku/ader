@@ -25,7 +25,8 @@ type metadataProperty struct {
 }
 
 func (m displayMetadata) bookMetadata() book.Metadata {
-	metadata := book.Metadata{Title: firstText(m.Titles), SeriesNumber: m.seriesNumber()}
+	series, number := m.series()
+	metadata := book.Metadata{Title: firstText(m.Titles), Series: series, SeriesNumber: number}
 	for _, name := range m.Authors {
 		if name = normalText(name); name != "" {
 			metadata.Authors = append(metadata.Authors, name)
@@ -34,35 +35,52 @@ func (m displayMetadata) bookMetadata() book.Metadata {
 	return metadata
 }
 
-func (m displayMetadata) seriesNumber() *book.SeriesNumber {
-	var legacy *book.SeriesNumber
+func (m displayMetadata) series() (string, *book.SeriesNumber) {
+	var legacyName string
+	var legacyNumber *book.SeriesNumber
 	positions := make(map[string]*book.SeriesNumber)
 	types := make(map[string]string)
 	for _, property := range m.Properties {
 		switch {
-		case property.Kind == "group-position":
+		case property.Kind == "group-position" && property.Refines != "":
 			if number := book.ParseSeriesNumber(property.Value, true); number != nil {
 				positions[property.Refines] = number
 			}
-		case property.Kind == "collection-type":
+		case property.Kind == "collection-type" && property.Refines != "":
 			types[property.Refines] = strings.TrimSpace(property.Value)
-		case property.Name == "calibre:series_index" && legacy == nil:
-			legacy = book.ParseSeriesNumber(property.Content, false)
+		case property.Name == "calibre:series" && legacyName == "":
+			legacyName = normalText(property.Content)
+		case property.Name == "calibre:series_index" && legacyNumber == nil:
+			legacyNumber = book.ParseSeriesNumber(property.Content, false)
 		}
 	}
+	var collectionName string
 	for _, property := range m.Properties {
-		if property.Kind != "belongs-to-collection" || property.ID == "" {
+		if property.Kind != "belongs-to-collection" {
 			continue
 		}
-		ref := "#" + property.ID
+		var ref string
+		if property.ID != "" {
+			ref = "#" + property.ID
+		}
 		switch types[ref] {
 		case "", "series", "set":
-			if number := positions[ref]; number != nil {
-				return number
+			name := normalText(property.Value)
+			if number := positions[ref]; ref != "" && number != nil {
+				return name, number
+			}
+			if collectionName == "" {
+				collectionName = name
 			}
 		}
 	}
-	return legacy
+	if legacyNumber != nil {
+		return legacyName, legacyNumber
+	}
+	if collectionName != "" {
+		return collectionName, nil
+	}
+	return legacyName, nil
 }
 
 // ReadMetadata reads the package metadata without opening any spine members.

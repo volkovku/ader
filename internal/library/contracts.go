@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"time"
 
 	"ader/internal/book"
 )
@@ -18,11 +19,19 @@ type EntryID struct {
 
 // Entry describes a catalog item and its available bibliographic metadata.
 type Entry struct {
-	ID       EntryID
-	Metadata book.Metadata
+	ID          EntryID
+	Metadata    book.Metadata
+	seriesWidth int
 }
 
-// Library searches and opens books from one catalog source.
+// IndexStatus describes the last successful index.
+type IndexStatus struct {
+	Indexed   bool
+	BookCount int
+	IndexedAt time.Time
+}
+
+// Library searches and opens books from one catalog source and manages its index.
 type Library interface {
 	// ID returns the source's non-empty, stable identity.
 	ID() SourceID
@@ -34,7 +43,19 @@ type Library interface {
 	// Open loads the book for a source-qualified search result. Callers must
 	// pass a non-nil context and can use errors.Is to check ErrEntryNotFound.
 	Open(ctx context.Context, id EntryID) (*book.Book, error)
+
+	// Reindex refreshes the catalog index. Callers must pass a non-nil context.
+	Reindex(ctx context.Context) error
+
+	// Status returns the current index status.
+	Status() IndexStatus
 }
+
+// SearchResultLimit is the maximum number of entries returned by Search.
+const SearchResultLimit = 25
 
 // ErrEntryNotFound indicates that an entry ID is invalid or absent from the source.
 var ErrEntryNotFound = errors.New("library entry not found")
+
+// ErrInvalidDirectory indicates that a directory source has an invalid root.
+var ErrInvalidDirectory = errors.New("invalid library directory")

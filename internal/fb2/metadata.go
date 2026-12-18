@@ -45,7 +45,9 @@ func readMetadata(input io.Reader) (book.Metadata, error) {
 				if metadata.SeriesNumber == nil {
 					var s sequence
 					err = d.DecodeElement(&s, &element)
-					metadata.SeriesNumber = s.firstNumber()
+					if err == nil {
+						s.apply(&metadata)
+					}
 				} else {
 					err = d.Skip()
 				}
@@ -55,27 +57,30 @@ func readMetadata(input io.Reader) (book.Metadata, error) {
 			if err != nil {
 				return book.Metadata{}, err
 			}
-			if metadata.SeriesNumber != nil && metadata.Title != "" && len(authors) != 0 {
-				metadata.Authors = authorNames(authors)
-				return metadata, nil
-			}
 		}
 	}
 }
 
 type sequence struct {
+	Name     string     `xml:"name,attr"`
 	Number   string     `xml:"number,attr"`
 	Children []sequence `xml:"sequence"`
 }
 
-func (s sequence) firstNumber() *book.SeriesNumber {
+func (s sequence) apply(metadata *book.Metadata) {
+	name := strings.TrimSpace(s.Name)
 	if number := book.ParseSeriesNumber(s.Number, false); number != nil {
-		return number
+		metadata.Series = name
+		metadata.SeriesNumber = number
+		return
+	}
+	if metadata.Series == "" {
+		metadata.Series = name
 	}
 	for _, child := range s.Children {
-		if number := child.firstNumber(); number != nil {
-			return number
+		child.apply(metadata)
+		if metadata.SeriesNumber != nil {
+			return
 		}
 	}
-	return nil
 }

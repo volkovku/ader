@@ -173,6 +173,7 @@ func TestReadMetadataBeforeManifest(t *testing.T) {
 	const prefix = `<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 	  <dc:creator> First Author </dc:creator><dc:title> Book title </dc:title>
 	  <meta property="dcterms:modified">Ignored</meta><dc:creator>Second Author</dc:creator>
+	  <meta name="calibre:series" content="Legacy"/>
 	  <meta name="calibre:series_index" content="9"/>
 	  <meta property="group-position" refines="#series">2.10</meta>
 	  <meta property="belongs-to-collection" id="series">Example</meta>
@@ -180,7 +181,7 @@ func TestReadMetadataBeforeManifest(t *testing.T) {
 	  </metadata>`
 	want := book.Metadata{
 		Title: "Book title", Authors: []string{"First Author", "Second Author"},
-		SeriesNumber: book.ParseSeriesNumber("2.10", true),
+		Series: "Example", SeriesNumber: book.ParseSeriesNumber("2.10", true),
 	}
 	in := io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(errors.New("read past package metadata")))
 	if got, err := readMetadata(in); err != nil || !reflect.DeepEqual(got, want) {
@@ -199,13 +200,72 @@ func TestReadMetadataBeforeManifest(t *testing.T) {
 	}
 }
 
-func TestReadCalibreSeriesNumber(t *testing.T) {
-	got, err := readMetadata(strings.NewReader(`<package><metadata>
-	  <title>Book</title><meta name="calibre:series" content="Example"/>
-	  <meta name="calibre:series_index" content="1.5"/></metadata>`))
-	if err != nil || got.SeriesNumber == nil || got.SeriesNumber.String() != "1.5" ||
-		got.SeriesNumber.Compare(book.ParseSeriesNumber("1.6", false)) >= 0 {
-		t.Fatalf("Calibre metadata = %+v, error = %v", got, err)
+func TestTC19_ReadModernAndCalibreSeriesMetadata(t *testing.T) {
+	const ignoredCollection = `
+		<meta property="belongs-to-collection" id="rejected">Rejected</meta>
+		<meta property="collection-type" refines="#rejected">other</meta>
+		<meta property="group-position" refines="#rejected">1</meta>`
+	const namedCollection = `
+		<meta property="belongs-to-collection" id="named">Named collection</meta>
+		<meta property="collection-type" refines="#named">series</meta>
+		<meta property="group-position" refines="#named">invalid</meta>`
+	const calibreSeries = `
+		<meta name="calibre:series" content="Legacy"/>
+		<meta name="calibre:series_index" content="1.5"/>`
+	for _, tc := range []struct {
+		name, metadata, series string
+		number                 *book.SeriesNumber
+	}{
+		{
+			name: "first eligible numbered collection",
+			metadata: ignoredCollection + namedCollection + calibreSeries + `
+				<meta property="group-position" refines="#modern">2.10</meta>
+				<meta property="belongs-to-collection" id="modern">Modern</meta>
+				<meta property="collection-type" refines="#modern">set</meta>
+				<meta property="belongs-to-collection" id="later">Later</meta>
+				<meta property="group-position" refines="#later">4</meta>`,
+			series: "Modern", number: book.ParseSeriesNumber("2.10", true),
+		},
+		{
+			name:     "numbered Calibre series precedes unnumbered collection",
+			metadata: ignoredCollection + namedCollection + calibreSeries,
+			series:   "Legacy", number: book.ParseSeriesNumber("1.5", false),
+		},
+		{
+			name: "Calibre index without a name precedes unnumbered collection",
+			metadata: ignoredCollection + namedCollection + `
+				<meta name="calibre:series_index" content="5"/>`,
+			number: book.ParseSeriesNumber("5", false),
+		},
+		{
+			name: "first eligible collection without valid position",
+			metadata: ignoredCollection + namedCollection + `
+				<meta property="belongs-to-collection">Another name</meta>
+				<meta name="calibre:series_index" content="invalid"/>
+				<meta property="group-position">10</meta>`,
+			series: "Named collection",
+		},
+		{
+			name: "untyped collection without group position",
+			metadata: ignoredCollection + `<meta property="belongs-to-collection">Untyped</meta>
+				<meta name="calibre:series" content="Legacy without index"/>`,
+			series: "Untyped",
+		},
+		{
+			name: "Calibre name without position",
+			metadata: ignoredCollection + `<meta name="calibre:series" content="Legacy without index"/>
+				<meta name="calibre:series_index" content="invalid"/>`,
+			series: "Legacy without index",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := strings.NewReader(`<package><metadata><title>Book</title>` + tc.metadata + `</metadata>`)
+			got, err := readMetadata(in)
+			want := book.Metadata{Title: "Book", Series: tc.series, SeriesNumber: tc.number}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("metadata = %+v, error = %v, want %+v", got, err, want)
+			}
+		})
 	}
 }
 

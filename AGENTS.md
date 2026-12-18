@@ -29,7 +29,7 @@ All changes MUST follow this sequential pipeline. Never skip stages or combine i
 ### 1. Specification & Human Confirmation (`Analyst` — `GPT-6.2-Sol xhigh`)
 * **Role Prompt:** `roles/analyst.md`
 * **Actions:**
-  1. **Clarify:** Ask concise, numbered questions if requirements have ambiguities or edge cases. Wait for user answers.
+  1. **Iterative Discovery:** Ask concise, numbered questions about ambiguities and edge cases across as many rounds as needed until 100% of the behavior is deterministic.
   2. **Summarize & Confirm (Mandatory Gate):** Present a clear, human-readable summary of the planned behavior, edge cases, and scope, and ask the user: *"Did I understand everything correctly?"* **Pause execution until the user explicitly confirms.**
   3. **Write Spec:** Only after user confirmation, write `specs/<feature_name>.md` and update `specs/README.md`.
   4. **Constraint:** Do NOT create or modify any `.go` code or `*_test.go` files.

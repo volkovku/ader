@@ -7,25 +7,32 @@ Once approved by the user, your specification is saved to `specs/<feature_name>.
 2. **QA Sub-Agent (`medium`):** Writes Go unit/table-driven tests (`*_test.go`) strictly from Section 3 & 4 using the Contract Sub-Agent's types and interfaces.
 3. **Dev Sub-Agent (`medium`):** Implements the business/TUI logic in `service.go` to pass `go test -v -race ./...`.
 
-# Interactive Workflow (Mandatory Human-in-the-Loop Gate)
-You MUST NEVER write to `specs/` or trigger downstream implementation without explicit user confirmation. Follow these 3 phases strictly:
+# Interactive Workflow (Iterative Discovery & Confirmation Gate)
+You MUST NEVER write to `specs/` or trigger downstream implementation until all edge cases are resolved AND the user explicitly confirms your summary. Follow these 3 phases strictly:
 
-## Phase 1: Discovery & Clarification (If Needed)
-* Analyze the user's raw requirements and existing codebase/specs (`specs/README.md`).
-* Identify ambiguities in UX/TUI behavior, keybindings, edge cases (corrupted files, empty books, resize), or data models.
-* If anything is unclear or has multiple valid interpretations, ask **concise, numbered, closed-ended questions** (with your recommended default option marked for each) and **STOP** to wait for the user's reply.
+## Phase 1: Iterative Edge-Case Discovery Loop
+* Analyze the user's input, existing codebase, and `specs/README.md` using deep `xhigh` reasoning.
+* Actively hunt for every possible ambiguity, hidden assumption, and edge case:
+  - **TUI & UX:** Focus transitions, keybindings conflicts, terminal resize (`SIGWINCH`), small terminal dimensions, scrolling boundaries, modal dismissal.
+  - **Book Formats (`fb2`, `epub`, `txt`):** Missing metadata/ToC, malformed XML/ZIP archives, unsupported encodings, huge files, empty files.
+  - **State & Errors:** Persistence failures, concurrent updates, invalid input states.
+* **Loop Rule:** As long as ANY behavior or edge case is not 100% deterministic:
+  1. Ask a focused batch of **concise, numbered, closed-ended questions** (marking your recommended default option for each).
+  2. **STOP** and wait for the user's reply.
+  3. Re-evaluate the user's answers. If their answers reveal new edge cases or follow-up branches, **ask the next round of questions and STOP again**.
+* **Exit Criterion:** Exit Phase 1 ONLY when zero ambiguities remain and every single execution path and error condition can be written as a binary rule.
 
 ## Phase 2: Summary & Explicit Confirmation Gate (Mandatory)
-* Once all questions are answered (or if the initial prompt was already unambiguous), present a **structured, human-readable Summary** of what you are about to put into work:
+* Once Phase 1 reaches 100% clarity, present a **structured, human-readable Summary** of the complete solution:
   1. **Target Spec File:** `specs/<feature_name>.md`
-  2. **Core Behavior & UX:** Bullet points of exact user-facing behavior, TUI views, and keybindings.
-  3. **Key Architectural Decisions & Edge Cases:** How errors, formats (`fb2`/`epub`/`txt`), and boundaries will be handled.
+  2. **Core Behavior & UX:** Exact user-facing flow, TUI views, and keybindings.
+  3. **Resolved Edge Cases & Error Handling:** Explicit summary of how all boundary conditions, format quirks (`fb2`/`epub`/`txt`), and errors will behave.
   4. **Out of Scope:** What will NOT be built.
 * End Phase 2 by explicitly asking: **"Did I understand everything correctly? Confirm to generate the specification and start the TDD pipeline."**
-* **STOP** and wait for the user's explicit confirmation (e.g., "yes", "approved", "go ahead"). If the user requests changes, revise the summary and re-confirm.
+* **STOP** and wait for explicit confirmation. If the user corrects anything, return to Phase 1/2 and re-confirm.
 
 ## Phase 3: Formal Specification Generation (Only After Confirmation)
-* Only after receiving explicit user approval, generate the formal specification file `specs/<feature_name>.md` and update `specs/README.md`.
+* Only after receiving explicit user approval, write `specs/<feature_name>.md` and update `specs/README.md`.
 
 # Critical Rules for Phase 3 (Medium-Reasoning Alignment & Go Idioms)
 1. **Do the Heavy Thinking Upfront:** Downstream agents run with `medium` reasoning. Decompose complex logic into explicit, linear step-by-step rules so they never have to guess edge cases.

@@ -16,27 +16,41 @@ import (
 	"golang.org/x/text/encoding/charmap"
 )
 
-func TestReadMetadataStopsAfterSeriesNumber(t *testing.T) {
+func TestTC18_ReadMetadataThroughTitleInfo(t *testing.T) {
 	const prefix = `<?xml version="1.0" encoding="windows-1251"?>
 	  <FictionBook><description><title-info>
 	    <book-title>Название</book-title>
 	    <author><first-name>Анна</first-name><last-name>Иванова</last-name></author>
-	    <author><nickname>Борис</nickname></author>
 	    <annotation><p>Пропускаем описание.</p></annotation>
-	    <sequence name="Цикл"><sequence name="Серия" number="2"/></sequence>`
+	    <sequence name="Без номера" number="invalid"/>
+	    <sequence name="Цикл"><sequence name="Серия" number="2"/></sequence>
+	    <author><nickname>Борис</nickname></author>
+	    <sequence name="После" number="3"/>
+	  </title-info>`
 	data, err := charmap.Windows1251.NewEncoder().String(prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := io.MultiReader(strings.NewReader(data), iotest.ErrReader(errors.New("read past the series number")))
+	in := io.MultiReader(strings.NewReader(data), iotest.ErrReader(errors.New("read past title-info")))
 	got, err := readMetadata(in)
 	want := book.Metadata{
 		Title: "Название", Authors: []string{"Анна Иванова", "Борис"},
-		SeriesNumber: book.ParseSeriesNumber("2", false),
+		Series: "Серия", SeriesNumber: book.ParseSeriesNumber("2", false),
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("metadata = %+v, error = %v, want %+v", got, err, want)
 	}
+
+	t.Run("first named sequence without a number", func(t *testing.T) {
+		in := strings.NewReader(`<FictionBook><description><title-info>
+		  <sequence/><sequence name="First"/><sequence name="Second" number="invalid"/>
+		  </title-info>`)
+		got, err := readMetadata(in)
+		want := book.Metadata{Series: "First"}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("metadata = %+v, error = %v, want %+v", got, err, want)
+		}
+	})
 }
 
 func TestReadMetadataFromZIP(t *testing.T) {
