@@ -97,7 +97,7 @@ func (n *narration) modal() bool {
 
 func (r *reader) withoutNarrationModal(handler func(*gocui.Gui, *gocui.View) error) func(*gocui.Gui, *gocui.View) error {
 	return func(g *gocui.Gui, v *gocui.View) error {
-		if r.opener.libraryAdd == nil && (r.narration.modal() || (v != nil && v.Name() == narrationDialogView)) {
+		if r.libraryScreen == nil && r.opener.libraryAdd == nil && (r.narration.modal() || (v != nil && v.Name() == narrationDialogView)) {
 			return nil
 		}
 		return handler(g, v)
@@ -226,7 +226,11 @@ func (r *reader) toggleNarration(g *gocui.Gui, _ *gocui.View) error {
 	return nil
 }
 
-func (r *reader) toggleNarrationPause(_ *gocui.Gui, v *gocui.View) error {
+func (r *reader) toggleNarrationPause(g *gocui.Gui, v *gocui.View) error {
+	if r.libraryScreen != nil {
+		r.editLibraryScreen(gocui.KeySpace, 0, g)
+		return nil
+	}
 	if modal := r.opener.libraryAdd; modal != nil {
 		modal.edit(gocui.KeySpace, 0)
 		return nil

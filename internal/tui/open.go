@@ -65,6 +65,10 @@ func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error)
 			modal.edit(0, ch)
 			return nil
 		}
+		if r.libraryScreen != nil {
+			r.editLibraryScreen(0, ch, g)
+			return nil
+		}
 		if r.themePicker != nil || r.helpOpen {
 			return nil
 		}
@@ -229,7 +233,7 @@ func (r *reader) closeBookDialog(g *gocui.Gui) error {
 			return err
 		}
 	}
-	if _, err := g.SetCurrentView("status"); err != nil {
+	if _, err := g.SetCurrentView("status"); err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
 	if err := deleteDialogPane(g, previewView); err != nil {
@@ -266,7 +270,7 @@ func (d *bookDialog) list() (*openList, int) {
 func (r *reader) selectBook(g *gocui.Gui) error {
 	d := &r.opener
 	if d.tab == librariesTab {
-		return nil
+		return r.openLibraryScreen(g)
 	}
 	list, count := d.list()
 	if count == 0 {
@@ -453,7 +457,11 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 	contentRows := height - 3 // Frame and tabs.
 	if d.tab != chaptersTab {
 		fmt.Fprintln(view, " ")
+		libraryTop := d.librariesList.top
 		d.drawBookList(g, view, contentRows-2, theme.PageBorder)
+		if r.libraryScreen != nil {
+			d.librariesList.top = libraryTop
+		}
 		return deleteDialogPane(g, previewView)
 	}
 	previewHeight := min(10, contentRows-2)

@@ -282,14 +282,6 @@ func TestTC05_ChapterSearchAndIndependentLibraryNavigation(t *testing.T) {
 	if d.librariesList.selected != 1 || d.filesList.selected != 0 || d.recentsList.selected != 0 {
 		t.Fatalf("moving in Libraries left selections: libraries %+v, files %+v, recents %+v", d.librariesList, d.filesList, d.recentsList)
 	}
-	if err := r.selectBook(nil); err != nil {
-		t.Fatal(err)
-	}
-	if r.bookPath != "/book/current.txt" || !r.loaded || d.tab != librariesTab ||
-		d.librariesList.selected != 1 || d.message != "" || !d.active {
-		t.Fatalf("Enter changed book %q, tab %v, selection %+v, message %q, or dialog activity %t",
-			r.bookPath, d.tab, d.librariesList, d.message, d.active)
-	}
 
 	g := &gocui.Gui{}
 	view, err := g.SetView(openView, 0, 0, 8, 3)

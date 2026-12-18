@@ -14,6 +14,10 @@ func helpFits(width, height int) bool {
 }
 
 func (r *reader) toggleHelp(g *gocui.Gui, v *gocui.View) error {
+	if r.libraryScreen != nil {
+		r.editLibraryScreen(0, '?', g)
+		return nil
+	}
 	if modal := r.opener.libraryAdd; modal != nil {
 		modal.edit(0, '?')
 		return nil

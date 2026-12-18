@@ -56,6 +56,10 @@ type View struct {
 	// If Frame is true, a border will be drawn around the view.
 	Frame bool
 
+	// ClipWideUnderlay clears wide characters that cross the left edge of
+	// the view's content. Enable it for opaque views layered above others.
+	ClipWideUnderlay bool
+
 	// If Wrap is true, the content that is written to this View is
 	// automatically wrapped when it is longer than its width. If true the
 	// view's x-origin will be ignored.

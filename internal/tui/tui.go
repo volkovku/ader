@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ader/internal/book"
 	"ader/internal/bookfile"
 	"ader/internal/history"
 	"ader/internal/piper"
@@ -23,6 +24,7 @@ type reader struct {
 	narration                       narration
 	session                         *history.Session
 	opener                          bookDialog
+	libraryScreen                   *libraryScreen
 	chapters                        []chapterEntry
 	subheadingColor, quotationColor gocui.Attribute
 	pageForeground                  gocui.Attribute
@@ -107,6 +109,11 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 	}
 	defer r.opener.stopFileScroll()
 	defer r.opener.cancelLibraryAdd()
+	defer func() {
+		if r.libraryScreen != nil {
+			r.libraryScreen.cancelSearch()
+		}
+	}()
 	g.InputEsc = true
 
 	g.SetManagerFunc(r.layout)
@@ -114,6 +121,9 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 		return err
 	}
 	if err := r.bindLibraryAdd(g); err != nil {
+		return err
+	}
+	if err := r.bindLibraryScreen(g); err != nil {
 		return err
 	}
 	if err := r.bindThemePicker(g); err != nil {
@@ -190,7 +200,11 @@ func (r *reader) loadBook(path string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	path, err = filepath.Abs(path)
+	return r.useBook(path, b)
+}
+
+func (r *reader) useBook(path string, b *book.Book) error {
+	path, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
@@ -255,6 +269,11 @@ func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
 func (r *reader) layout(g *gocui.Gui) error {
 	w, h := g.Size()
 	var placements []imagePlacement
+	if r.libraryScreen != nil && (w < libraryScreenMinWidth || h < libraryScreenMinHeight) {
+		if err := r.closeLibraryScreen(g); err != nil {
+			return err
+		}
+	}
 	if r.opener.active && (w < bookDialogMinWidth || h < bookDialogMinHeight) {
 		if err := r.closeBookDialog(g); err != nil {
 			return err
@@ -388,8 +407,11 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if err := r.drawLibraryAdd(g, theme); err != nil {
 		return err
 	}
+	if err := r.drawLibraryScreen(g, theme); err != nil {
+		return err
+	}
 	if r.graphics != nil {
-		if r.opener.active || r.themePicker != nil || r.helpOpen || r.narration.modal() {
+		if r.opener.active || r.libraryScreen != nil || r.themePicker != nil || r.helpOpen || r.narration.modal() {
 			placements = nil
 		}
 		r.graphics.show(r.bookPath, w, h, placements, r.images, func(draw func()) {

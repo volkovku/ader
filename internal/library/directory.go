@@ -38,6 +38,7 @@ type directoryIndex struct {
 	entries         []Entry
 	keys            map[string]struct{}
 	search          *searchIndex
+	titles          *searchIndex
 	authors, series *nameIndex
 }
 
@@ -88,6 +89,26 @@ func (directory *Directory) Search(ctx context.Context, query string) ([]Entry, 
 	return index.cloneEntries(ctx, offsets)
 }
 
+// SearchTitles returns the most relevant matches for query among metadata titles.
+func (directory *Directory) SearchTitles(ctx context.Context, query string) ([]Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	query = strings.ToLower(normalizeWhitespace(query))
+	if query == "" {
+		return nil, ctx.Err()
+	}
+	index, err := directory.acquireIndex(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	offsets, err := index.titles.search(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return index.cloneEntries(ctx, offsets)
+}
+
 func (index *directoryIndex) cloneEntries(ctx context.Context, offsets []int) ([]Entry, error) {
 	results := make([]Entry, 0, len(offsets))
 	for _, offset := range offsets {
@@ -104,36 +125,43 @@ func (index *directoryIndex) cloneEntries(ctx context.Context, offsets []int) ([
 	return results, nil
 }
 
-// Open loads the book corresponding to id.
-func (directory *Directory) Open(ctx context.Context, id EntryID) (*book.Book, error) {
+// OpenWithPath loads the book corresponding to id and returns its absolute path.
+func (directory *Directory) OpenWithPath(ctx context.Context, id EntryID) (*book.Book, string, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	notFound := func() error {
 		return fmt.Errorf("%w: source %q, key %q", ErrEntryNotFound, id.Source, id.Key)
 	}
 	if id.Source != directory.id || id.Key == "" {
-		return nil, notFound()
+		return nil, "", notFound()
 	}
 	index, err := directory.acquireIndex(ctx, false)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	_, found := index.keys[id.Key]
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !found {
-		return nil, notFound()
+		return nil, "", notFound()
 	}
-	opened, err := directory.reader.Open(filepath.Join(directory.root, filepath.FromSlash(id.Key)))
+	path := filepath.Join(directory.root, filepath.FromSlash(id.Key))
+	opened, err := directory.reader.Open(path)
 	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
+		return nil, "", contextErr
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open library entry %q: %w", id.Key, err)
+		return nil, "", fmt.Errorf("open library entry %q: %w", id.Key, err)
 	}
-	return opened, nil
+	return opened, path, nil
+}
+
+// Open loads the book corresponding to id.
+func (directory *Directory) Open(ctx context.Context, id EntryID) (*book.Book, error) {
+	opened, _, err := directory.OpenWithPath(ctx, id)
+	return opened, err
 }
 
 // Reindex refreshes the directory index.
@@ -266,6 +294,10 @@ func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
 		}
 	}
 	index.search, err = buildSearchIndex(ctx, index.entries)
+	if err != nil {
+		return nil, err
+	}
+	index.titles, err = buildTitleSearchIndex(ctx, index.entries)
 	if err != nil {
 		return nil, err
 	}

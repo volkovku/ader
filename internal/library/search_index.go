@@ -57,6 +57,22 @@ func buildSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error
 	return buildSearchDocuments(ctx, documents)
 }
 
+func buildTitleSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	documents := make([]searchDocument, 0, len(entries))
+	for offset, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if text := strings.ToLower(normalizeWhitespace(entry.Metadata.Title)); text != "" {
+			documents = append(documents, searchDocument{entryIndex: offset, text: text, key: entry.ID.Key})
+		}
+	}
+	return buildSearchDocuments(ctx, documents)
+}
+
 // buildSearchDocuments takes ownership of documents and may sort them in place.
 func buildSearchDocuments(ctx context.Context, documents []searchDocument) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {

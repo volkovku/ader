@@ -7,6 +7,7 @@ package gocui
 import (
 	"errors"
 
+	"github.com/mattn/go-runewidth"
 	"github.com/nsf/termbox-go"
 )
 
@@ -577,11 +578,39 @@ func (g *Gui) draw(v *View) error {
 		termbox.HideCursor()
 	}
 
+	if v.ClipWideUnderlay {
+		g.clipWideUnderlay(v)
+	}
 	v.clearRunes()
 	if err := v.draw(); err != nil {
 		return err
 	}
 	return nil
+}
+
+func (g *Gui) clipWideUnderlay(v *View) {
+	left := v.x0 + 1
+	if left < 1 || left >= g.maxX || left >= v.x1 {
+		return
+	}
+	cells := termbox.CellBuffer()
+	for y := v.y0 + 1; y < v.y1 && y < g.maxY; y++ {
+		if y < 0 {
+			continue
+		}
+		row := cells[y*g.maxX : (y+1)*g.maxX]
+		// Walk the cells the same way as termbox.Flush, skipping the
+		// trailing cell of each two-column character.
+		for x := 0; x < left; x++ {
+			ch := row[x].Ch
+			if runewidth.RuneWidth(ch) == 2 && !runewidth.IsAmbiguousWidth(ch) {
+				if x == left-1 {
+					row[x].Ch = ' '
+				}
+				x++
+			}
+		}
+	}
 }
 
 // onKey manages key-press events. A keybinding handler is called when

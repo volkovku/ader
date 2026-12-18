@@ -1,0 +1,623 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"ader/internal/book"
+	"ader/internal/library"
+
+	"github.com/jroimartin/gocui"
+	"github.com/mattn/go-runewidth"
+)
+
+const (
+	librarySearchView      = "library-search"
+	libraryResultsView     = "library-results"
+	librarySearchDelay     = 180 * time.Millisecond
+	libraryScreenMinWidth  = 12
+	libraryScreenMinHeight = 7
+)
+
+type librarySearchMode int
+
+const (
+	librarySearchAll librarySearchMode = iota
+	librarySearchAuthors
+	librarySearchSeries
+	librarySearchTitles
+	librarySearchModeCount
+)
+
+type libraryScreenSource interface {
+	Search(ctx context.Context, query string) ([]library.Entry, error)
+	SearchAuthors(ctx context.Context, query string) ([]string, error)
+	SearchSeries(ctx context.Context, query string) ([]string, error)
+	SearchTitles(ctx context.Context, query string) ([]library.Entry, error)
+	OpenWithPath(ctx context.Context, id library.EntryID) (*book.Book, string, error)
+}
+
+type librarySearchResult struct {
+	books []library.Entry
+	names []string
+	err   error
+}
+
+type libraryScreen struct {
+	source    libraryScreenSource
+	entry     library.RegistryEntry
+	mode      librarySearchMode
+	query     string
+	results   librarySearchResult
+	openErr   error
+	selection openList
+	pending   bool
+	timer     *time.Timer
+	cancel    context.CancelFunc
+}
+
+func searchLibrary(ctx context.Context, source libraryScreenSource, mode librarySearchMode, query string) librarySearchResult {
+	if source == nil {
+		return librarySearchResult{}
+	}
+	switch mode {
+	case librarySearchAuthors:
+		names, err := source.SearchAuthors(ctx, query)
+		return librarySearchResult{names: names, err: err}
+	case librarySearchSeries:
+		names, err := source.SearchSeries(ctx, query)
+		return librarySearchResult{names: names, err: err}
+	case librarySearchTitles:
+		books, err := source.SearchTitles(ctx, query)
+		return librarySearchResult{books: books, err: err}
+	default:
+		books, err := source.Search(ctx, query)
+		return librarySearchResult{books: books, err: err}
+	}
+}
+
+func (mode librarySearchMode) sectionTitle() string {
+	switch mode {
+	case librarySearchAuthors:
+		return "Авторы"
+	case librarySearchSeries:
+		return "Серии"
+	case librarySearchTitles:
+		return "Книги"
+	default:
+		return "Книги"
+	}
+}
+
+func librarySearchModeName(mode librarySearchMode) string {
+	switch mode {
+	case librarySearchAuthors:
+		return "Авторы"
+	case librarySearchSeries:
+		return "Серии"
+	case librarySearchTitles:
+		return "Название"
+	default:
+		return "Общий"
+	}
+}
+
+func (s *libraryScreen) edit(key gocui.Key, ch rune) bool {
+	switch {
+	case key == gocui.KeyBackspace || key == gocui.KeyBackspace2:
+		if s.query == "" {
+			return false
+		}
+		_, size := utf8.DecodeLastRuneInString(s.query)
+		s.query = s.query[:len(s.query)-size]
+	case key == gocui.KeySpace:
+		s.query += " "
+	case unicode.IsPrint(ch):
+		s.query += string(ch)
+	default:
+		return false
+	}
+	s.clearResults()
+	return true
+}
+
+func (s *libraryScreen) switchMode(step int) {
+	count := int(librarySearchModeCount)
+	mode := (int(s.mode) + step) % count
+	if mode < 0 {
+		mode += count
+	}
+	s.mode = librarySearchMode(mode)
+	s.clearResults()
+}
+
+func (s *libraryScreen) scheduleSearch(enqueue func(func())) {
+	s.clearResults()
+	if strings.TrimSpace(s.query) == "" {
+		return
+	}
+	s.pending = true
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	mode, query, source := s.mode, s.query, s.source
+	if enqueue == nil {
+		enqueue = func(func()) {}
+	}
+	s.timer = time.AfterFunc(librarySearchDelay, func() {
+		result := searchLibrary(ctx, source, mode, query)
+		if ctx.Err() != nil {
+			return
+		}
+		enqueue(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			s.results = result
+			s.pending = false
+			s.timer = nil
+			s.cancel = nil
+			cancel()
+		})
+	})
+}
+
+func (s *libraryScreen) cancelSearch() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.pending = false
+}
+
+func (s *libraryScreen) clearResults() {
+	s.cancelSearch()
+	s.results = librarySearchResult{}
+	s.openErr = nil
+	s.selection = openList{}
+	s.pending = false
+}
+
+func (s *libraryScreen) move(step int) {
+	count := s.resultCount()
+	s.selection.selected = max(0, min(s.selection.selected+step, count-1))
+}
+
+func (s *libraryScreen) bookMode() bool {
+	return s.mode == librarySearchAll || s.mode == librarySearchTitles
+}
+
+func (s *libraryScreen) resultCount() int {
+	if s.bookMode() {
+		return len(s.results.books)
+	}
+	return len(s.results.names)
+}
+
+func (s *libraryScreen) selectedBook() (library.Entry, bool) {
+	if s.pending || s.results.err != nil || !s.bookMode() {
+		return library.Entry{}, false
+	}
+	if s.selection.selected < 0 || s.selection.selected >= len(s.results.books) {
+		return library.Entry{}, false
+	}
+	return s.results.books[s.selection.selected], true
+}
+
+func libraryResultLabel(entry library.Entry) string {
+	title := entry.Metadata.Title
+	if title == "" {
+		title = filepath.Base(filepath.FromSlash(entry.ID.Key))
+	}
+	if authors := strings.Join(entry.Metadata.Authors, ", "); authors != "" {
+		title += " · " + authors
+	}
+	return displayOpenText(title)
+}
+
+func (r *reader) openLibraryScreen(g *gocui.Gui) error {
+	d := &r.opener
+	list, count := d.list()
+	if count == 0 {
+		return nil
+	}
+	selected := max(0, min(list.selected, count-1))
+	entry := d.libraries[selected]
+	directory, err := library.NewDirectory(entry.Path)
+	if err != nil {
+		d.message = err.Error()
+		return nil
+	}
+	if g != nil {
+		w, h := g.Size()
+		if w < libraryScreenMinWidth || h < libraryScreenMinHeight {
+			d.message = "Увеличьте размер терминала"
+			return nil
+		}
+	}
+	d.message = ""
+	r.libraryScreen = &libraryScreen{source: directory, entry: entry}
+	if g == nil {
+		return nil
+	}
+	if err := r.drawLibraryScreen(g, r.activeTheme()); err != nil {
+		r.libraryScreen = nil
+		return err
+	}
+	return nil
+}
+
+func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
+	s := r.libraryScreen
+	if s == nil {
+		return nil
+	}
+	s.cancelSearch()
+	r.libraryScreen = nil
+	if g == nil {
+		return nil
+	}
+	g.Cursor = false
+	if err := deleteDialogPane(g, librarySearchView); err != nil {
+		return err
+	}
+	if err := deleteDialogPane(g, libraryResultsView); err != nil {
+		return err
+	}
+	target := "status"
+	if r.opener.active {
+		target = openView
+	}
+	if _, err := g.SetCurrentView(target); err != nil {
+		if err != gocui.ErrUnknownView {
+			return err
+		}
+		if target != "status" {
+			if _, fallback := g.SetCurrentView("status"); fallback != nil && fallback != gocui.ErrUnknownView {
+				return fallback
+			}
+		}
+	}
+	return nil
+}
+
+func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
+	for _, binding := range []struct {
+		key     gocui.Key
+		handler func(*gocui.Gui) error
+	}{
+		{gocui.KeyTab, func(g *gocui.Gui) error {
+			if s := r.libraryScreen; s != nil {
+				s.switchMode(1)
+				s.scheduleSearch(libraryEnqueue(g))
+			}
+			return nil
+		}},
+		{gocui.KeyBacktab, func(g *gocui.Gui) error {
+			if s := r.libraryScreen; s != nil {
+				s.switchMode(-1)
+				s.scheduleSearch(libraryEnqueue(g))
+			}
+			return nil
+		}},
+		{gocui.KeyArrowUp, func(*gocui.Gui) error {
+			if s := r.libraryScreen; s != nil {
+				s.move(-1)
+			}
+			return nil
+		}},
+		{gocui.KeyArrowDown, func(*gocui.Gui) error {
+			if s := r.libraryScreen; s != nil {
+				s.move(1)
+			}
+			return nil
+		}},
+		{gocui.KeyEnter, func(g *gocui.Gui) error {
+			return r.openLibraryResult(g)
+		}},
+		{gocui.KeyEsc, func(g *gocui.Gui) error {
+			return r.closeLibraryScreen(g)
+		}},
+		{gocui.KeyBackspace, func(g *gocui.Gui) error {
+			r.editLibraryScreen(gocui.KeyBackspace, 0, g)
+			return nil
+		}},
+		{gocui.KeyBackspace2, func(g *gocui.Gui) error {
+			r.editLibraryScreen(gocui.KeyBackspace2, 0, g)
+			return nil
+		}},
+	} {
+		binding := binding
+		if err := g.SetKeybinding(librarySearchView, binding.key, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+			return binding.handler(g)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func libraryEnqueue(g *gocui.Gui) func(func()) {
+	return func(apply func()) {
+		if g == nil {
+			return
+		}
+		g.Update(func(*gocui.Gui) error {
+			apply()
+			return nil
+		})
+	}
+}
+
+func (r *reader) editLibraryScreen(key gocui.Key, ch rune, g *gocui.Gui) {
+	s := r.libraryScreen
+	if s == nil || !s.edit(key, ch) {
+		return
+	}
+	if g == nil {
+		return
+	}
+	s.scheduleSearch(libraryEnqueue(g))
+}
+
+func libraryScreenRect(w, h int) (x, y, width, height int, ok bool) {
+	if w < libraryScreenMinWidth || h < libraryScreenMinHeight {
+		return 0, 0, 0, 0, false
+	}
+	width = min(w, max(libraryScreenMinWidth, w*3/4))
+	height = min(h, max(libraryScreenMinHeight, h*3/4))
+	return (w - width) / 2, (h - height) / 2, width, height, true
+}
+
+func (r *reader) drawLibraryScreen(g *gocui.Gui, theme Theme) error {
+	s := r.libraryScreen
+	if s == nil || g == nil {
+		return nil
+	}
+	w, h := g.Size()
+	x, y, width, height, ok := libraryScreenRect(w, h)
+	if !ok {
+		return r.closeLibraryScreen(g)
+	}
+	if err := r.drawLibrarySearchPane(g, theme, s, x, y, width); err != nil {
+		return err
+	}
+	if err := drawLibraryResultsPane(g, theme, s, x, y+3, width, height-3); err != nil {
+		return err
+	}
+	if _, err := g.SetCurrentView(librarySearchView); err != nil {
+		return err
+	}
+	g.Cursor = true
+	return nil
+}
+
+func (r *reader) drawLibrarySearchPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, width int) error {
+	frameName := librarySearchView + "-frame"
+	frame, err := g.SetView(frameName, x-1, y-1, x+width, y+3)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	frame.Frame = false
+	frame.ClipWideUnderlay = true
+	frame.FgColor, frame.BgColor = theme.FocusColor, theme.FooterBackground
+	frame.Clear()
+	inner := max(0, width-2)
+	top := librarySearchBorder(width, s.mode, s.entry, theme.FocusColor)
+	middle := "│" + strings.Repeat(" ", inner) + "│"
+	bottom := "╰" + strings.Repeat("─", inner) + "╯"
+	fmt.Fprint(frame, top+"\n"+middle+"\n"+bottom)
+	if _, err := g.SetViewOnTop(frameName); err != nil {
+		return err
+	}
+
+	view, err := g.SetView(librarySearchView, x, y, x+width-1, y+2)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	view.Frame = false
+	view.FgColor, view.BgColor = theme.FooterText, theme.FooterBackground
+	view.Editable = true
+	view.Editor = gocui.EditorFunc(func(_ *gocui.View, key gocui.Key, ch rune, _ gocui.Modifier) {
+		r.editLibraryScreen(key, ch, g)
+	})
+	view.Clear()
+	drawLibrarySearchLine(view, s)
+	_, err = g.SetViewOnTop(librarySearchView)
+	return err
+}
+
+func librarySearchBorder(width int, mode librarySearchMode, entry library.RegistryEntry, highlight gocui.Attribute) string {
+	inner := max(0, width-2)
+	var labels [librarySearchModeCount]string
+	total := len(labels) - 1
+	for value := librarySearchMode(0); value < librarySearchModeCount; value++ {
+		label := "[" + librarySearchModeName(value) + "]"
+		labels[value] = label
+		total += runewidth.StringWidth(label)
+	}
+	if mode < 0 || mode >= librarySearchModeCount {
+		mode = librarySearchAll
+	}
+	var border strings.Builder
+	border.WriteRune('╭')
+	if total <= inner {
+		for value, label := range labels {
+			if value > 0 {
+				border.WriteByte(' ')
+			}
+			if librarySearchMode(value) == mode {
+				border.WriteString(highlightOpenRow(label, highlight))
+			} else {
+				border.WriteString(label)
+			}
+		}
+	} else {
+		active := runewidth.Truncate(labels[mode], inner, "")
+		border.WriteString(highlightOpenRow(active, highlight))
+		total = runewidth.StringWidth(active)
+	}
+	room := inner - total
+	right := ""
+	if room >= 4 {
+		name := libraryDisplayText(libraryLabel(entry))
+		right = "[" + runewidth.Truncate(name, room-3, "…") + "]"
+	}
+	border.WriteString(strings.Repeat("─", room-runewidth.StringWidth(right)))
+	border.WriteString(paneCells(right))
+	border.WriteRune('╮')
+	return border.String()
+}
+
+func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
+	columns, rows := view.Size()
+	if columns <= 0 || rows <= 0 {
+		return
+	}
+	const fullPrefix = " Поиск: "
+	prefix := fullPrefix
+	if columns-runewidth.StringWidth(prefix) < 3 {
+		room := columns - 5
+		label := ""
+		if room > 0 {
+			label = runewidth.Truncate("Поиск:", room, "")
+		}
+		if label != "" {
+			prefix = " " + label + " "
+		} else {
+			prefix = " "
+		}
+		if runewidth.StringWidth(prefix) > columns {
+			prefix = runewidth.Truncate(prefix, columns, "")
+		}
+	}
+	prefixWidth := runewidth.StringWidth(prefix)
+	fieldWidth := max(0, columns-prefixWidth)
+	visible, cells := libraryNameLine(s.query, max(0, fieldWidth-1))
+	field := paneCells(visible) + strings.Repeat(" ", max(0, fieldWidth-cells))
+	background := libraryInputBackground(view.FgColor, view.BgColor) - 1
+	fmt.Fprintf(view, "%s\x1b[48;5;%dm%s\x1b[0m", prefix, background, field)
+	x := prefixWidth + cells
+	x = max(0, min(x, columns-1))
+	_ = view.SetCursor(x, 0)
+}
+
+func drawLibraryResultsPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, width, height int) error {
+	footer := " Tab/Shift+Tab  Up/Down  Esc "
+	if s.bookMode() {
+		footer += " Enter "
+	}
+	title := "[" + s.mode.sectionTitle() + "]"
+	view, err := dialogPane(g, libraryResultsView, title, footer, x, y, width, height,
+		theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	if err != nil {
+		return err
+	}
+	frame, err := g.View(libraryResultsView + "-frame")
+	if err != nil {
+		return err
+	}
+	frame.ClipWideUnderlay = true
+	drawLibraryResults(view, s)
+	return nil
+}
+
+func drawLibraryResults(view *gocui.View, s *libraryScreen) {
+	columns, rows := view.Size()
+	if columns <= 0 || rows <= 0 {
+		return
+	}
+	contentWidth := max(0, columns-2)
+	var lines []string
+	errorText := ""
+	if s.results.err != nil {
+		errorText = s.results.err.Error()
+	} else if s.openErr != nil {
+		errorText = s.openErr.Error()
+	}
+	count := s.resultCount()
+	switch {
+	case s.pending:
+		lines = append(lines, libraryDisplayRow("Поиск…", contentWidth, false, view.FgColor))
+	case count > 0:
+		listRows := rows
+		if errorText != "" && listRows > 0 {
+			listRows--
+		}
+		visible := min(count, listRows)
+		if visible > 0 {
+			selected := max(0, min(s.selection.selected, count-1))
+			maxTop := max(0, count-visible)
+			top := max(0, min(s.selection.top, selected, maxTop))
+			top = max(top, selected-visible+1)
+			top = max(0, min(top, maxTop))
+			s.selection.top = top
+			for row := 0; row < visible; row++ {
+				index := top + row
+				label := ""
+				if s.bookMode() {
+					label = libraryResultLabel(s.results.books[index])
+				} else {
+					label = displayOpenText(s.results.names[index])
+				}
+				lines = append(lines, libraryDisplayRow(label, contentWidth, index == s.selection.selected, view.FgColor))
+			}
+		}
+		if errorText != "" {
+			lines = append(lines, libraryDisplayRow(errorText, contentWidth, false, view.FgColor))
+		}
+	case errorText != "":
+		lines = append(lines, libraryDisplayRow(errorText, contentWidth, false, view.FgColor))
+	case strings.TrimSpace(s.query) != "":
+		lines = append(lines, libraryDisplayRow("Ничего не найдено", contentWidth, false, view.FgColor))
+	}
+	for _, line := range lines {
+		fmt.Fprintln(view, line)
+	}
+}
+
+func libraryDisplayRow(text string, width int, selected bool, highlight gocui.Attribute) string {
+	text = runewidth.Truncate(libraryDisplayText(displayOpenText(text)), width, "…")
+	if selected {
+		text = highlightOpenRow(runewidth.FillRight(text, width), highlight)
+	}
+	return " " + paneCells(text)
+}
+
+func (r *reader) openLibraryResult(g *gocui.Gui) error {
+	s := r.libraryScreen
+	if s == nil {
+		return nil
+	}
+	entry, ok := s.selectedBook()
+	if !ok {
+		return nil
+	}
+	opened, path, err := s.source.OpenWithPath(context.Background(), entry.ID)
+	if err != nil {
+		s.openErr = err
+		return nil
+	}
+	if err := r.useBook(path, opened); err != nil {
+		s.openErr = err
+		return nil
+	}
+	if err := r.closeLibraryScreen(g); err != nil {
+		return err
+	}
+	if g == nil {
+		r.opener.active = false
+		r.opener.stopFileScroll()
+		r.opener.cancelLibraryAdd()
+		return nil
+	}
+	return r.closeBookDialog(g)
+}

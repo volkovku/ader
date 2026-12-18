@@ -46,6 +46,9 @@ type Library interface {
 	// SearchSeries returns matching series names in descending relevance.
 	SearchSeries(ctx context.Context, query string) ([]string, error)
 
+	// SearchTitles returns books with matching metadata titles in descending relevance.
+	SearchTitles(ctx context.Context, query string) ([]Entry, error)
+
 	// BooksByAuthor returns the author's books in title order.
 	BooksByAuthor(ctx context.Context, name string) ([]Entry, error)
 
