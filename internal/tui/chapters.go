@@ -229,7 +229,7 @@ func dialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg
 	frame.FgColor, frame.BgColor = focus, bg
 	frame.Clear()
 	label := runewidth.Truncate(title, w-2, "")
-	top := "╭" + label + strings.Repeat("─", w-2-runewidth.StringWidth(label)) + "╮\n"
+	top := "╭" + paneCells(label) + strings.Repeat("─", w-2-runewidth.StringWidth(label)) + "╮\n"
 	middle := "│" + strings.Repeat(" ", w-2) + "│\n"
 	footer = runewidth.Truncate(footer, w-2, "")
 	remaining := w - 2 - runewidth.StringWidth(footer)
