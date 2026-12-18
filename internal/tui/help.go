@@ -14,6 +14,10 @@ func helpFits(width, height int) bool {
 }
 
 func (r *reader) toggleHelp(g *gocui.Gui, v *gocui.View) error {
+	if modal := r.opener.libraryAdd; modal != nil {
+		modal.edit(0, '?')
+		return nil
+	}
 	if r.helpOpen {
 		return r.closeHelp(g, v)
 	}
@@ -75,7 +79,10 @@ func (r *reader) helpContent() (string, []string) {
 			keys = []string{"↑ / ↓        Select book", "Enter        Open book", "c            Browse from launch directory"}
 		case filesTab:
 			title = "File System"
-			keys = []string{"↑ / ↓        Select entry", "Enter        Open entry", "Backspace    Parent directory", "c            Launch directory", "h            Home directory", "m            Toggle file labels"}
+			keys = []string{"↑ / ↓        Select entry", "Enter        Open entry", "a            Add directory as library", "Backspace    Parent directory", "c            Launch directory", "h            Home directory", "m            Toggle file labels"}
+		case librariesTab:
+			title = "Libraries"
+			keys = []string{"↑ / ↓        Select library", "c            Browse from launch directory"}
 		}
 		if len(r.opener.tabs) > 1 {
 			keys = append(keys, "Tab / ← / →  Switch tab")

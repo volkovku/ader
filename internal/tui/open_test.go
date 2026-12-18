@@ -14,26 +14,30 @@ import (
 
 func TestBookDialogTabs(t *testing.T) {
 	for _, tc := range []struct {
-		hasBook, hasRecents bool
-		want                []bookTab
+		hasBook, hasRecents, hasLibraries bool
+		want                              []bookTab
 	}{
-		{false, false, []bookTab{filesTab}},
-		{false, true, []bookTab{recentsTab, filesTab}},
-		{true, false, []bookTab{chaptersTab, filesTab}},
-		{true, true, []bookTab{chaptersTab, recentsTab, filesTab}},
+		{false, false, false, []bookTab{filesTab}},
+		{false, true, false, []bookTab{recentsTab, filesTab}},
+		{true, false, false, []bookTab{chaptersTab, filesTab}},
+		{true, true, false, []bookTab{chaptersTab, recentsTab, filesTab}},
+		{false, false, true, []bookTab{filesTab, librariesTab}},
+		{false, true, true, []bookTab{recentsTab, filesTab, librariesTab}},
+		{true, false, true, []bookTab{chaptersTab, filesTab, librariesTab}},
+		{true, true, true, []bookTab{chaptersTab, recentsTab, filesTab, librariesTab}},
 	} {
-		tabs := availableBookTabs(tc.hasBook, tc.hasRecents)
+		tabs := availableBookTabs(tc.hasBook, tc.hasRecents, tc.hasLibraries)
 		if !slices.Equal(tabs, tc.want) {
-			t.Fatalf("tabs with book=%t, recents=%t: got %v, want %v", tc.hasBook, tc.hasRecents, tabs, tc.want)
+			t.Fatalf("tabs with book=%t, recents=%t, libraries=%t: got %v, want %v", tc.hasBook, tc.hasRecents, tc.hasLibraries, tabs, tc.want)
 		}
 		dialog := bookDialog{tabs: tabs, tab: tabs[0]}
 		dialog.switchTab(-1)
-		if dialog.tab != filesTab {
-			t.Fatalf("moving left from %v selected %v, want files", tabs[0], dialog.tab)
+		if last := tabs[len(tabs)-1]; dialog.tab != last {
+			t.Fatalf("moving left from %v selected %v, want %v", tabs[0], dialog.tab, last)
 		}
 		dialog.switchTab(1)
 		if dialog.tab != tabs[0] {
-			t.Fatalf("moving right from files selected %v, want %v", dialog.tab, tabs[0])
+			t.Fatalf("moving right from last tab selected %v, want %v", dialog.tab, tabs[0])
 		}
 	}
 }

@@ -106,10 +106,14 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 		defer r.graphics.clear()
 	}
 	defer r.opener.stopFileScroll()
+	defer r.opener.cancelLibraryAdd()
 	g.InputEsc = true
 
 	g.SetManagerFunc(r.layout)
 	if err := r.bindBookDialog(g); err != nil {
+		return err
+	}
+	if err := r.bindLibraryAdd(g); err != nil {
 		return err
 	}
 	if err := r.bindThemePicker(g); err != nil {
@@ -379,6 +383,9 @@ func (r *reader) layout(g *gocui.Gui) error {
 		return err
 	}
 	if err := r.drawNarrationDialog(g, theme); err != nil {
+		return err
+	}
+	if err := r.drawLibraryAdd(g, theme); err != nil {
 		return err
 	}
 	if r.graphics != nil {

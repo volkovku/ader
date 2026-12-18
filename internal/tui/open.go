@@ -12,6 +12,7 @@ import (
 	"ader/internal/book"
 	"ader/internal/bookfile"
 	"ader/internal/history"
+	"ader/internal/library"
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
 	"golang.org/x/text/collate"
@@ -26,6 +27,7 @@ const (
 	chaptersTab bookTab = iota
 	recentsTab
 	filesTab
+	librariesTab
 )
 
 type openList struct {
@@ -40,21 +42,29 @@ type fileEntry struct {
 }
 
 type bookDialog struct {
-	active       bool
-	tab          bookTab
-	tabs         []bookTab
-	chapters     chapterDialog
-	recents      []history.RecentBook
-	files        []fileEntry
-	recentsList  openList
-	filesList    openList
-	showFilename bool
-	fileScroll   *fileScroll
-	dir, message string
+	active        bool
+	tab           bookTab
+	tabs          []bookTab
+	chapters      chapterDialog
+	recents       []history.RecentBook
+	files         []fileEntry
+	recentsList   openList
+	filesList     openList
+	showFilename  bool
+	fileScroll    *fileScroll
+	dir, message  string
+	registry      libraryRegistry
+	libraries     []library.RegistryEntry
+	librariesList openList
+	libraryAdd    *libraryAddDialog
 }
 
 func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error) func(*gocui.Gui, *gocui.View) error {
 	return func(g *gocui.Gui, v *gocui.View) error {
+		if modal := r.opener.libraryAdd; modal != nil {
+			modal.edit(0, ch)
+			return nil
+		}
 		if r.themePicker != nil || r.helpOpen {
 			return nil
 		}
@@ -72,7 +82,7 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 	for _, key := range []any{
 		gocui.KeyEsc, gocui.KeyTab, gocui.KeyArrowLeft, gocui.KeyArrowRight,
 		gocui.KeyArrowUp, gocui.KeyArrowDown, gocui.KeyEnter,
-		gocui.KeyBackspace, gocui.KeyBackspace2, 'c', 'h', 'm',
+		gocui.KeyBackspace, gocui.KeyBackspace2, 'a', 'c', 'h', 'm',
 	} {
 		key := key
 		if err := g.SetKeybinding(openView, key, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
@@ -90,9 +100,13 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 				}
 				d.switchTab(step)
 				r.refreshBookTab()
-			case 'c', 'h', 'm':
+			case 'a', 'c', 'h', 'm':
 				if d.tab == chaptersTab && d.chapters.searching {
 					d.chapters.query += string(key.(rune))
+				} else if key == 'a' {
+					d.beginLibraryAdd()
+					// gocui can dispatch another key before running the layout.
+					return r.drawLibraryAdd(g, r.activeTheme())
 				} else if key == 'c' {
 					d.tab = filesTab
 					d.browse(r.workingDir)
@@ -138,21 +152,29 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 
 func (r *reader) showBookDialog(_ *gocui.Gui, _ *gocui.View) error {
 	d := &r.opener
-	recents, err := history.Recents()
+	recents, historyErr := history.Recents()
 	d.recents, d.recentsList = recents, openList{}
-	d.tabs = availableBookTabs(r.loaded, len(recents) > 0)
+	registryErr := d.loadLibraries()
+	d.tabs = availableBookTabs(r.loaded, len(recents) > 0, len(d.libraries) > 0)
 	d.active, d.tab = true, d.tabs[0]
 	if r.loaded {
 		d.chapters = r.initialChapterDialog()
 	}
 	r.refreshBookTab()
-	if err != nil && d.message == "" {
-		d.message = err.Error()
+	if d.message == "" {
+		if historyErr != nil {
+			d.message = historyErr.Error()
+		} else if registryErr != nil {
+			d.message = registryErr.Error()
+		}
+	}
+	if d.tab == chaptersTab {
+		d.chapters.message = displayOpenText(d.message)
 	}
 	return nil
 }
 
-func availableBookTabs(hasBook, hasRecents bool) []bookTab {
+func availableBookTabs(hasBook, hasRecents, hasLibraries bool) []bookTab {
 	var tabs []bookTab
 	if hasBook {
 		tabs = append(tabs, chaptersTab)
@@ -160,7 +182,11 @@ func availableBookTabs(hasBook, hasRecents bool) []bookTab {
 	if hasRecents {
 		tabs = append(tabs, recentsTab)
 	}
-	return append(tabs, filesTab)
+	tabs = append(tabs, filesTab)
+	if hasLibraries {
+		tabs = append(tabs, librariesTab)
+	}
+	return tabs
 }
 
 func (d *bookDialog) switchTab(step int) {
@@ -196,6 +222,13 @@ func (r *reader) closeBookDialog(g *gocui.Gui) error {
 	}
 	r.opener.active = false
 	r.opener.stopFileScroll()
+	if r.opener.libraryAdd != nil {
+		r.opener.cancelLibraryAdd()
+		g.Cursor = false
+		if err := deleteDialogPane(g, libraryAddView); err != nil {
+			return err
+		}
+	}
 	if _, err := g.SetCurrentView("status"); err != nil {
 		return err
 	}
@@ -221,14 +254,20 @@ func (d *bookDialog) move(step int) {
 }
 
 func (d *bookDialog) list() (*openList, int) {
-	if d.tab == filesTab {
+	switch d.tab {
+	case filesTab:
 		return &d.filesList, len(d.files)
+	case librariesTab:
+		return &d.librariesList, len(d.libraries)
 	}
 	return &d.recentsList, len(d.recents)
 }
 
 func (r *reader) selectBook(g *gocui.Gui) error {
 	d := &r.opener
+	if d.tab == librariesTab {
+		return nil
+	}
 	list, count := d.list()
 	if count == 0 {
 		return nil
@@ -385,12 +424,18 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 	case chaptersTab:
 		footer = " Enter - Select │ / Search │ Esc - Close │ Tab Switch "
 	case filesTab:
-		footer += "  h Home  Esc Close"
+		add := " a Add library"
+		if width-2 < len(add) {
+			add = " a Add"
+		}
+		footer = add + " " + footer + "  h Home  Esc Close"
 		if d.showFilename {
 			footer += "  m Author/title "
 		} else {
 			footer += "  m Filename "
 		}
+	case librariesTab:
+		footer = " Tab Switch  c Launch dir  Esc Close "
 	default:
 		footer += "  Esc Close "
 	}
@@ -429,7 +474,7 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 func (d *bookDialog) drawTabs(v *gocui.View) {
 	w, _ := v.Size()
 	width := w - 2
-	labels := [...]string{"[Chapters]", "[Recents]", "[File System]"}
+	labels := [...]string{"[Chapters]", "[Recents]", "[File System]", "[Libraries]"}
 	tabs := d.tabs
 	namesWidth := len(tabs) - 1
 	for _, tab := range tabs {
@@ -476,6 +521,11 @@ func (d *bookDialog) drawBookList(g *gocui.Gui, v *gocui.View, rows int, leaderC
 		switch {
 		case i < count && d.tab == filesTab:
 			text = d.fileLine(i, width)
+			if i == list.selected {
+				text = highlightOpenRow(runewidth.FillRight(text, width), v.FgColor)
+			}
+		case i < count && d.tab == librariesTab:
+			text = runewidth.Truncate(libraryLabel(d.libraries[i]), width, "…")
 			if i == list.selected {
 				text = highlightOpenRow(runewidth.FillRight(text, width), v.FgColor)
 			}

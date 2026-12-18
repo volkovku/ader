@@ -2,10 +2,27 @@ package tui
 
 type xtermRGB [3]int
 
-// The fixed portion of the xterm-256 palette. The first 16 slots can be
-// customized by the terminal, so derived colors use the cube and grayscale ramp.
+// The first 16 slots use xterm's default RGB values as estimates because
+// terminals can customize them. Derived colors use the fixed cube and ramp.
 var xtermPalette = func() [256]xtermRGB {
-	var colors [256]xtermRGB
+	colors := [256]xtermRGB{
+		{0, 0, 0},
+		{205, 0, 0},
+		{0, 205, 0},
+		{205, 205, 0},
+		{0, 0, 238},
+		{205, 0, 205},
+		{0, 205, 205},
+		{229, 229, 229},
+		{127, 127, 127},
+		{255, 0, 0},
+		{0, 255, 0},
+		{255, 255, 0},
+		{92, 92, 255},
+		{255, 0, 255},
+		{0, 255, 255},
+		{255, 255, 255},
+	}
 	levels := [...]int{0, 95, 135, 175, 215, 255}
 	for i := 16; i < 232; i++ {
 		n := i - 16

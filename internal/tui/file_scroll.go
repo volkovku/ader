@@ -41,23 +41,34 @@ func (s *fileScroll) advance() {
 }
 
 func (d *bookDialog) stopFileScroll() {
-	if d.fileScroll != nil && d.fileScroll.timer != nil {
-		d.fileScroll.timer.Stop()
+	stopFileScroll(&d.fileScroll)
+}
+
+func stopFileScroll(state **fileScroll) {
+	if s := *state; s != nil && s.timer != nil {
+		s.timer.Stop()
 	}
-	d.fileScroll = nil
+	*state = nil
+}
+
+func resetFileScroll(state **fileScroll, path, text string, width int) {
+	if s := *state; s != nil && s.path == path && s.text == text && s.width == width {
+		return
+	}
+	stopFileScroll(state)
+	if width > 0 && runewidth.StringWidth(text) > width {
+		*state = &fileScroll{path: path, text: text, width: width}
+	}
 }
 
 func (d *bookDialog) updateFileScroll(g *gocui.Gui, path, text string, width int) {
-	s := d.fileScroll
-	if s == nil || s.path != path || s.text != text || s.width != width {
-		d.stopFileScroll()
-		if width <= 0 || runewidth.StringWidth(text) <= width {
-			return
-		}
-		s = &fileScroll{path: path, text: text, width: width}
-		d.fileScroll = s
-	}
-	if s.timer != nil {
+	resetFileScroll(&d.fileScroll, path, text, width)
+	scheduleFileScroll(g, &d.fileScroll)
+}
+
+func scheduleFileScroll(g *gocui.Gui, state **fileScroll) {
+	s := *state
+	if s == nil || s.timer != nil {
 		return
 	}
 	delay := fileScrollStep
@@ -67,7 +78,7 @@ func (d *bookDialog) updateFileScroll(g *gocui.Gui, path, text string, width int
 	s.timer = time.AfterFunc(delay, func() {
 		g.Update(func(*gocui.Gui) error {
 			// Ignore a tick already queued when focus or display mode changed.
-			if d.fileScroll == s {
+			if *state == s {
 				s.timer = nil
 				s.advance()
 			}
