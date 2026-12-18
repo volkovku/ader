@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,13 +35,9 @@ type Directory struct {
 
 type directoryIndex struct {
 	status  IndexStatus
-	entries []directoryEntry
+	entries []Entry
 	keys    map[string]struct{}
-}
-
-type directoryEntry struct {
-	entry Entry
-	text  string
+	search  *searchIndex
 }
 
 type fileBookReader struct{}
@@ -85,31 +80,16 @@ func (directory *Directory) Search(ctx context.Context, query string) ([]Entry, 
 	if err != nil {
 		return nil, err
 	}
-	terms := strings.Fields(query)
-	matches := make([]searchMatch, 0, SearchResultLimit)
-	for _, entry := range index.entries {
+	offsets, err := index.search.search(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]Entry, 0, len(offsets))
+	for _, offset := range offsets {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		match, ok := matchEntry(entry, query, terms)
-		if !ok {
-			continue
-		}
-		position := sort.Search(len(matches), func(i int) bool {
-			return match.less(matches[i])
-		})
-		if position == SearchResultLimit {
-			continue
-		}
-		if len(matches) < SearchResultLimit {
-			matches = append(matches, searchMatch{})
-		}
-		copy(matches[position+1:], matches[position:])
-		matches[position] = match
-	}
-	results := make([]Entry, 0, len(matches))
-	for _, match := range matches {
-		entry := match.entry.entry
+		entry := index.entries[offset]
 		entry.Metadata = cloneMetadata(entry.Metadata)
 		results = append(results, entry)
 	}
@@ -251,10 +231,10 @@ func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
 		}
 
 		index.keys[key] = struct{}{}
-		index.entries = append(index.entries, directoryEntry{entry: Entry{
+		index.entries = append(index.entries, Entry{
 			ID:       EntryID{Source: directory.id, Key: key},
 			Metadata: cloneMetadata(metadata),
-		}})
+		})
 		if name := seriesKey(metadata.Series); name != "" {
 			stats := series[name]
 			stats.count++
@@ -276,10 +256,13 @@ func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
 			return nil, err
 		}
 		item := &index.entries[i]
-		if stats, ok := series[seriesKey(item.entry.Metadata.Series)]; ok {
-			item.entry.seriesWidth = max(stats.digits, len(strconv.Itoa(stats.count)))
+		if stats, ok := series[seriesKey(item.Metadata.Series)]; ok {
+			item.seriesWidth = max(stats.digits, len(strconv.Itoa(stats.count)))
 		}
-		item.text = strings.ToLower(item.entry.SearchText())
+	}
+	index.search, err = buildSearchIndex(ctx, index.entries)
+	if err != nil {
+		return nil, err
 	}
 	index.status = IndexStatus{Indexed: true, BookCount: len(index.entries)}
 	return index, nil
@@ -298,66 +281,47 @@ func cloneMetadata(metadata book.Metadata) book.Metadata {
 	return metadata
 }
 
-type searchMatch struct {
-	entry directoryEntry
-	rank  int
-	skips int
-}
-
-func (match searchMatch) less(other searchMatch) bool {
-	switch {
-	case match.rank != other.rank:
-		return match.rank < other.rank
-	case match.skips != other.skips:
-		return match.skips < other.skips
-	case match.entry.text != other.entry.text:
-		return match.entry.text < other.entry.text
-	default:
-		return match.entry.entry.ID.Key < other.entry.entry.ID.Key
-	}
-}
-
-func matchEntry(entry directoryEntry, query string, terms []string) (searchMatch, bool) {
-	match := searchMatch{entry: entry}
-	switch {
-	case entry.text == "":
-		return searchMatch{}, false
-	case entry.text == query:
-		return match, true
-	case strings.Contains(entry.text, query):
-		match.rank = 1
-		return match, true
-	}
-
-	match.rank = 2
-	for _, term := range terms {
-		if strings.Contains(entry.text, term) {
-			continue
+func subsequenceSkips(ctx context.Context, text, term string) (int, bool, error) {
+	const cancellationInterval = 256
+	if len(text) <= cancellationInterval {
+		start, end, matches := 0, 0, 0
+		for _, char := range term {
+			relative := strings.IndexRune(text[end:], char)
+			if relative < 0 {
+				return 0, false, ctx.Err()
+			}
+			matched := end + relative
+			if matches == 0 {
+				start = matched
+			}
+			_, size := utf8.DecodeRuneInString(text[matched:])
+			end = matched + size
+			matches++
 		}
-		skips, found := subsequenceSkips(entry.text, term)
-		if !found {
-			return searchMatch{}, false
-		}
-		match.skips += skips
+		return utf8.RuneCountInString(text[start:end]) - matches, true, ctx.Err()
 	}
-	return match, true
-}
 
-func subsequenceSkips(text, term string) (int, bool) {
 	next, size := utf8.DecodeRuneInString(term)
 	skips := 0
 	started := false
+	runeCount := 0
 	for _, char := range text {
+		runeCount++
+		if runeCount%cancellationInterval == 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, false, err
+			}
+		}
 		if char == next {
 			started = true
 			term = term[size:]
 			if term == "" {
-				return skips, true
+				return skips, true, ctx.Err()
 			}
 			next, size = utf8.DecodeRuneInString(term)
 		} else if started {
 			skips++
 		}
 	}
-	return 0, false
+	return 0, false, ctx.Err()
 }

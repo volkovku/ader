@@ -58,13 +58,9 @@ type Directory struct {
 
 type directoryIndex struct {
     status  IndexStatus
-    entries []directoryEntry
+    entries []Entry
     keys    map[string]struct{}
-}
-
-type directoryEntry struct {
-    entry Entry
-    text  string
+    search  *searchIndex
 }
 ```
 
@@ -87,7 +83,7 @@ type directoryEntry struct {
 2. Check that the root is a directory. Walk it recursively using `fs.WalkDir(os.DirFS(root), ".", ...)`. The root path can resolve through a symlink. Skip symlinks and other non-regular entries encountered inside the root. Recognize formats with `bookfile.Format`, including case-insensitive extensions. A directory traversal error aborts the scan.
 3. Read metadata for each supported regular file using the metadata-only reader. Skip individual files whose metadata cannot be read. Keep files whose metadata was read successfully even if some or all fields are empty. Each file contributes at most one book to the count.
 4. Calculate the width of integer numbers by named series across all indexed formats. Group by series name with whitespace normalized and lowercased. For each group take the maximum of the number of decimal digits in its book count and the length of its longest digit-only number. Include books without a number in the count. Apply padding only to nonempty ASCII digit-only numbers in named series. Leave the source number in `book.Metadata` intact. Preserve other number forms verbatim in search text.
-5. Precompute the lowercased search text for each entry. Publish one immutable snapshot with its key set and status after a complete successful scan. An empty successful index has `Indexed == true` and `BookCount == 0`. Set `IndexedAt` to the completion time in UTC. A failed or canceled scan leaves the previous snapshot and status in place. If there is no previous snapshot, the next access can retry.
+5. Build the [in-memory search index](library-fuzzy-search.md) from the completed entries. Publish one immutable snapshot with its search index, key set and status after a complete successful scan and index build. An empty successful index has `Indexed == true` and `BookCount == 0`. Set `IndexedAt` to the completion time in UTC. A failed or canceled scan or index build leaves the previous snapshot and status in place. If there is no previous snapshot, the next access can retry.
 6. `Status` returns the current snapshot status without reading files or waiting for the scan to finish. Before the first successful scan it returns the zero value. Search results own their author slices so callers cannot mutate the index.
 
 ### Reading series metadata
@@ -100,8 +96,7 @@ type directoryEntry struct {
 1. Normalize Unicode whitespace with `strings.Fields` and join fields with a single ASCII space. Keep the display case, accents, punctuation, and repeated author names. Omit blank authors. Join authors with `, `.
 2. Form the series block from its optional name and optional `#` followed by the number, separated by a space when both are present. Left-pad eligible numbers with zeroes to the entry's series width.
 3. Join the nonempty author, series and title blocks, in order, with `. `. Do not append a final separator. Return an empty string if all blocks are absent.
-4. Lowercase the normalized query with `strings.ToLower`. An empty entry text cannot match. Rank a full match first and a contiguous substring match second. Otherwise split the query into whitespace-delimited terms. Each term must match in the entry text, either contiguously or by finding its runes in order with gaps. Terms can match in any order. For a noncontiguous term, count the skipped runes between its first and last matched rune using the first complete forward subsequence. Contiguous terms contribute zero skips. Among these fuzzy matches prefer fewer total skips.
-5. Break relevance ties by the lowercased search text and then by the relative key, both lexicographically. Consider the entire snapshot and return at most `SearchResultLimit` unique entries. A successful search with no results can return a nil or empty slice. A failed search returns nil results.
+4. See [Indexed library search and typo tolerance](library-fuzzy-search.md) for matching, ranking, and candidate selection against this text.
 
 ## 4. Test scenarios
 

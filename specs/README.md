@@ -5,7 +5,8 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | Capability | Specification |
 | --- | --- |
 | Launch, import and logical book model | [Book input](book-input.md) |
-| Directory library, fuzzy search and reindexing | [Directory library](library.md) |
+| Directory library and reindexing | [Directory library](library.md) |
+| Indexed library search and typo tolerance | [Library fuzzy search](library-fuzzy-search.md) |
 | Page layout, navigation and progress | [Reading session](reading-session.md) |
 | Typography, pagination and color | [Themes and typesetting](typesetting.md) |
 | Text preparation for speech synthesis | [Speech planning](speech-planning.md) |
