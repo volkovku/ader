@@ -39,6 +39,8 @@ type libraryScreenSource interface {
 	SearchAuthors(ctx context.Context, query string) ([]string, error)
 	SearchSeries(ctx context.Context, query string) ([]string, error)
 	SearchTitles(ctx context.Context, query string) ([]library.Entry, error)
+	BooksByAuthor(ctx context.Context, name string) ([]library.Entry, error)
+	BooksBySeries(ctx context.Context, name string) ([]library.Entry, error)
 	OpenWithPath(ctx context.Context, id library.EntryID) (*book.Book, string, error)
 }
 
@@ -46,6 +48,12 @@ type librarySearchResult struct {
 	books []library.Entry
 	names []string
 	err   error
+}
+
+type libraryGroupView struct {
+	name            string
+	parentResults   librarySearchResult
+	parentSelection openList
 }
 
 type libraryScreen struct {
@@ -56,6 +64,7 @@ type libraryScreen struct {
 	results   librarySearchResult
 	openErr   error
 	selection openList
+	group     *libraryGroupView
 	pending   bool
 	timer     *time.Timer
 	cancel    context.CancelFunc
@@ -108,6 +117,9 @@ func librarySearchModeName(mode librarySearchMode) string {
 }
 
 func (s *libraryScreen) edit(key gocui.Key, ch rune) bool {
+	if s.group != nil {
+		return false
+	}
 	switch {
 	case key == gocui.KeyBackspace || key == gocui.KeyBackspace2:
 		if s.query == "" {
@@ -127,16 +139,19 @@ func (s *libraryScreen) edit(key gocui.Key, ch rune) bool {
 }
 
 func (s *libraryScreen) switchMode(step int) {
-	count := int(librarySearchModeCount)
-	mode := (int(s.mode) + step) % count
-	if mode < 0 {
-		mode += count
+	if s.group != nil {
+		return
 	}
+	count := int(librarySearchModeCount)
+	mode := ((int(s.mode)+step)%count + count) % count
 	s.mode = librarySearchMode(mode)
 	s.clearResults()
 }
 
 func (s *libraryScreen) scheduleSearch(enqueue func(func())) {
+	if s.group != nil {
+		return
+	}
 	s.clearResults()
 	if strings.TrimSpace(s.query) == "" {
 		return
@@ -192,10 +207,13 @@ func (s *libraryScreen) move(step int) {
 }
 
 func (s *libraryScreen) bookMode() bool {
-	return s.mode == librarySearchAll || s.mode == librarySearchTitles
+	return s.group != nil || s.mode == librarySearchAll || s.mode == librarySearchTitles
 }
 
 func (s *libraryScreen) resultCount() int {
+	if s.pending || s.results.err != nil {
+		return 0
+	}
 	if s.bookMode() {
 		return len(s.results.books)
 	}
@@ -212,6 +230,75 @@ func (s *libraryScreen) selectedBook() (library.Entry, bool) {
 	return s.results.books[s.selection.selected], true
 }
 
+func (s *libraryScreen) openGroup(enqueue func(func())) {
+	if s == nil || s.group != nil || s.pending || s.results.err != nil ||
+		(s.mode != librarySearchAuthors && s.mode != librarySearchSeries) {
+		return
+	}
+	index := s.selection.selected
+	if index < 0 || index >= len(s.results.names) {
+		return
+	}
+	name := s.results.names[index]
+	if s.source == nil {
+		return
+	}
+	if enqueue == nil {
+		enqueue = func(func()) {}
+	}
+	s.cancelSearch()
+	s.group = &libraryGroupView{
+		name:            name,
+		parentResults:   s.results,
+		parentSelection: s.selection,
+	}
+	s.results = librarySearchResult{}
+	s.openErr = nil
+	s.selection = openList{}
+	s.pending = true
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	mode, source := s.mode, s.source
+	go func() {
+		result := librarySearchResult{}
+		if ctx.Err() == nil {
+			var books []library.Entry
+			var err error
+			if mode == librarySearchSeries {
+				books, err = source.BooksBySeries(ctx, name)
+			} else {
+				books, err = source.BooksByAuthor(ctx, name)
+			}
+			result = librarySearchResult{books: books, err: err}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		enqueue(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			s.results = result
+			s.pending = false
+			s.timer = nil
+			s.cancel = nil
+			cancel()
+		})
+	}()
+}
+
+func (s *libraryScreen) closeGroup() bool {
+	if s == nil || s.group == nil {
+		return false
+	}
+	s.cancelSearch()
+	s.results = s.group.parentResults
+	s.selection = s.group.parentSelection
+	s.openErr = nil
+	s.group = nil
+	return true
+}
+
 func libraryResultLabel(entry library.Entry) string {
 	title := entry.Metadata.Title
 	if title == "" {
@@ -225,11 +312,11 @@ func libraryResultLabel(entry library.Entry) string {
 
 func (r *reader) openLibraryScreen(g *gocui.Gui) error {
 	d := &r.opener
-	list, count := d.list()
+	count := len(d.libraries)
 	if count == 0 {
 		return nil
 	}
-	selected := max(0, min(list.selected, count-1))
+	selected := max(0, min(d.librariesList.selected, count-1))
 	entry := d.libraries[selected]
 	directory, err := library.NewDirectory(entry.Path)
 	if err != nil {
@@ -289,20 +376,31 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 	return nil
 }
 
+func (r *reader) escapeLibraryScreen(g *gocui.Gui) error {
+	s := r.libraryScreen
+	if s == nil {
+		return nil
+	}
+	if s.closeGroup() {
+		return nil
+	}
+	return r.closeLibraryScreen(g)
+}
+
 func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
 	for _, binding := range []struct {
 		key     gocui.Key
 		handler func(*gocui.Gui) error
 	}{
 		{gocui.KeyTab, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil {
+			if s := r.libraryScreen; s != nil && s.group == nil {
 				s.switchMode(1)
 				s.scheduleSearch(libraryEnqueue(g))
 			}
 			return nil
 		}},
 		{gocui.KeyBacktab, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil {
+			if s := r.libraryScreen; s != nil && s.group == nil {
 				s.switchMode(-1)
 				s.scheduleSearch(libraryEnqueue(g))
 			}
@@ -324,7 +422,7 @@ func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
 			return r.openLibraryResult(g)
 		}},
 		{gocui.KeyEsc, func(g *gocui.Gui) error {
-			return r.closeLibraryScreen(g)
+			return r.escapeLibraryScreen(g)
 		}},
 		{gocui.KeyBackspace, func(g *gocui.Gui) error {
 			r.editLibraryScreen(gocui.KeyBackspace, 0, g)
@@ -396,7 +494,7 @@ func (r *reader) drawLibraryScreen(g *gocui.Gui, theme Theme) error {
 	if _, err := g.SetCurrentView(librarySearchView); err != nil {
 		return err
 	}
-	g.Cursor = true
+	g.Cursor = s.group == nil
 	return nil
 }
 
@@ -507,15 +605,18 @@ func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
 	fmt.Fprintf(view, "%s\x1b[48;5;%dm%s\x1b[0m", prefix, background, field)
 	x := prefixWidth + cells
 	x = max(0, min(x, columns-1))
-	_ = view.SetCursor(x, 0)
+	if s.group == nil {
+		_ = view.SetCursor(x, 0)
+	}
 }
 
 func drawLibraryResultsPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, width, height int) error {
-	footer := " Tab/Shift+Tab  Up/Down  Esc "
-	if s.bookMode() {
-		footer += " Enter "
-	}
 	title := "[" + s.mode.sectionTitle() + "]"
+	footer := " Tab/Shift+Tab  Up/Down  Esc  Enter "
+	if s.group != nil {
+		title = "[Книги: " + libraryDisplayText(displayOpenText(s.group.name)) + "]"
+		footer = " Up/Down  Esc  Enter "
+	}
 	view, err := dialogPane(g, libraryResultsView, title, footer, x, y, width, height,
 		theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
@@ -576,7 +677,7 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen) {
 		}
 	case errorText != "":
 		lines = append(lines, libraryDisplayRow(errorText, contentWidth, false, view.FgColor))
-	case strings.TrimSpace(s.query) != "":
+	case s.group != nil || strings.TrimSpace(s.query) != "":
 		lines = append(lines, libraryDisplayRow("Ничего не найдено", contentWidth, false, view.FgColor))
 	}
 	for _, line := range lines {
@@ -595,6 +696,10 @@ func libraryDisplayRow(text string, width int, selected bool, highlight gocui.At
 func (r *reader) openLibraryResult(g *gocui.Gui) error {
 	s := r.libraryScreen
 	if s == nil {
+		return nil
+	}
+	if s.group == nil && (s.mode == librarySearchAuthors || s.mode == librarySearchSeries) {
+		s.openGroup(libraryEnqueue(g))
 		return nil
 	}
 	entry, ok := s.selectedBook()
