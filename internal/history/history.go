@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"ader/internal/filelock"
 )
 
 const (
@@ -276,7 +278,7 @@ func lockJournal(filename string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open reading history lock: %w", err)
 	}
-	if err := lockFile(lock); err != nil {
+	if err := filelock.Exclusive(lock); err != nil {
 		lock.Close()
 		return nil, fmt.Errorf("lock reading history: %w", err)
 	}
