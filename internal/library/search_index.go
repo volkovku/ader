@@ -45,22 +45,28 @@ func buildSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	index := &searchIndex{
-		documents:     make([]searchDocument, 0, len(entries)),
-		documentRunes: make(map[rune]searchPostings),
-		wordRunes:     make(map[rune][]int),
-		wordBigrams:   make(map[searchBigram][]int),
-	}
+	documents := make([]searchDocument, 0, len(entries))
 	for offset, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if text := strings.ToLower(entry.SearchText()); text != "" {
-			index.documents = append(index.documents, searchDocument{entryIndex: offset, text: text, key: entry.ID.Key})
+			documents = append(documents, searchDocument{entryIndex: offset, text: text, key: entry.ID.Key})
 		}
 	}
+	return buildSearchDocuments(ctx, documents)
+}
+
+// buildSearchDocuments takes ownership of documents and may sort them in place.
+func buildSearchDocuments(ctx context.Context, documents []searchDocument) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	index := &searchIndex{
+		documents:     documents,
+		documentRunes: make(map[rune]searchPostings),
+		wordRunes:     make(map[rune][]int),
+		wordBigrams:   make(map[searchBigram][]int),
 	}
 	slices.SortFunc(index.documents, func(left, right searchDocument) int {
 		if order := strings.Compare(left.text, right.text); order != 0 {

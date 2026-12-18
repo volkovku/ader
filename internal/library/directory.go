@@ -34,10 +34,11 @@ type Directory struct {
 }
 
 type directoryIndex struct {
-	status  IndexStatus
-	entries []Entry
-	keys    map[string]struct{}
-	search  *searchIndex
+	status          IndexStatus
+	entries         []Entry
+	keys            map[string]struct{}
+	search          *searchIndex
+	authors, series *nameIndex
 }
 
 type fileBookReader struct{}
@@ -84,6 +85,10 @@ func (directory *Directory) Search(ctx context.Context, query string) ([]Entry, 
 	if err != nil {
 		return nil, err
 	}
+	return index.cloneEntries(ctx, offsets)
+}
+
+func (index *directoryIndex) cloneEntries(ctx context.Context, offsets []int) ([]Entry, error) {
 	results := make([]Entry, 0, len(offsets))
 	for _, offset := range offsets {
 		if err := ctx.Err(); err != nil {
@@ -261,6 +266,10 @@ func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
 		}
 	}
 	index.search, err = buildSearchIndex(ctx, index.entries)
+	if err != nil {
+		return nil, err
+	}
+	index.authors, index.series, err = buildNameIndexes(ctx, index.entries)
 	if err != nil {
 		return nil, err
 	}

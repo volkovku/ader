@@ -40,6 +40,18 @@ type Library interface {
 	// a non-nil context. A blank query returns zero results.
 	Search(ctx context.Context, query string) ([]Entry, error)
 
+	// SearchAuthors returns matching author names in descending relevance.
+	SearchAuthors(ctx context.Context, query string) ([]string, error)
+
+	// SearchSeries returns matching series names in descending relevance.
+	SearchSeries(ctx context.Context, query string) ([]string, error)
+
+	// BooksByAuthor returns the author's books in title order.
+	BooksByAuthor(ctx context.Context, name string) ([]Entry, error)
+
+	// BooksBySeries returns the series' books in series number order.
+	BooksBySeries(ctx context.Context, name string) ([]Entry, error)
+
 	// Open loads the book for a source-qualified search result. Callers must
 	// pass a non-nil context and can use errors.Is to check ErrEntryNotFound.
 	Open(ctx context.Context, id EntryID) (*book.Book, error)
