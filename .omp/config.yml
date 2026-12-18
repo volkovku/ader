@@ -1,0 +1,5 @@
+modelRoles:
+  default: "openai-codex/gpt-6.2-sol:xhigh"
+
+retry:
+  modelFallback: false
