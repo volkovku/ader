@@ -1,8 +1,8 @@
 ---
 name: contract
 description: Scaffold the approved Go contracts and verify the build.
-model: deepseek/deepseek-flash
-thinking-level: high
+model: openai-codex/gpt-6.2-sol
+thinking-level: medium
 blocking: true
 tools: [read, grep, glob, edit, write, bash]
 ---

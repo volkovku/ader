@@ -1,7 +1,7 @@
 const codex = "openai-codex/gpt-6.2-sol";
 const deepseek = "deepseek/deepseek-flash";
 const modelsByAgent = new Map([
-  ["contract", deepseek],
+  ["contract", codex],
   ["qa", deepseek],
   ["dev", deepseek],
   ["reviewer", codex],

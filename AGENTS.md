@@ -24,10 +24,10 @@ Guidance for AI coding agents working on this repository.
 
 Run `omp` from the repository root in an interactive session. OMP uses the
 project model in `.omp/config.yml` for the Analyst and discovers the four
-downstream roles in `.omp/agents/`. The Analyst and Reviewer use GPT-6.2 Sol
-through OpenAI Codex. Contract, QA, and Dev use DeepSeek-V4.1-Flash-1214 through
-DeepSeek's `deepseek-flash` API alias. DeepSeek exposes `low`, `high`, and `max`
-effort for this model in OMP, so the three roles use `high`.
+downstream roles in `.omp/agents/`. The Analyst, Contract, and Reviewer use
+GPT-6.2 Sol through OpenAI Codex with `xhigh`, `medium`, and `high` effort,
+respectively. QA and Dev use DeepSeek-V4.1-Flash-1214 through DeepSeek's
+`deepseek-flash` API alias with `high` effort.
 
 Use `omp login openai-codex` to connect Codex and set `DEEPSEEK_API_KEY` to
 connect DeepSeek. Verify both models appear in
