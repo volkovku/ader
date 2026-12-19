@@ -4,6 +4,8 @@
 
 A library is a catalog with a source-qualified identity and a shared interface for search and opening books. This specification implements one source backed by a directory. An instance holds the last successful index in memory. The directory can contain standalone FB2 files, ZIP archives supported by the FB2 importer, and EPUB files.
 
+The rules below describe the filesystem fallback. If the root contains a regular `.inpx` file, [INPX directory libraries](library-inpx.md) defines how the catalog is selected, indexed and opened instead.
+
 ## 2. Package, model and interfaces
 
 The Go module is `ader`. Package `ader/internal/library` defines the contracts in `internal/library/contracts.go`, the implementation in `internal/library/directory.go` and `internal/library/search_text.go`, and the corresponding tests in `internal/library/directory_test.go` and `internal/library/search_text_test.go`.

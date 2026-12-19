@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	bookpkg "ader/internal/book"
 )
 
 func TestJournalCompactsAboveLimit(t *testing.T) {
@@ -16,7 +18,7 @@ func TestJournalCompactsAboveLimit(t *testing.T) {
 	secondPath := filepath.Join(dir, "second.epub")
 	open := func(path, author, title string) (*Session, Position) {
 		t.Helper()
-		session, position, err := openBook(journal, path, author, title)
+		session, position, err := openBook(journal, bookpkg.Location{Path: path}, author, title)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +118,7 @@ func TestCompactionRetainsPositionsBeforeLatestOpen(t *testing.T) {
 	dir := t.TempDir()
 	journal := filepath.Join(dir, "history.jsonl")
 	book := filepath.Join(dir, "book.fb2")
-	session, _, err := openBook(journal, book, "", "")
+	session, _, err := openBook(journal, bookpkg.Location{Path: book}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +129,7 @@ func TestCompactionRetainsPositionsBeforeLatestOpen(t *testing.T) {
 	}
 	appendRawHistory(t, journal, strings.Repeat("?", journalSizeLimit))
 
-	reopened, position, err := openBook(journal, book, "Author", "Title")
+	reopened, position, err := openBook(journal, bookpkg.Location{Path: book}, "Author", "Title")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,6 +58,32 @@ func Open(filename string) (*book.Book, error) {
 	return p.readBook()
 }
 
+func OpenReader(in io.ReaderAt, size int64) (*book.Book, error) {
+	z, err := zip.NewReader(in, size)
+	if err != nil {
+		return nil, err
+	}
+	p, err := newPublication(z.File)
+	if err != nil {
+		return nil, err
+	}
+	return p.readBook()
+}
+
+func newPublication(files []*zip.File) (*publication, error) {
+	p := &publication{files: make(map[string]*zip.File, len(files))}
+	for _, file := range files {
+		if file.FileInfo().IsDir() {
+			continue
+		}
+		if p.files[file.Name] != nil {
+			return nil, fmt.Errorf("EPUB contains duplicate entry %q", file.Name)
+		}
+		p.files[file.Name] = file
+	}
+	return p, nil
+}
+
 func openPublication(filename string) (*publication, error) {
 	z, err := zip.OpenReader(filename)
 	if err != nil {
@@ -66,17 +92,12 @@ func openPublication(filename string) (*publication, error) {
 		}
 		return nil, err
 	}
-	p := &publication{archive: z, files: make(map[string]*zip.File, len(z.File))}
-	for _, file := range z.File {
-		if file.FileInfo().IsDir() {
-			continue
-		}
-		if p.files[file.Name] != nil {
-			z.Close()
-			return nil, fmt.Errorf("EPUB contains duplicate entry %q", file.Name)
-		}
-		p.files[file.Name] = file
+	p, err := newPublication(z.File)
+	if err != nil {
+		z.Close()
+		return nil, err
 	}
+	p.archive = z
 	return p, nil
 }
 

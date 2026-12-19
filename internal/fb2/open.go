@@ -17,6 +17,10 @@ func Open(path string) (*book.Book, error) {
 	return readDocument(path, decode)
 }
 
+func OpenReader(in io.Reader) (*book.Book, error) {
+	return decode(in)
+}
+
 // ReadMetadata reads the book title and authors without decoding the book body.
 func ReadMetadata(path string) (book.Metadata, error) {
 	return readDocument(path, readMetadata)

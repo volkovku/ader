@@ -116,15 +116,15 @@ func TestTC02_TitleSearchReusesAndRefreshesSnapshot(t *testing.T) {
 	assertNameSearch(t, dir.SearchAuthors, "le guin", "Le Guin")
 }
 
-func TestTC03_OpenWithPathUsesSnapshotAndReturnsAbsolutePath(t *testing.T) {
+func TestTC03_OpenWithLocationUsesSnapshotAndReturnsAbsolutePath(t *testing.T) {
 	root := t.TempDir()
 	path := writeLibraryFile(t, root, "nested/book.fb2", fb2Fixture("Atlas", ""))
 	dir := newTestDirectory(t, root)
 	ctx := context.Background()
 	id := EntryID{Source: dir.ID(), Key: "nested/book.fb2"}
-	opened, gotPath, err := dir.OpenWithPath(ctx, id)
-	if err != nil || gotPath != path || opened == nil || opened.Title != "Atlas" {
-		t.Fatalf("OpenWithPath = %+v, %q, %v, want decoded Atlas at %q", opened, gotPath, err, path)
+	opened, gotLocation, err := dir.OpenWithLocation(ctx, id)
+	if err != nil || gotLocation != (book.Location{Path: path}) || opened == nil || opened.Title != "Atlas" {
+		t.Fatalf("OpenWithLocation = %+v, %+v, %v, want decoded Atlas at %q", opened, gotLocation, err, path)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
@@ -137,18 +137,18 @@ func TestTC03_OpenWithPathUsesSnapshotAndReturnsAbsolutePath(t *testing.T) {
 		{ctx, EntryID{Source: dir.ID(), Key: "missing.fb2"}, ErrEntryNotFound},
 		{canceled, id, context.Canceled},
 	} {
-		opened, path, err := dir.OpenWithPath(tc.ctx, tc.id)
+		opened, location, err := dir.OpenWithLocation(tc.ctx, tc.id)
 		_, openErr := dir.Open(tc.ctx, tc.id)
-		if opened != nil || path != "" || !errors.Is(err, tc.want) ||
+		if opened != nil || location != (book.Location{}) || !errors.Is(err, tc.want) ||
 			!errors.Is(openErr, tc.want) || err.Error() != openErr.Error() {
-			t.Errorf("OpenWithPath(%+v) = %+v, %q, %v, want nil, empty path and same error as Open (%v)", tc.id, opened, path, err, openErr)
+			t.Errorf("OpenWithLocation(%+v) = %+v, %+v, %v, want nil, empty location and same error as Open (%v)", tc.id, opened, location, err, openErr)
 		}
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if opened, gotPath, err := dir.OpenWithPath(ctx, id); opened != nil || gotPath != "" || !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("OpenWithPath for removed file = %+v, %q, %v, want nil, empty path and os.ErrNotExist", opened, gotPath, err)
+	if opened, gotLocation, err := dir.OpenWithLocation(ctx, id); opened != nil || gotLocation != (book.Location{}) || !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("OpenWithLocation for removed file = %+v, %+v, %v, want nil, empty location and os.ErrNotExist", opened, gotLocation, err)
 	}
 }
 

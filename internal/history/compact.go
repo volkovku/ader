@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"ader/internal/book"
 )
 
 const journalSizeLimit = 1_000_000
@@ -54,7 +56,7 @@ type orderedEvent struct {
 }
 
 func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
-	opens := make(map[string]orderedEvent)
+	opens := make(map[book.Location]orderedEvent)
 	positions := make(map[string]orderedEvent)
 	var theme, fileView orderedEvent
 	order := 0
@@ -63,7 +65,7 @@ func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
 		current := orderedEvent{entry, order}
 		switch entry.Type {
 		case bookOpened:
-			opens[entry.Path] = current
+			opens[book.Location{Path: entry.Path, Member: entry.Member}] = current
 		case pageChanged:
 			positions[entry.BookID] = current
 		case themeChanged:

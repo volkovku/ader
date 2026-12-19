@@ -36,7 +36,7 @@ type Directory struct {
 type directoryIndex struct {
 	status          IndexStatus
 	entries         []Entry
-	keys            map[string]struct{}
+	keys            map[string]bool
 	search          *searchIndex
 	titles          *searchIndex
 	authors, series *nameIndex
@@ -125,42 +125,53 @@ func (index *directoryIndex) cloneEntries(ctx context.Context, offsets []int) ([
 	return results, nil
 }
 
-// OpenWithPath loads the book corresponding to id and returns its absolute path.
-func (directory *Directory) OpenWithPath(ctx context.Context, id EntryID) (*book.Book, string, error) {
+// OpenWithLocation loads the book corresponding to id and returns its location.
+func (directory *Directory) OpenWithLocation(ctx context.Context, id EntryID) (*book.Book, book.Location, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, "", err
+		return nil, book.Location{}, err
 	}
 	notFound := func() error {
 		return fmt.Errorf("%w: source %q, key %q", ErrEntryNotFound, id.Source, id.Key)
 	}
 	if id.Source != directory.id || id.Key == "" {
-		return nil, "", notFound()
+		return nil, book.Location{}, notFound()
 	}
 	index, err := directory.acquireIndex(ctx, false)
 	if err != nil {
-		return nil, "", err
+		return nil, book.Location{}, err
 	}
-	_, found := index.keys[id.Key]
+	inferredVolume, found := index.keys[id.Key]
 	if err := ctx.Err(); err != nil {
-		return nil, "", err
+		return nil, book.Location{}, err
 	}
 	if !found {
-		return nil, "", notFound()
+		return nil, book.Location{}, notFound()
+	}
+	if index.status.INPX {
+		pathPart, member, _ := strings.Cut(id.Key, "\x00")
+		opened, location, err := directory.openINPX(ctx, book.Location{Path: pathPart, Member: member}, inferredVolume)
+		if contextErr := ctx.Err(); contextErr != nil {
+			return nil, book.Location{}, contextErr
+		}
+		if err != nil {
+			return nil, book.Location{}, err
+		}
+		return opened, location, nil
 	}
 	path := filepath.Join(directory.root, filepath.FromSlash(id.Key))
 	opened, err := directory.reader.Open(path)
 	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, "", contextErr
+		return nil, book.Location{}, contextErr
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("open library entry %q: %w", id.Key, err)
+		return nil, book.Location{}, fmt.Errorf("open library entry %q: %w", id.Key, err)
 	}
-	return opened, path, nil
+	return opened, book.Location{Path: path}, nil
 }
 
 // Open loads the book corresponding to id.
 func (directory *Directory) Open(ctx context.Context, id EntryID) (*book.Book, error) {
-	opened, _, err := directory.OpenWithPath(ctx, id)
+	opened, _, err := directory.OpenWithLocation(ctx, id)
 	return opened, err
 }
 
@@ -239,35 +250,72 @@ func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
 		return nil, fmt.Errorf("%w: %q is not a directory", ErrInvalidDirectory, directory.root)
 	}
 
+	direct, err := os.ReadDir(directory.root)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read library directory %q: %w", directory.root, err)
+	}
+	var inpxFiles []string
+	for _, entry := range direct {
+		if entry.Type().IsRegular() && strings.EqualFold(filepath.Ext(entry.Name()), ".inpx") {
+			inpxFiles = append(inpxFiles, entry.Name())
+		}
+	}
+
+	index := &directoryIndex{keys: make(map[string]bool)}
+	if len(inpxFiles) != 0 {
+		if err := directory.scanINPX(ctx, inpxFiles, index); err != nil {
+			return nil, err
+		}
+	} else {
+		err = fs.WalkDir(os.DirFS(directory.root), ".", func(key string, file fs.DirEntry, walkErr error) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if walkErr != nil {
+				return walkErr
+			}
+			if !file.Type().IsRegular() || bookfile.Format(key) == "" {
+				return nil
+			}
+			metadata, err := directory.reader.ReadMetadata(filepath.Join(directory.root, filepath.FromSlash(key)))
+			if contextErr := ctx.Err(); contextErr != nil {
+				return contextErr
+			}
+			if err != nil {
+				return nil
+			}
+
+			index.keys[key] = false
+			index.entries = append(index.entries, Entry{
+				ID:       EntryID{Source: directory.id, Key: key},
+				Metadata: cloneMetadata(metadata),
+			})
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("walk library directory %q: %w", directory.root, err)
+		}
+	}
+	if err := finalizeDirectoryIndex(ctx, index); err != nil {
+		return nil, err
+	}
+	return index, nil
+}
+
+func finalizeDirectoryIndex(ctx context.Context, index *directoryIndex) error {
 	type seriesStats struct {
 		count  int
 		digits int
 	}
 	series := make(map[string]seriesStats)
-	index := &directoryIndex{keys: make(map[string]struct{})}
-	err = fs.WalkDir(os.DirFS(directory.root), ".", func(key string, file fs.DirEntry, walkErr error) error {
+	for offset := range index.entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if walkErr != nil {
-			return walkErr
-		}
-		if !file.Type().IsRegular() || bookfile.Format(key) == "" {
-			return nil
-		}
-		metadata, err := directory.reader.ReadMetadata(filepath.Join(directory.root, filepath.FromSlash(key)))
-		if contextErr := ctx.Err(); contextErr != nil {
-			return contextErr
-		}
-		if err != nil {
-			return nil
-		}
-
-		index.keys[key] = struct{}{}
-		index.entries = append(index.entries, Entry{
-			ID:       EntryID{Source: directory.id, Key: key},
-			Metadata: cloneMetadata(metadata),
-		})
+		metadata := index.entries[offset].Metadata
 		if name := seriesKey(metadata.Series); name != "" {
 			stats := series[name]
 			stats.count++
@@ -279,34 +327,35 @@ func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
 			}
 			series[name] = stats
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("walk library directory %q: %w", directory.root, err)
 	}
-	for i := range index.entries {
+	for offset := range index.entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
-		item := &index.entries[i]
+		item := &index.entries[offset]
 		if stats, ok := series[seriesKey(item.Metadata.Series)]; ok {
 			item.seriesWidth = max(stats.digits, len(strconv.Itoa(stats.count)))
 		}
 	}
+	var err error
 	index.search, err = buildSearchIndex(ctx, index.entries)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	index.titles, err = buildTitleSearchIndex(ctx, index.entries)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	index.authors, index.series, err = buildNameIndexes(ctx, index.entries)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	index.status = IndexStatus{Indexed: true, BookCount: len(index.entries)}
-	return index, nil
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	index.status.BookCount = len(index.entries)
+	index.status.Indexed = true
+	return nil
 }
 
 func seriesKey(name string) string {

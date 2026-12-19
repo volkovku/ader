@@ -3,6 +3,12 @@ package book
 
 import "strings"
 
+// Location identifies either a standalone book file or one exact archive member.
+type Location struct {
+	Path   string // Standalone file or archive path; absolute when returned by a library or history.
+	Member string // Exact slash-separated ZIP or 7z member; empty for a standalone file.
+}
+
 // Metadata is the bibliographic information needed to list a book.
 type Metadata struct {
 	Title        string

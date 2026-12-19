@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -86,11 +87,12 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 		defer tty.Close()
 		r.graphics = &terminalGraphics{out: tty}
 	}
+	location := book.Location{Path: path}
 	if resume {
-		path = startup.BookPath
+		location = book.Location{Path: startup.BookPath, Member: startup.BookMember}
 	}
-	if !resume || path != "" {
-		if err := r.loadBook(path); err != nil && !(resume && errors.Is(err, os.ErrNotExist)) {
+	if !resume || location.Path != "" {
+		if err := r.loadBook(location); err != nil && !(resume && errors.Is(err, os.ErrNotExist)) {
 			return err
 		}
 	}
@@ -195,21 +197,25 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 	return nil
 }
 
-func (r *reader) loadBook(path string) error {
-	b, err := bookfile.Open(path)
+func (r *reader) loadBook(location book.Location) error {
+	b, err := bookfile.OpenLocation(context.Background(), location)
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		if location.Member != "" {
+			return err
+		}
+		return fmt.Errorf("%s: %w", location.Path, err)
 	}
-	return r.useBook(path, b)
+	return r.useBook(location, b)
 }
 
-func (r *reader) useBook(path string, b *book.Book) error {
-	path, err := filepath.Abs(path)
+func (r *reader) useBook(location book.Location, b *book.Book) error {
+	path, err := filepath.Abs(location.Path)
 	if err != nil {
 		return err
 	}
+	location.Path = path
 	author := strings.Join(b.Authors, ", ")
-	session, position, err := history.OpenBook(path, author, b.Title)
+	session, position, err := history.OpenBook(location, author, b.Title)
 	if err != nil {
 		return err
 	}
@@ -222,7 +228,7 @@ func (r *reader) useBook(path string, b *book.Book) error {
 	if r.narration.engine.Available() {
 		r.bookLanguage = tts.BookLanguage(b)
 	}
-	r.bookLabel = bookStatusLabel(author, b.Title, filepath.Base(path))
+	r.bookLabel = bookStatusLabel(author, b.Title, locationFallbackTitle(location))
 	r.sourceLines = readingLines(b)
 	r.images = readImageSizes(b.Resources)
 	r.imageArt = nil
