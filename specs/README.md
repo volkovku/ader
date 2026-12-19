@@ -15,6 +15,8 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | Typography, pagination and color | [Themes and typesetting](typesetting.md) |
 | Text preparation for speech synthesis | [Speech planning](speech-planning.md) |
 
+OMP workflow: [Protect Go tests during implementation](omp-dev-test-protection.md).
+
 The reader imports FB2, ZIP archives containing FB2, and EPUB. Plain text remains a product goal.
 
 The original theme decisions used yellow for titles and dark gray for page numbers. The current presets assign colors by presentation role. See TYPE-08 and TYPE-09 for the themes in the picker. The requested first-line indent is **4 cells**, while the shipped presets use **2**. See TYPE-02 for the acceptance target.

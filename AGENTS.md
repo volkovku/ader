@@ -42,6 +42,10 @@ The model check in `.omp/extensions/pipeline-models.js` stops Analyst input
 on a different model and blocks a subagent launch when its assigned model is
 unavailable. Pause and report any model error before proceeding to the next stage.
 
+The `dev` agent runs the race suite with a read-only checkout. This requires
+Linux, Bubblewrap, and Go dependencies cached by the earlier stages. Only
+`qa` may change the tests.
+
 ---
 
 ## Code Flow (Strict Multi-Agent TDD Pipeline)

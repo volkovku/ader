@@ -5,7 +5,10 @@ model: deepseek/deepseek-flash
 thinking-level: high
 blocking: true
 tools: [read, grep, glob, edit, write, bash]
+mcp: none
 ---
 
-Read and follow `roles/dev.md`. Apply the implementation to the working tree
-and report the changed files and the result of `go test -v -race ./...`.
+Read and follow `roles/dev.md`. Use `edit` and `write` only on implementation
+files. For verification, call `bash` with exactly `go test -v -race ./...`;
+OMP runs it with the checkout read-only. Report the changed files and the
+actual test result. If a test appears wrong, report it for QA to review.
