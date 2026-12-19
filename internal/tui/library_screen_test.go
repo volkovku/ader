@@ -27,7 +27,8 @@ type libraryScreenSourceStub struct {
 	title    func(context.Context, string) ([]library.Entry, error)
 	byAuthor func(context.Context, string) ([]library.Entry, error)
 	bySeries func(context.Context, string) ([]library.Entry, error)
-	open     func(context.Context, library.EntryID) (*book.Book, string, error)
+	open     func(context.Context, library.EntryID) (*book.Book, book.Location, error)
+	status   func() library.IndexStatus
 }
 
 func (s libraryScreenSourceStub) Search(ctx context.Context, query string) ([]library.Entry, error) {
@@ -54,8 +55,15 @@ func (s libraryScreenSourceStub) BooksBySeries(ctx context.Context, name string)
 	return s.bySeries(ctx, name)
 }
 
-func (s libraryScreenSourceStub) OpenWithPath(ctx context.Context, id library.EntryID) (*book.Book, string, error) {
+func (s libraryScreenSourceStub) OpenWithLocation(ctx context.Context, id library.EntryID) (*book.Book, book.Location, error) {
 	return s.open(ctx, id)
+}
+
+func (s libraryScreenSourceStub) Status() library.IndexStatus {
+	if s.status == nil {
+		return library.IndexStatus{}
+	}
+	return s.status()
 }
 
 func TestTC04_LibraryScreenSearchModes(t *testing.T) {
@@ -552,7 +560,7 @@ func libraryScreenTestSource(
 	log *libraryScreenCallLog,
 	events chan<- libraryScreenLookupEvent,
 	lookup func(context.Context, string, string) ([]library.Entry, error),
-	open func(context.Context, library.EntryID) (*book.Book, string, error),
+	open func(context.Context, library.EntryID) (*book.Book, book.Location, error),
 ) libraryScreenSourceStub {
 	lookupMethod := func(kind string) func(context.Context, string) ([]library.Entry, error) {
 		return func(ctx context.Context, name string) ([]library.Entry, error) {
@@ -585,10 +593,10 @@ func libraryScreenTestSource(
 		title:    searchBooks("search-titles"),
 		byAuthor: lookupMethod("author"),
 		bySeries: lookupMethod("series"),
-		open: func(ctx context.Context, id library.EntryID) (*book.Book, string, error) {
+		open: func(ctx context.Context, id library.EntryID) (*book.Book, book.Location, error) {
 			log.add("open:" + string(id.Source) + ":" + id.Key)
 			if open == nil {
-				return nil, "", errors.New("unexpected OpenWithPath")
+				return nil, book.Location{}, errors.New("unexpected OpenWithLocation")
 			}
 			return open(ctx, id)
 		},
@@ -651,11 +659,11 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 				func(_ context.Context, _ string, _ string) ([]library.Entry, error) {
 					return books, nil
 				},
-				func(_ context.Context, id library.EntryID) (*book.Book, string, error) {
+				func(_ context.Context, id library.EntryID) (*book.Book, book.Location, error) {
 					if id.Source != "stub" || !strings.HasPrefix(id.Key, tc.lookup+"-") {
-						t.Errorf("OpenWithPath called with unexpected id %+v", id)
+						t.Errorf("OpenWithLocation called with unexpected id %+v", id)
 					}
-					return openedBook, openedPath, nil
+					return openedBook, book.Location{Path: openedPath}, nil
 				},
 			)
 			parentSelection := openList{selected: 1, top: 0}

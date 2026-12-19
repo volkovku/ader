@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -41,13 +40,15 @@ type libraryScreenSource interface {
 	SearchTitles(ctx context.Context, query string) ([]library.Entry, error)
 	BooksByAuthor(ctx context.Context, name string) ([]library.Entry, error)
 	BooksBySeries(ctx context.Context, name string) ([]library.Entry, error)
-	OpenWithPath(ctx context.Context, id library.EntryID) (*book.Book, string, error)
+	OpenWithLocation(ctx context.Context, id library.EntryID) (*book.Book, book.Location, error)
+	Status() library.IndexStatus
 }
 
 type librarySearchResult struct {
-	books []library.Entry
-	names []string
-	err   error
+	books  []library.Entry
+	names  []string
+	err    error
+	status library.IndexStatus
 }
 
 type libraryGroupView struct {
@@ -74,20 +75,25 @@ func searchLibrary(ctx context.Context, source libraryScreenSource, mode library
 	if source == nil {
 		return librarySearchResult{}
 	}
+	var result librarySearchResult
 	switch mode {
 	case librarySearchAuthors:
 		names, err := source.SearchAuthors(ctx, query)
-		return librarySearchResult{names: names, err: err}
+		result = librarySearchResult{names: names, err: err}
 	case librarySearchSeries:
 		names, err := source.SearchSeries(ctx, query)
-		return librarySearchResult{names: names, err: err}
+		result = librarySearchResult{names: names, err: err}
 	case librarySearchTitles:
 		books, err := source.SearchTitles(ctx, query)
-		return librarySearchResult{books: books, err: err}
+		result = librarySearchResult{books: books, err: err}
 	default:
 		books, err := source.Search(ctx, query)
-		return librarySearchResult{books: books, err: err}
+		result = librarySearchResult{books: books, err: err}
 	}
+	if result.err == nil && ctx.Err() == nil {
+		result.status = source.Status()
+	}
+	return result
 }
 
 func (mode librarySearchMode) sectionTitle() string {
@@ -270,6 +276,9 @@ func (s *libraryScreen) openGroup(enqueue func(func())) {
 				books, err = source.BooksByAuthor(ctx, name)
 			}
 			result = librarySearchResult{books: books, err: err}
+			if err == nil && ctx.Err() == nil {
+				result.status = source.Status()
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -302,7 +311,7 @@ func (s *libraryScreen) closeGroup() bool {
 func libraryResultLabel(entry library.Entry) string {
 	title := entry.Metadata.Title
 	if title == "" {
-		title = filepath.Base(filepath.FromSlash(entry.ID.Key))
+		title = entry.Filename()
 	}
 	if authors := strings.Join(entry.Metadata.Authors, ", "); authors != "" {
 		title += " · " + authors
@@ -610,11 +619,22 @@ func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
 	}
 }
 
-func drawLibraryResultsPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, width, height int) error {
+func libraryResultsTitle(s *libraryScreen) string {
 	title := "[" + s.mode.sectionTitle() + "]"
-	footer := " Tab/Shift+Tab  Up/Down  Esc  Enter "
 	if s.group != nil {
 		title = "[Книги: " + libraryDisplayText(displayOpenText(s.group.name)) + "]"
+	}
+	status := s.results.status
+	if status.SkippedINPXFiles > 0 || status.SkippedINPXRows > 0 {
+		title = fmt.Sprintf("[!] %s INPX: файлов %d, строк %d", title, status.SkippedINPXFiles, status.SkippedINPXRows)
+	}
+	return title
+}
+
+func drawLibraryResultsPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, width, height int) error {
+	title := libraryResultsTitle(s)
+	footer := " Tab/Shift+Tab  Up/Down  Esc  Enter "
+	if s.group != nil {
 		footer = " Up/Down  Esc  Enter "
 	}
 	view, err := dialogPane(g, libraryResultsView, title, footer, x, y, width, height,
@@ -706,12 +726,12 @@ func (r *reader) openLibraryResult(g *gocui.Gui) error {
 	if !ok {
 		return nil
 	}
-	opened, path, err := s.source.OpenWithPath(context.Background(), entry.ID)
+	opened, location, err := s.source.OpenWithLocation(context.Background(), entry.ID)
 	if err != nil {
 		s.openErr = err
 		return nil
 	}
-	if err := r.useBook(path, opened); err != nil {
+	if err := r.useBook(location, opened); err != nil {
 		s.openErr = err
 		return nil
 	}

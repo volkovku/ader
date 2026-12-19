@@ -17,6 +17,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"ader/internal/book"
 	"ader/internal/filelock"
 )
 
@@ -31,6 +32,7 @@ type event struct {
 	Type            string   `json:"type"`
 	BookID          string   `json:"book_id,omitempty"`
 	Path            string   `json:"path,omitempty"`
+	Member          string   `json:"member,omitempty"`
 	Author          *string  `json:"author,omitempty"`
 	Title           *string  `json:"title,omitempty"`
 	Position        *int     `json:"position,omitempty"`
@@ -56,6 +58,7 @@ type Session struct {
 // Startup contains the last book path and the reader's saved preferences.
 type Startup struct {
 	BookPath, ThemeID string
+	BookMember        string
 	ShowFilename      bool
 }
 
@@ -73,6 +76,7 @@ func readStartup(filename string, availableThemes []string) (Startup, error) {
 		switch {
 		case entry.Type == bookOpened:
 			state.BookPath = entry.Path
+			state.BookMember = entry.Member
 		case entry.Type == themeChanged && slices.Contains(availableThemes, entry.ThemeID):
 			state.ThemeID = entry.ThemeID
 		case entry.Type == fileViewChanged:
@@ -109,6 +113,7 @@ func recordEvent(filename string, entry event) error {
 // RecentBook describes a book and its last recorded progress.
 type RecentBook struct {
 	Path, Author, Title string
+	Member              string
 	ProgressPercent     *float64
 }
 
@@ -126,14 +131,15 @@ func recentBooks(filename string) ([]RecentBook, error) {
 		event
 		order int
 	}
-	opens := make(map[string]opening)
+	opens := make(map[book.Location]opening)
 	progress := make(map[string]*float64)
 	order := 0
 	zero := 0.0
 	err := readHistory(filename, func(entry event) {
 		switch entry.Type {
 		case bookOpened:
-			opens[entry.Path] = opening{entry, order}
+			location := book.Location{Path: entry.Path, Member: entry.Member}
+			opens[location] = opening{entry, order}
 			order++
 		case pageChanged:
 			if *entry.Position == 0 && entry.ProgressPercent == nil {
@@ -153,7 +159,7 @@ func recentBooks(filename string) ([]RecentBook, error) {
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].order > ordered[j].order })
 	recents := make([]RecentBook, 0, len(ordered))
 	for _, opened := range ordered {
-		recent := RecentBook{Path: opened.Path}
+		recent := RecentBook{Path: opened.Path, Member: opened.Member}
 		if opened.Author != nil {
 			recent.Author = *opened.Author
 		}
@@ -195,12 +201,12 @@ func readHistory(filename string, visit func(event)) error {
 }
 
 // OpenBook records a successful book open and returns the last saved position.
-func OpenBook(path, author, title string) (*Session, Position, error) {
+func OpenBook(location book.Location, author, title string) (*Session, Position, error) {
 	filename, err := historyPath()
 	if err != nil {
 		return nil, Position{}, err
 	}
-	return openBook(filename, path, author, title)
+	return openBook(filename, location, author, title)
 }
 
 func historyPath() (string, error) {
@@ -231,23 +237,30 @@ func historyPath() (string, error) {
 	return filepath.Join(base, "ader", "history.jsonl"), nil
 }
 
-func openBook(filename, path, author, title string) (*Session, Position, error) {
-	path, err := filepath.Abs(path)
+func openBook(filename string, location book.Location, author, title string) (*Session, Position, error) {
+	path, err := filepath.Abs(location.Path)
 	if err != nil {
 		return nil, Position{}, fmt.Errorf("resolve book path for history: %w", err)
 	}
+	location.Path = path
 	var bookID string
 	var position Position
 	err = updateJournal(filename, func(file *os.File) error {
 		var err error
-		bookID, position, err = replay(file, path)
+		bookID, position, err = replay(file, location)
 		if err != nil {
 			return fmt.Errorf("read history %q: %w", filename, err)
 		}
 		if bookID == "" {
-			bookID = fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
+			key := path
+			if location.Member != "" {
+				key = path + "\x00" + location.Member
+			}
+			bookID = fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 		}
-		return appendEvent(file, event{Type: bookOpened, BookID: bookID, Path: path, Author: &author, Title: &title})
+		return appendEvent(file, event{
+			Type: bookOpened, BookID: bookID, Path: path, Member: location.Member, Author: &author, Title: &title,
+		})
 	})
 	if err != nil {
 		return nil, Position{}, err
@@ -285,12 +298,12 @@ func lockJournal(filename string) (*os.File, error) {
 	return lock, nil
 }
 
-func replay(file *os.File, path string) (string, Position, error) {
+func replay(file *os.File, location book.Location) (string, Position, error) {
 	var bookID string
 	positions := make(map[string]Position)
 	err := readEvents(file, func(entry event) {
 		switch {
-		case entry.Type == bookOpened && entry.Path == path:
+		case entry.Type == bookOpened && entry.Path == location.Path && entry.Member == location.Member:
 			bookID = entry.BookID
 		case entry.Type == pageChanged:
 			positions[entry.BookID] = Position{Offset: *entry.Position, Row: entry.PositionRow}

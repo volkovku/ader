@@ -26,9 +26,12 @@ type Entry struct {
 
 // IndexStatus describes the last successful index.
 type IndexStatus struct {
-	Indexed   bool
-	BookCount int
-	IndexedAt time.Time
+	Indexed          bool
+	BookCount        int
+	IndexedAt        time.Time
+	INPX             bool
+	SkippedINPXFiles int
+	SkippedINPXRows  int
 }
 
 // Library searches and opens books from one catalog source and manages its index.
@@ -74,3 +77,5 @@ var ErrEntryNotFound = errors.New("library entry not found")
 
 // ErrInvalidDirectory indicates that a directory source has an invalid root.
 var ErrInvalidDirectory = errors.New("invalid library directory")
+
+var ErrInvalidINPX = errors.New("invalid INPX catalog")

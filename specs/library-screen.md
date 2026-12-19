@@ -4,6 +4,8 @@
 
 Enter on a registered directory library opens a centered modal occupying three quarters of the terminal width and height over the reader. A short search pane has the search modes embedded in its top border. A separate results pane fills the rest of the modal. The selected registry entry identifies one directory source for the lifetime of the screen.
 
+[INPX directory libraries](library-inpx.md) extends this screen with partial-index warnings and replaces `OpenWithPath` with `OpenWithLocation` so books inside a shared ZIP volume can be reopened independently.
+
 ## 2. Go contracts
 
 In module `ader`, package `ader/internal/library`, extend `Library` and implement the new search on `*Directory`. Add a directory-specific operation to support opening a result with its original path for the reading journal.

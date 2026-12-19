@@ -276,18 +276,19 @@ func (r *reader) selectBook(g *gocui.Gui) error {
 	if count == 0 {
 		return nil
 	}
-	var path string
+	var location book.Location
 	if d.tab == filesTab {
 		entry := d.files[list.selected]
 		if entry.directory {
 			d.browse(entry.path)
 			return nil
 		}
-		path = entry.path
+		location = book.Location{Path: entry.path}
 	} else {
-		path = d.recents[list.selected].Path
+		recent := d.recents[list.selected]
+		location = book.Location{Path: recent.Path, Member: recent.Member}
 	}
-	if err := r.loadBook(path); err != nil {
+	if err := r.loadBook(location); err != nil {
 		d.message = err.Error()
 		return nil
 	}
@@ -607,10 +608,20 @@ func (e fileEntry) displayTitle() string {
 	return e.name
 }
 
+func locationFallbackTitle(location book.Location) string {
+	if location.Member != "" {
+		if slash := strings.LastIndexByte(location.Member, '/'); slash >= 0 {
+			return location.Member[slash+1:]
+		}
+		return location.Member
+	}
+	return filepath.Base(location.Path)
+}
+
 func recentBookColumns(recent history.RecentBook, width int) (string, string, string) {
 	title := recent.Title
 	if title == "" {
-		title = filepath.Base(recent.Path)
+		title = locationFallbackTitle(book.Location{Path: recent.Path, Member: recent.Member})
 	}
 	if recent.Author != "" {
 		title = recent.Author + " · " + title

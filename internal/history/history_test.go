@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	bookpkg "ader/internal/book"
 )
 
 func TestBookHistory(t *testing.T) {
@@ -16,7 +18,7 @@ func TestBookHistory(t *testing.T) {
 	otherBook := filepath.Join(dir, "other.fb2")
 	const author, title = "Автор", "Название"
 
-	first, position, err := openBook(journal, book, author, title)
+	first, position, err := openBook(journal, bookpkg.Location{Path: book}, author, title)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +29,7 @@ func TestBookHistory(t *testing.T) {
 	if err := first.SavePosition(Position{Offset: 123}, 12.34); err != nil {
 		t.Fatal(err)
 	}
-	other, position, err := openBook(journal, otherBook, "", "")
+	other, position, err := openBook(journal, bookpkg.Location{Path: otherBook}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +40,7 @@ func TestBookHistory(t *testing.T) {
 	if err := other.SavePosition(Position{Offset: 456}, 45.6); err != nil {
 		t.Fatal(err)
 	}
-	reopened, position, err := openBook(journal, book, author, title)
+	reopened, position, err := openBook(journal, bookpkg.Location{Path: book}, author, title)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {
 	dir := t.TempDir()
 	journal := filepath.Join(dir, "history.jsonl")
 	book := filepath.Join(dir, "book.fb2")
-	session, _, err := openBook(journal, book, "", "")
+	session, _, err := openBook(journal, bookpkg.Location{Path: book}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +119,7 @@ func TestBookHistoryRecoversAfterInterruptedWrite(t *testing.T) {
 	if err := session.SavePosition(Position{Offset: 42}, 10); err != nil {
 		t.Fatal(err)
 	}
-	reopened, position, err := openBook(journal, book, "", "")
+	reopened, position, err := openBook(journal, bookpkg.Location{Path: book}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +142,7 @@ func TestReplayHistoryWithoutMetadataOrProgress(t *testing.T) {
 	if err := os.WriteFile(journal, []byte(olderEvents), 0600); err != nil {
 		t.Fatal(err)
 	}
-	session, position, err := openBook(journal, book, "Author", "Title")
+	session, position, err := openBook(journal, bookpkg.Location{Path: book}, "Author", "Title")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +178,7 @@ func TestReplaySkipsDamagedRecords(t *testing.T) {
 	if err := os.WriteFile(journal, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	session, position, err := openBook(journal, book, "", "")
+	session, position, err := openBook(journal, bookpkg.Location{Path: book}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,13 +194,13 @@ func TestLastBookPath(t *testing.T) {
 	if state, err := readStartup(journal, nil); err != nil || state != (Startup{}) {
 		t.Fatalf("missing journal returned %+v and error %v", state, err)
 	}
-	first, _, err := openBook(journal, filepath.Join(dir, "first.fb2"), "", "")
+	first, _, err := openBook(journal, bookpkg.Location{Path: filepath.Join(dir, "first.fb2")}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { first.Close() })
 	want := filepath.Join(dir, "second.fb2")
-	second, _, err := openBook(journal, want, "", "")
+	second, _, err := openBook(journal, bookpkg.Location{Path: want}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +236,7 @@ func TestRestoreConfirmedTheme(t *testing.T) {
 	}
 
 	book := filepath.Join(dir, "book.fb2")
-	session, _, err := openBook(journal, book, "", "")
+	session, _, err := openBook(journal, bookpkg.Location{Path: book}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,8 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | --- | --- |
 | Launch, import and logical book model | [Book input](book-input.md) |
 | Directory library and reindexing | [Directory library](library.md) |
+| INPX discovery, catalog indexing and ZIP-member reading | [INPX directory libraries](library-inpx.md) |
+| Opening books from 7z volumes, including repacked Flibusta collections | [7z volumes in INPX libraries](library-inpx-7z.md) |
 | Saved directory libraries | [Library registry](library-registry.md) |
 | Add Library input and library list in the book dialog | [Library registry UI](library-registry-ui.md) |
 | Library search, browsing author and series books, and opening books | [Library screen](library-screen.md) |
@@ -14,6 +16,8 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | Page layout, navigation and progress | [Reading session](reading-session.md) |
 | Typography, pagination and color | [Themes and typesetting](typesetting.md) |
 | Text preparation for speech synthesis | [Speech planning](speech-planning.md) |
+
+OMP workflow: [Protect Go tests during implementation](omp-dev-test-protection.md).
 
 The reader imports FB2, ZIP archives containing FB2, and EPUB. Plain text remains a product goal.
 
