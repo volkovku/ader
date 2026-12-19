@@ -6,6 +6,8 @@ Enter on a registered directory library opens a centered modal occupying three q
 
 [INPX directory libraries](library-inpx.md) extends this screen with partial-index warnings and replaces `OpenWithPath` with `OpenWithLocation` so books inside a shared ZIP volume can be reopened independently.
 
+[Library loading](library-loading.md) supersedes the first-query indexing behavior below: opening the screen starts indexing and displays an animated indicator while it runs.
+
 ## 2. Go contracts
 
 In module `ader`, package `ader/internal/library`, extend `Library` and implement the new search on `*Directory`. Add a directory-specific operation to support opening a result with its original path for the reading journal.

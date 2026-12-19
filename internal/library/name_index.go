@@ -171,7 +171,7 @@ func (directory *Directory) acquireIndexForName(ctx context.Context, name string
 	if key == "" {
 		return nil, "", ctx.Err()
 	}
-	index, err := directory.acquireIndex(ctx, false)
+	index, err := directory.acquireIndex(ctx, false, nil)
 	return index, key, err
 }
 

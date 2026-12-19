@@ -114,6 +114,7 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 	defer func() {
 		if r.libraryScreen != nil {
 			r.libraryScreen.cancelSearch()
+			r.libraryScreen.cancelIndex()
 		}
 	}()
 	g.InputEsc = true

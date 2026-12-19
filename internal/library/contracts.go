@@ -34,6 +34,18 @@ type IndexStatus struct {
 	SkippedINPXRows  int
 }
 
+type IndexStage uint8
+
+const (
+	IndexReadingINPX IndexStage = iota + 1
+	IndexBuilding
+)
+
+type IndexProgress struct {
+	Stage   IndexStage
+	Percent uint8 // Only meaningful for IndexReadingINPX; zero for IndexBuilding.
+}
+
 // Library searches and opens books from one catalog source and manages its index.
 type Library interface {
 	// ID returns the source's non-empty, stable identity.

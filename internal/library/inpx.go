@@ -151,29 +151,121 @@ func readINPX(ctx context.Context, filename string) ([]inpxEntry, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	return readINPXReader(ctx, file, info.Size())
+	return readINPXReader(ctx, file, info.Size(), nil)
 }
 
-func readINPXCatalog(ctx context.Context, root, filename string) ([]inpxEntry, int, error) {
+func openINPXCatalog(ctx context.Context, root, filename string) (*os.File, int64, error) {
 	file, err := openINPXRelative(ctx, root, filename)
+	if contextErr := ctx.Err(); contextErr != nil {
+		if file != nil {
+			file.Close()
+		}
+		return nil, 0, contextErr
+	}
+	if err != nil {
+		if file != nil {
+			file.Close()
+		}
+		return nil, 0, err
+	}
+	info, err := file.Stat()
+	if contextErr := ctx.Err(); contextErr != nil {
+		file.Close()
+		return nil, 0, contextErr
+	}
+	if err != nil {
+		file.Close()
+		return nil, 0, fmt.Errorf("stat INPX content %q: %w", filename, err)
+	}
+	if !info.Mode().IsRegular() {
+		file.Close()
+		return nil, 0, fmt.Errorf("INPX content path %q is not a regular file", filename)
+	}
+	return file, info.Size(), nil
+}
+
+func inpxReadBudgets(ctx context.Context, root string, files []string) ([]float64, float64, error) {
+	budgets := make([]float64, len(files))
+	var total float64
+	for index, filename := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		size, err := func() (float64, error) {
+			file, fileSize, err := openINPXCatalog(ctx, root, filename)
+			if contextErr := ctx.Err(); contextErr != nil {
+				if file != nil {
+					file.Close()
+				}
+				return 0, contextErr
+			}
+			if err != nil {
+				return 0, err
+			}
+			defer file.Close()
+			archive, err := zip.NewReader(contextReaderAt{ctx: ctx, reader: file}, fileSize)
+			if contextErr := ctx.Err(); contextErr != nil {
+				return 0, contextErr
+			}
+			if err != nil {
+				return 0, err
+			}
+			var size float64
+			for _, member := range archive.File {
+				if err := ctx.Err(); err != nil {
+					return 0, err
+				}
+				if !member.FileInfo().Mode().IsRegular() || !isEligibleINPXTable(member.Name) {
+					continue
+				}
+				size += float64(member.UncompressedSize64)
+			}
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+			return size, nil
+		}()
+		if contextErr := ctx.Err(); contextErr != nil {
+			return nil, 0, contextErr
+		}
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, 0, err
+			}
+			continue
+		}
+		budgets[index] = size
+		total += size
+	}
+	return budgets, total, nil
+}
+
+type contextReaderAt struct {
+	ctx    context.Context
+	reader io.ReaderAt
+}
+
+func (r contextReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.reader.ReadAt(p, off)
+	if ctxErr := r.ctx.Err(); ctxErr != nil {
+		return n, ctxErr
+	}
+	return n, err
+}
+
+func readINPXCatalog(ctx context.Context, root, filename string, readBytes func(int)) ([]inpxEntry, int, error) {
+	file, size, err := openINPXCatalog(ctx, root, filename)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, 0, contextErr
-	}
-	if err != nil {
-		return nil, 0, fmt.Errorf("stat INPX content %q: %w", filename, err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, 0, fmt.Errorf("INPX content path %q is not a regular file", filename)
-	}
-	return readINPXReader(ctx, file, info.Size())
+	return readINPXReader(ctx, file, size, readBytes)
 }
 
-func readINPXReader(ctx context.Context, reader io.ReaderAt, size int64) ([]inpxEntry, int, error) {
+func readINPXReader(ctx context.Context, reader io.ReaderAt, size int64, readBytes func(int)) ([]inpxEntry, int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
@@ -269,7 +361,7 @@ func readINPXReader(ctx context.Context, reader io.ReaderAt, size int64) ([]inpx
 				return nil, 0, fmt.Errorf("table %q: %w", table.Name, err)
 			}
 		}
-		tableEntries, tableSkipped, err := readINPXTable(ctx, table, schema, volumePath)
+		tableEntries, tableSkipped, err := readINPXTable(ctx, table, schema, volumePath, readBytes)
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, 0, contextErr
 		}
@@ -303,7 +395,20 @@ func inpxTableVolume(name string) (string, error) {
 	return cleanINPXPath(replaced, false)
 }
 
-func readINPXTable(ctx context.Context, table *zip.File, schema inpxSchema, volumePath string) ([]inpxEntry, int, error) {
+type inpxProgressReader struct {
+	io.Reader
+	readBytes func(int)
+}
+
+func (reader inpxProgressReader) Read(p []byte) (int, error) {
+	n, err := reader.Reader.Read(p)
+	if n > 0 && reader.readBytes != nil {
+		reader.readBytes(n)
+	}
+	return n, err
+}
+
+func readINPXTable(ctx context.Context, table *zip.File, schema inpxSchema, volumePath string, readBytes func(int)) ([]inpxEntry, int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
@@ -327,7 +432,11 @@ func readINPXTable(ctx context.Context, table *zip.File, schema inpxSchema, volu
 	}
 	defer closeReader()
 
-	scanner := bufio.NewScanner(reader)
+	var source io.Reader = reader
+	if readBytes != nil {
+		source = inpxProgressReader{Reader: reader, readBytes: readBytes}
+	}
+	scanner := bufio.NewScanner(source)
 	scanner.Buffer(make([]byte, 64*1024), inpxLineLimit+1)
 	var entries []inpxEntry
 	skipped := 0
@@ -666,14 +775,61 @@ func inpxMissingVolumesError(root, firstPath, secondPath, member string, err err
 	}
 }
 
-func (directory *Directory) scanINPX(ctx context.Context, files []string, index *directoryIndex) error {
+func (directory *Directory) scanINPX(ctx context.Context, files []string, index *directoryIndex, report func(IndexProgress)) error {
 	var failures []error
 	readable := 0
-	for _, filename := range files {
+	var budgets []float64
+	var total float64
+	if report != nil {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		entries, skipped, err := readINPXCatalog(ctx, directory.root, filename)
+		report(IndexProgress{Stage: IndexReadingINPX, Percent: 0})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var err error
+		budgets, total, err = inpxReadBudgets(ctx, directory.root, files)
+		if contextErr := ctx.Err(); contextErr != nil {
+			return contextErr
+		}
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			budgets = make([]float64, len(files))
+			total = 0
+		}
+	}
+	lastPercent := 0
+	completed := 0.0
+	reportPercent := func(percent int) {
+		if report == nil || percent <= lastPercent || ctx.Err() != nil {
+			return
+		}
+		lastPercent = percent
+		report(IndexProgress{Stage: IndexReadingINPX, Percent: uint8(percent)})
+	}
+	for archiveIndex, filename := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var readBytes func(int)
+		base := completed
+		budget := 0.0
+		if report != nil && total > 0 {
+			budget = budgets[archiveIndex]
+			archiveBytes := 0.0
+			readBytes = func(n int) {
+				if n <= 0 {
+					return
+				}
+				archiveBytes += float64(n)
+				used := min(archiveBytes, budget)
+				reportPercent(min(99, int(100*(base+used)/total)))
+			}
+		}
+		entries, skipped, err := readINPXCatalog(ctx, directory.root, filename, readBytes)
 		if contextErr := ctx.Err(); contextErr != nil {
 			return contextErr
 		}
@@ -683,32 +839,49 @@ func (directory *Directory) scanINPX(ctx context.Context, files []string, index 
 			}
 			index.status.SkippedINPXFiles++
 			failures = append(failures, fmt.Errorf("%s: %w", filename, err))
-			continue
+		} else {
+			readable++
+			index.status.SkippedINPXRows += skipped
+			for _, entry := range entries {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				key := entry.location.Path
+				if entry.location.Member != "" {
+					key += "\x00" + entry.location.Member
+				}
+				if _, duplicate := index.keys[key]; duplicate {
+					continue
+				}
+				index.keys[key] = entry.inferredVolume
+				index.entries = append(index.entries, Entry{
+					ID:       EntryID{Source: directory.id, Key: key},
+					Metadata: entry.metadata,
+				})
+			}
 		}
-		readable++
-		index.status.SkippedINPXRows += skipped
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			key := entry.location.Path
-			if entry.location.Member != "" {
-				key += "\x00" + entry.location.Member
-			}
-			if _, duplicate := index.keys[key]; duplicate {
-				continue
-			}
-			index.keys[key] = entry.inferredVolume
-			index.entries = append(index.entries, Entry{
-				ID:       EntryID{Source: directory.id, Key: key},
-				Metadata: entry.metadata,
-			})
+		if report != nil && total > 0 {
+			completed = base + budget
+			reportPercent(min(99, int(100*completed/total)))
 		}
 	}
 	if readable == 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidINPX, errors.Join(failures...))
 	}
 	index.status.INPX = true
+	if report != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		report(IndexProgress{Stage: IndexReadingINPX, Percent: 100})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		report(IndexProgress{Stage: IndexBuilding, Percent: 0})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

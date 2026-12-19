@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -21,6 +22,11 @@ const (
 	librarySearchDelay     = 180 * time.Millisecond
 	libraryScreenMinWidth  = 12
 	libraryScreenMinHeight = 7
+)
+
+const (
+	libraryLoadingFrames   = "|/-\\"
+	libraryLoadingInterval = 120 * time.Millisecond
 )
 
 type librarySearchMode int
@@ -57,6 +63,14 @@ type libraryGroupView struct {
 	parentSelection openList
 }
 
+type libraryLoading struct {
+	cancel   context.CancelFunc
+	timer    *time.Timer
+	frame    int
+	progress atomic.Uint32
+	sweep    uint64
+}
+
 type libraryScreen struct {
 	source    libraryScreenSource
 	entry     library.RegistryEntry
@@ -69,6 +83,74 @@ type libraryScreen struct {
 	pending   bool
 	timer     *time.Timer
 	cancel    context.CancelFunc
+	loading   *libraryLoading
+	indexErr  error
+}
+
+func (s *libraryScreen) startIndex(reindex func(context.Context, func(library.IndexProgress)) error, enqueue func(func())) {
+	if enqueue == nil {
+		enqueue = func(func()) {}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	loading := &libraryLoading{cancel: cancel}
+	s.loading = loading
+	s.indexErr = nil
+	s.scheduleLoadingFrame(ctx, loading, enqueue)
+	report := func(progress library.IndexProgress) {
+		loading.progress.Store(uint32(progress.Stage)<<8 | uint32(progress.Percent))
+	}
+	go func() {
+		err := reindex(ctx, report)
+		if ctx.Err() != nil {
+			return
+		}
+		enqueue(func() {
+			if s.loading != loading || ctx.Err() != nil {
+				return
+			}
+			s.cancelIndex()
+			if err != nil {
+				s.indexErr = err
+				return
+			}
+			s.scheduleSearch(enqueue)
+		})
+	}()
+}
+
+func (s *libraryScreen) scheduleLoadingFrame(ctx context.Context, loading *libraryLoading, enqueue func(func())) {
+	if enqueue == nil {
+		enqueue = func(func()) {}
+	}
+	loading.timer = time.AfterFunc(libraryLoadingInterval, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		enqueue(func() {
+			if s.loading != loading || ctx.Err() != nil {
+				return
+			}
+			loading.frame = (loading.frame + 1) % len(libraryLoadingFrames)
+			loading.sweep++
+			s.scheduleLoadingFrame(ctx, loading, enqueue)
+		})
+	})
+}
+
+func (s *libraryScreen) cancelIndex() {
+	loading := s.loading
+	if loading == nil {
+		return
+	}
+	if loading.timer != nil {
+		loading.timer.Stop()
+		loading.timer = nil
+	}
+	if loading.cancel != nil {
+		loading.cancel()
+		loading.cancel = nil
+	}
+	s.loading = nil
 }
 
 func searchLibrary(ctx context.Context, source libraryScreenSource, mode librarySearchMode, query string) librarySearchResult {
@@ -155,7 +237,7 @@ func (s *libraryScreen) switchMode(step int) {
 }
 
 func (s *libraryScreen) scheduleSearch(enqueue func(func())) {
-	if s.group != nil {
+	if s.group != nil || s.loading != nil || s.indexErr != nil {
 		return
 	}
 	s.clearResults()
@@ -217,7 +299,7 @@ func (s *libraryScreen) bookMode() bool {
 }
 
 func (s *libraryScreen) resultCount() int {
-	if s.pending || s.results.err != nil {
+	if s.loading != nil || s.indexErr != nil || s.pending || s.results.err != nil {
 		return 0
 	}
 	if s.bookMode() {
@@ -227,7 +309,7 @@ func (s *libraryScreen) resultCount() int {
 }
 
 func (s *libraryScreen) selectedBook() (library.Entry, bool) {
-	if s.pending || s.results.err != nil || !s.bookMode() {
+	if s.loading != nil || s.indexErr != nil || s.pending || s.results.err != nil || !s.bookMode() {
 		return library.Entry{}, false
 	}
 	if s.selection.selected < 0 || s.selection.selected >= len(s.results.books) {
@@ -237,7 +319,7 @@ func (s *libraryScreen) selectedBook() (library.Entry, bool) {
 }
 
 func (s *libraryScreen) openGroup(enqueue func(func())) {
-	if s == nil || s.group != nil || s.pending || s.results.err != nil ||
+	if s == nil || s.group != nil || s.loading != nil || s.indexErr != nil || s.pending || s.results.err != nil ||
 		(s.mode != librarySearchAuthors && s.mode != librarySearchSeries) {
 		return
 	}
@@ -340,11 +422,14 @@ func (r *reader) openLibraryScreen(g *gocui.Gui) error {
 		}
 	}
 	d.message = ""
-	r.libraryScreen = &libraryScreen{source: directory, entry: entry}
+	s := &libraryScreen{source: directory, entry: entry}
+	r.libraryScreen = s
 	if g == nil {
 		return nil
 	}
+	s.startIndex(directory.ReindexWithProgress, libraryEnqueue(g))
 	if err := r.drawLibraryScreen(g, r.activeTheme()); err != nil {
+		s.cancelIndex()
 		r.libraryScreen = nil
 		return err
 	}
@@ -357,6 +442,7 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 		return nil
 	}
 	s.cancelSearch()
+	s.cancelIndex()
 	r.libraryScreen = nil
 	if g == nil {
 		return nil
@@ -647,19 +733,86 @@ func drawLibraryResultsPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, w
 		return err
 	}
 	frame.ClipWideUnderlay = true
-	drawLibraryResults(view, s)
+	drawLibraryResults(view, s, theme.FocusColor)
 	return nil
 }
 
-func drawLibraryResults(view *gocui.View, s *libraryScreen) {
+func libraryLoadingLine(columns, frame int, sweep uint64, progress library.IndexProgress, accent gocui.Attribute) (text string, cells int) {
+	frames := []rune(libraryLoadingFrames)
+	glyph := frames[frame%len(frames)]
+	label := "Loading"
+	fits := func(candidate string) bool {
+		return 2+utf8.RuneCountInString(candidate) <= columns
+	}
+	switch progress.Stage {
+	case library.IndexReadingINPX:
+		percent := int(progress.Percent)
+		full := fmt.Sprintf("Reading INPX %d%%", percent)
+		medium := fmt.Sprintf("Read %d%%", percent)
+		switch {
+		case fits(full):
+			label = full
+		case fits(medium):
+			label = medium
+		default:
+			label = fmt.Sprintf("Read%d%%", percent)
+		}
+	case library.IndexBuilding:
+		if fits("Indexing…") {
+			label = "Indexing…"
+		} else {
+			label = "Index…"
+		}
+	}
+	labelRunes := []rune(label)
+	labelCells := len(labelRunes)
+	start := int(sweep%uint64(labelCells+1)) - 1
+	var styled strings.Builder
+	accentActive := false
+	for index, ch := range labelRunes {
+		wantAccent := index >= start && index < start+2
+		if wantAccent && !accentActive {
+			fmt.Fprintf(&styled, "\x1b[38;5;%dm", accent-1)
+			accentActive = true
+		} else if !wantAccent && accentActive {
+			styled.WriteString("\x1b[39m")
+			accentActive = false
+		}
+		styled.WriteRune(ch)
+	}
+	if accentActive {
+		styled.WriteString("\x1b[39m")
+	}
+	prefix := string(glyph) + " "
+	return prefix + styled.String(), utf8.RuneCountInString(prefix) + labelCells
+}
+
+func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribute) {
 	columns, rows := view.Size()
 	if columns <= 0 || rows <= 0 {
+		return
+	}
+	if s.loading != nil {
+		value := s.loading.progress.Load()
+		progress := library.IndexProgress{
+			Stage:   library.IndexStage(value >> 8),
+			Percent: uint8(value & 0xff),
+		}
+		line, cells := libraryLoadingLine(columns, s.loading.frame, s.loading.sweep, progress, accent)
+		column := max(0, (columns-cells)/2)
+		row := max(0, (rows-1)/2)
+		if row > 0 {
+			fmt.Fprint(view, strings.Repeat(" \n", row))
+		}
+		fmt.Fprintln(view, strings.Repeat(" ", column)+line)
 		return
 	}
 	contentWidth := max(0, columns-2)
 	var lines []string
 	errorText := ""
-	if s.results.err != nil {
+	if s.indexErr != nil {
+		errorText = s.indexErr.Error()
+	} else if s.results.err != nil {
 		errorText = s.results.err.Error()
 	} else if s.openErr != nil {
 		errorText = s.openErr.Error()

@@ -78,7 +78,7 @@ func (directory *Directory) Search(ctx context.Context, query string) ([]Entry, 
 	if query == "" {
 		return nil, ctx.Err()
 	}
-	index, err := directory.acquireIndex(ctx, false)
+	index, err := directory.acquireIndex(ctx, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (directory *Directory) SearchTitles(ctx context.Context, query string) ([]E
 	if query == "" {
 		return nil, ctx.Err()
 	}
-	index, err := directory.acquireIndex(ctx, false)
+	index, err := directory.acquireIndex(ctx, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (directory *Directory) OpenWithLocation(ctx context.Context, id EntryID) (*
 	if id.Source != directory.id || id.Key == "" {
 		return nil, book.Location{}, notFound()
 	}
-	index, err := directory.acquireIndex(ctx, false)
+	index, err := directory.acquireIndex(ctx, false, nil)
 	if err != nil {
 		return nil, book.Location{}, err
 	}
@@ -177,7 +177,12 @@ func (directory *Directory) Open(ctx context.Context, id EntryID) (*book.Book, e
 
 // Reindex refreshes the directory index.
 func (directory *Directory) Reindex(ctx context.Context) error {
-	_, err := directory.acquireIndex(ctx, true)
+	_, err := directory.acquireIndex(ctx, true, nil)
+	return err
+}
+
+func (directory *Directory) ReindexWithProgress(ctx context.Context, report func(IndexProgress)) error {
+	_, err := directory.acquireIndex(ctx, true, report)
 	return err
 }
 
@@ -191,7 +196,7 @@ func (directory *Directory) Status() IndexStatus {
 	return directory.index.status
 }
 
-func (directory *Directory) acquireIndex(ctx context.Context, refresh bool) (*directoryIndex, error) {
+func (directory *Directory) acquireIndex(ctx context.Context, refresh bool, report func(IndexProgress)) (*directoryIndex, error) {
 	for {
 		directory.mu.Lock()
 		if err := ctx.Err(); err != nil {
@@ -215,7 +220,7 @@ func (directory *Directory) acquireIndex(ctx context.Context, refresh bool) (*di
 		directory.indexing = make(chan struct{})
 		directory.mu.Unlock()
 
-		index, err := directory.scan(ctx)
+		index, err := directory.scan(ctx, report)
 
 		directory.mu.Lock()
 		if contextErr := ctx.Err(); contextErr != nil {
@@ -235,7 +240,7 @@ func (directory *Directory) acquireIndex(ctx context.Context, refresh bool) (*di
 	}
 }
 
-func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
+func (directory *Directory) scan(ctx context.Context, report func(IndexProgress)) (*directoryIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -266,7 +271,7 @@ func (directory *Directory) scan(ctx context.Context) (*directoryIndex, error) {
 
 	index := &directoryIndex{keys: make(map[string]bool)}
 	if len(inpxFiles) != 0 {
-		if err := directory.scanINPX(ctx, inpxFiles, index); err != nil {
+		if err := directory.scanINPX(ctx, inpxFiles, index, report); err != nil {
 			return nil, err
 		}
 	} else {
