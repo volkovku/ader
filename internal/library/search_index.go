@@ -564,24 +564,22 @@ func (postings searchPostings) visitBitmap(ctx context.Context, visit func(int) 
 	return ctx.Err()
 }
 
-func (index *searchIndex) searchOrdered(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, error) {
-	if order == BookOrderSource {
-		return index.search(ctx, query)
-	}
+func (index *searchIndex) searchOrdered(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, int, error) {
 	return index.searchWithOrder(ctx, query, entries, order)
 }
 
 func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int, error) {
-	return index.searchWithOrder(ctx, query, nil, BookOrderSource)
+	offsets, _, err := index.searchWithOrder(ctx, query, nil, BookOrderSource)
+	return offsets, err
 }
 
-func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, error) {
+func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, int, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	termCount := len(query.terms)
 	if termCount == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	sourceOrder := order == BookOrderSource
 	termMatches := make([]map[int]uint8, termCount)
@@ -590,21 +588,21 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 	smallestPostings := 0
 	for termIndex, term := range query.terms {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		matches, err := index.wordMatches(ctx, term, query.lastPrefix && termIndex == termCount-1)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if len(matches) == 0 {
-			return nil, nil
+			return nil, 0, nil
 		}
 		termMatches[termIndex] = matches
 		minCost := int(unmatchedSearchCost)
 		postingsTotal := 0
 		for wordID, cost := range matches {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			if sourceOrder && int(cost) < minCost {
 				minCost = int(cost)
@@ -613,7 +611,7 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 		}
 		if sourceOrder {
 			if minCost == int(unmatchedSearchCost) {
-				return nil, nil
+				return nil, 0, nil
 			}
 			lowerBound += minCost
 		}
@@ -628,7 +626,7 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 		for i, term := range query.terms {
 			if i&255 == 0 {
 				if err := ctx.Err(); err != nil {
-					return nil, err
+					return nil, 0, err
 				}
 			}
 			if wordID, found := index.wordIDs[term]; found {
@@ -643,6 +641,7 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 	feasibility := &searchFeasibilityScratch{}
 	var best []searchScore
 	var ordered []orderedBookCandidate
+	matchTotal := 0
 	columns := make([]searchColumn, 0)
 	termSeen := make([]bool, termCount)
 	var searchErr error
@@ -769,6 +768,7 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 		if !feasible {
 			return true
 		}
+		matchTotal++
 		entry := entries[document.entryIndex]
 		entryKey, err := buildBookOrderKey(ctx, entry, order)
 		if err != nil {
@@ -779,52 +779,52 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 		return true
 	})
 	if searchErr != nil {
-		return nil, searchErr
+		return nil, 0, searchErr
 	}
 	if visitErr != nil {
-		return nil, visitErr
+		return nil, 0, visitErr
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !sourceOrder {
 		if err := sortOrderedBookCandidates(ctx, ordered); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		offsets := make([]int, len(ordered))
 		for i, candidate := range ordered {
 			if i&255 == 0 {
 				if err := ctx.Err(); err != nil {
-					return nil, err
+					return nil, 0, err
 				}
 			}
 			offsets[i] = candidate.offset
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		return offsets, nil
+		return offsets, matchTotal, nil
 	}
 	slices.SortFunc(best, compareSearchScores)
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	offsets := make([]int, len(best))
 	for i, score := range best {
 		if i&255 == 0 {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 		offsets[i] = index.documents[score.documentID].entryIndex
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return offsets, nil
+	return offsets, len(offsets), nil
 }
 
 func (index *searchIndex) phraseRank(ctx context.Context, document searchDocument, exactIDs []int, termMatches []map[int]uint8, minCost int) (int, error) {

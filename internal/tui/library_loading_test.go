@@ -23,7 +23,7 @@ func libraryLoadingSource(log *libraryScreenCallLog, books []library.Entry) libr
 			return []string{query}, nil
 		}
 	}
-	findBooks := func(_ context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+	findBooks := func(_ context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 		switch scope {
 		case library.BookScopeAll:
 			log.add("all:" + text)
@@ -36,7 +36,7 @@ func libraryLoadingSource(log *libraryScreenCallLog, books []library.Entry) libr
 		default:
 			log.add(fmt.Sprintf("unknown-scope-%d:%s", scope, text))
 		}
-		return books, nil
+		return books, len(books), nil
 	}
 	return libraryScreenSourceStub{
 		findBooks: findBooks,
@@ -438,8 +438,8 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if top := libraryFormRow(resultsFrame, 0); !strings.Contains(top, "[!] [Books] INPX: 1 files, 2 rows skipped") {
-		t.Errorf("results frame after successful search = %q, want English INPX warning", top)
+	if top := libraryFormRow(resultsFrame, 0); !strings.Contains(top, "[!] [Books] 1 INPX: 1 files, 2 rows skipped") {
+		t.Errorf("results frame after successful search = %q, want counted English INPX warning", top)
 	}
 
 	oldTick()

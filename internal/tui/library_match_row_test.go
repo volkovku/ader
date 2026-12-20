@@ -460,9 +460,9 @@ func newMatchWorkflowSource() (*matchWorkflowSource, libraryScreenSourceStub) {
 		}
 	}
 	stub := libraryScreenSourceStub{
-		findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+		findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 			reply := request(matchWorkflowCall{kind: "books", ctx: ctx, text: text, scope: scope, order: order})
-			return reply.books, reply.err
+			return reply.books, len(reply.books), reply.err
 		},
 		author: func(ctx context.Context, query string) ([]string, error) {
 			reply := request(matchWorkflowCall{kind: "authors", ctx: ctx, text: query})

@@ -119,12 +119,14 @@ func (directory *Directory) SearchSeries(ctx context.Context, query string) ([]s
 
 // BooksByAuthor returns the author's books in title order.
 func (directory *Directory) BooksByAuthor(ctx context.Context, name string) ([]Entry, error) {
-	return directory.FindBooks(ctx, name, BookScopeAuthor, BookOrderSource)
+	entries, _, err := directory.FindBooks(ctx, name, BookScopeAuthor, BookOrderSource)
+	return entries, err
 }
 
 // BooksBySeries returns the series' books in series number order.
 func (directory *Directory) BooksBySeries(ctx context.Context, name string) ([]Entry, error) {
-	return directory.FindBooks(ctx, name, BookScopeSeries, BookOrderSource)
+	entries, _, err := directory.FindBooks(ctx, name, BookScopeSeries, BookOrderSource)
+	return entries, err
 }
 
 func (directory *Directory) searchNames(ctx context.Context, query string, series bool) ([]string, error) {

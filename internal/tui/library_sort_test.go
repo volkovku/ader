@@ -51,19 +51,19 @@ func newLibrarySortTestSource() *librarySortTestSource {
 
 func (s *librarySortTestSource) stub() libraryScreenSourceStub {
 	return libraryScreenSourceStub{
-		findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+		findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 			request := librarySortRequest{ctx: ctx, text: text, scope: scope, order: order}
 			s.calls <- request
 			select {
 			case reply := <-s.replies:
 				s.finished <- request
 				if ctx.Err() != nil {
-					return nil, ctx.Err()
+					return nil, 0, ctx.Err()
 				}
-				return reply.books, reply.err
+				return reply.books, len(reply.books), reply.err
 			case <-ctx.Done():
 				s.finished <- request
-				return nil, ctx.Err()
+				return nil, 0, ctx.Err()
 			}
 		},
 		author: func(_ context.Context, query string) ([]string, error) {
@@ -193,7 +193,7 @@ type librarySortRecordingSource struct {
 	calls []librarySortRequest
 }
 
-func (s *librarySortRecordingSource) FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+func (s *librarySortRecordingSource) FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 	s.mu.Lock()
 	s.calls = append(s.calls, librarySortRequest{ctx: ctx, text: text, scope: scope, order: order})
 	s.mu.Unlock()

@@ -21,14 +21,14 @@ import (
 )
 
 type libraryScreenSourceStub struct {
-	findBooks func(context.Context, string, library.BookScope, library.BookOrder) ([]library.Entry, error)
+	findBooks func(context.Context, string, library.BookScope, library.BookOrder) ([]library.Entry, int, error)
 	author    func(context.Context, string) ([]string, error)
 	series    func(context.Context, string) ([]string, error)
 	open      func(context.Context, library.EntryID) (*book.Book, book.Location, error)
 	status    func() library.IndexStatus
 }
 
-func (s libraryScreenSourceStub) FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+func (s libraryScreenSourceStub) FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 	return s.findBooks(ctx, text, scope, order)
 }
 
@@ -59,15 +59,15 @@ func TestTC04_LibraryScreenSearchModes(t *testing.T) {
 	const order = library.BookOrderSeries
 	var calls []string
 	source := libraryScreenSourceStub{
-		findBooks: func(_ context.Context, q string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+		findBooks: func(_ context.Context, q string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 			calls = append(calls, fmt.Sprintf("books:%s:%d:%d", q, scope, order))
 			switch scope {
 			case library.BookScopeAll:
-				return general, nil
+				return general, len(general), nil
 			case library.BookScopeTitle:
-				return titles, nil
+				return titles, len(titles), nil
 			default:
-				return nil, fmt.Errorf("unexpected book scope %d", scope)
+				return nil, 0, fmt.Errorf("unexpected book scope %d", scope)
 			}
 		},
 		author: func(_ context.Context, q string) ([]string, error) {
@@ -88,15 +88,15 @@ func TestTC04_LibraryScreenSearchModes(t *testing.T) {
 		call    string
 		result  librarySearchResult
 	}{
-		{0, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general}},
+		{0, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general, total: len(general)}},
 		{1, librarySearchAuthors, "Authors", "authors:" + query, librarySearchResult{names: authors}},
 		{1, librarySearchSeries, "Series", "series:" + query, librarySearchResult{names: series}},
-		{1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles}},
-		{1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general}},
-		{-1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles}},
+		{1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles, total: len(titles)}},
+		{1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general, total: len(general)}},
+		{-1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles, total: len(titles)}},
 		{-1, librarySearchSeries, "Series", "series:" + query, librarySearchResult{names: series}},
 		{-1, librarySearchAuthors, "Authors", "authors:" + query, librarySearchResult{names: authors}},
-		{-1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general}},
+		{-1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general, total: len(general)}},
 	} {
 		if tc.step != 0 {
 			screen.switchMode(tc.step)
@@ -143,11 +143,12 @@ func TestTC05_LibraryScreenDiscardsStaleSearches(t *testing.T) {
 		query: "С",
 		results: librarySearchResult{
 			books: []library.Entry{oldBook},
+			total: 2,
 			err:   searchErr,
 		},
 		selection: openList{selected: 3, top: 2},
 		source: libraryScreenSourceStub{
-			findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+			findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 				if scope != library.BookScopeAll || order != library.BookOrderAuthor {
 					t.Errorf("book search scope=%d order=%d, want all and author default", scope, order)
 				}
@@ -157,7 +158,7 @@ func TestTC05_LibraryScreenDiscardsStaleSearches(t *testing.T) {
 				case <-release:
 				}
 				// Return a result even when canceled so the screen must discard it.
-				return []library.Entry{oldBook}, nil
+				return []library.Entry{oldBook}, 2, nil
 			},
 			author: func(_ context.Context, query string) ([]string, error) {
 				authorCalls <- query
@@ -693,7 +694,7 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 			mode:    mode,
 			order:   libraryDefaultOrder,
 			query:   "query",
-			results: librarySearchResult{books: books, names: names},
+			results: librarySearchResult{books: books, names: names, total: len(books)},
 		}
 	}
 
@@ -702,8 +703,15 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				screen := topLevelScreen(tc.mode, tc.books, tc.names)
 				wantPrefix := "╭[" + tc.section + "] Limit: 500"
-				if got := renderTitle(t, screen); !strings.HasPrefix(got, wantPrefix) {
+				if tc.books != nil {
+					wantPrefix = "╭[Books] 500"
+				}
+				got := renderTitle(t, screen)
+				if !strings.HasPrefix(got, wantPrefix) {
 					t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
+				}
+				if tc.books != nil && strings.Contains(got, "Limit:") {
+					t.Errorf("book results frame = %q, must not show Limit: 500", got)
 				}
 			})
 		}
@@ -723,6 +731,9 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 				screen := topLevelScreen(tc.mode, books, names)
 				got := renderTitle(t, screen)
 				wantPrefix := "╭[" + tc.section + "]"
+				if tc.books != nil {
+					wantPrefix = "╭[Books] 499"
+				}
 				if !strings.HasPrefix(got, wantPrefix) {
 					t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
 				}
@@ -739,6 +750,9 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 				screen := topLevelScreen(tc.mode, tc.books, tc.names)
 				screen.results.status = warning
 				wantPrefix := fmt.Sprintf("╭[!] [%s] Limit: 500 INPX: 1 files, 2 rows skipped", tc.section)
+				if tc.books != nil {
+					wantPrefix = "╭[!] [Books] 500 INPX: 1 files, 2 rows skipped"
+				}
 				if got := renderTitle(t, screen); !strings.HasPrefix(got, wantPrefix) {
 					t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
 				}
@@ -750,7 +764,7 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 		screen := topLevelScreen(librarySearchAll, booksBelowLimit, nil)
 		screen.results.status = warning
 		got := renderTitle(t, screen)
-		if wantPrefix := "╭[!] [Books] INPX: 1 files, 2 rows skipped"; !strings.HasPrefix(got, wantPrefix) {
+		if wantPrefix := "╭[!] [Books] 499 INPX: 1 files, 2 rows skipped"; !strings.HasPrefix(got, wantPrefix) {
 			t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
 		}
 		if strings.Contains(got, "Limit: 500") {
@@ -766,9 +780,9 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 			status library.IndexStatus
 			want   string
 		}{
-			{name: "500 rows", mode: librarySearchAuthors, count: library.SearchResultLimit, want: "╭[Books: Group]"},
-			{name: "more than 500 rows", mode: librarySearchSeries, count: library.SearchResultLimit + 20, want: "╭[Books: Group]"},
-			{name: "with INPX warning", mode: librarySearchAuthors, count: library.SearchResultLimit + 20, status: warning, want: "╭[!] [Books: Group] INPX: 1 files, 2 rows skipped"},
+			{name: "500 rows", mode: librarySearchAuthors, count: library.SearchResultLimit, want: "╭[Books: Group] 500"},
+			{name: "more than 500 rows", mode: librarySearchSeries, count: library.SearchResultLimit + 20, want: "╭[Books: Group] 520"},
+			{name: "with INPX warning", mode: librarySearchAuthors, count: library.SearchResultLimit + 20, status: warning, want: "╭[!] [Books: Group] 520 INPX: 1 files, 2 rows skipped"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				screen := &libraryScreen{
@@ -816,6 +830,9 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 					}
 					if strings.Contains(got, "Limit:") {
 						t.Errorf("results frame = %q, must not show a limit while pending or errored", got)
+					}
+					if tc.books != nil && strings.Contains(got, " 500") {
+						t.Errorf("results frame = %q, must not show a book count while pending or errored", got)
 					}
 				})
 			}
@@ -870,21 +887,23 @@ func libraryScreenTestSource(
 			return nil, nil
 		}
 	}
-	findBooks := func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+	findBooks := func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 		switch scope {
 		case library.BookScopeAll:
 			log.add("search-all:" + text)
-			return nil, nil
+			return nil, 0, nil
 		case library.BookScopeTitle:
 			log.add("search-titles:" + text)
-			return nil, nil
+			return nil, 0, nil
 		case library.BookScopeAuthor:
-			return lookupMethod("author")(ctx, text)
+			entries, err := lookupMethod("author")(ctx, text)
+			return entries, len(entries), err
 		case library.BookScopeSeries:
-			return lookupMethod("series")(ctx, text)
+			entries, err := lookupMethod("series")(ctx, text)
+			return entries, len(entries), err
 		default:
 			log.add(fmt.Sprintf("unknown-scope-%d:%s", scope, text))
-			return nil, nil
+			return nil, 0, nil
 		}
 	}
 	return libraryScreenSourceStub{

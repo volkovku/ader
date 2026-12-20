@@ -40,7 +40,7 @@ const (
 )
 
 type libraryScreenSource interface {
-	FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error)
+	FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error)
 	SearchAuthors(ctx context.Context, query string) ([]string, error)
 	SearchSeries(ctx context.Context, query string) ([]string, error)
 	OpenWithLocation(ctx context.Context, id library.EntryID) (*book.Book, book.Location, error)
@@ -50,6 +50,7 @@ type libraryScreenSource interface {
 type librarySearchResult struct {
 	books             []library.Entry
 	names             []string
+	total             int
 	err               error
 	status            library.IndexStatus
 	bookLabels        []library.BookLabel
@@ -168,11 +169,11 @@ func searchLibrary(ctx context.Context, source libraryScreenSource, mode library
 		names, err := source.SearchSeries(ctx, query)
 		result = librarySearchResult{names: names, err: err}
 	case librarySearchTitles:
-		books, err := source.FindBooks(ctx, query, library.BookScopeTitle, order)
-		result = librarySearchResult{books: books, err: err}
+		books, total, err := source.FindBooks(ctx, query, library.BookScopeTitle, order)
+		result = librarySearchResult{books: books, total: total, err: err}
 	default:
-		books, err := source.FindBooks(ctx, query, library.BookScopeAll, order)
-		result = librarySearchResult{books: books, err: err}
+		books, total, err := source.FindBooks(ctx, query, library.BookScopeAll, order)
+		result = librarySearchResult{books: books, total: total, err: err}
 	}
 	if result.err == nil && ctx.Err() == nil {
 		result.status = source.Status()
@@ -274,8 +275,8 @@ func (s *libraryScreen) requestSearch(delay time.Duration, keep library.EntryID,
 		var result librarySearchResult
 		if group != nil {
 			if source != nil && ctx.Err() == nil {
-				books, err := source.FindBooks(ctx, groupName, groupScope, order)
-				result = librarySearchResult{books: books, err: err}
+				books, total, err := source.FindBooks(ctx, groupName, groupScope, order)
+				result = librarySearchResult{books: books, total: total, err: err}
 				if err == nil && ctx.Err() == nil {
 					result.status = source.Status()
 					matcher, matcherErr := library.NewBookLabelMatcher(ctx, query, groupScope, groupName)
@@ -804,14 +805,25 @@ func libraryResultsTitle(s *libraryScreen, cells int) string {
 		prefix = "[!] "
 		suffix = fmt.Sprintf(" INPX: %d files, %d rows skipped", status.SkippedINPXFiles, status.SkippedINPXRows)
 	}
-	notice := ""
-	if s.group == nil && libraryResultsCapped(s) {
-		notice = fmt.Sprintf(" Limit: %d", library.SearchResultLimit)
-		if len(prefix)+len(title)+len(notice)+len(suffix) > cells {
-			notice = ""
+	extra := ""
+	if s.group == nil && (s.mode == librarySearchAuthors || s.mode == librarySearchSeries) {
+		if libraryResultsCapped(s) {
+			extra = fmt.Sprintf(" Limit: %d", library.SearchResultLimit)
+		}
+	} else if len(s.results.books) > 0 && !s.pending && s.loading == nil && s.indexErr == nil && s.results.err == nil {
+		if s.group != nil {
+			extra = fmt.Sprintf(" %d", len(s.results.books))
+		} else {
+			extra = fmt.Sprintf(" %d", s.results.total)
+			if s.results.total > len(s.results.books) {
+				extra += fmt.Sprintf(" · %d shown", len(s.results.books))
+			}
 		}
 	}
-	return prefix + title + notice + suffix
+	if extra != "" && runewidth.StringWidth(prefix+title+extra+suffix) > cells {
+		extra = ""
+	}
+	return prefix + title + extra + suffix
 }
 
 func libraryResultsCapped(s *libraryScreen) bool {
@@ -913,6 +925,60 @@ func libraryLoadingLine(columns, frame int, sweep uint64, progress library.Index
 	return prefix + styled.String(), utf8.RuneCountInString(prefix) + labelCells
 }
 
+func drawLibraryResultsScrollbar(rows, top, count int) []string {
+	if rows <= 0 {
+		return nil
+	}
+	bar := make([]string, rows)
+	if count <= rows {
+		return bar
+	}
+	thumbHeight := max(1, rows*rows/count)
+	maxTop := count - rows
+	thumbTop := 0
+	if maxTop > 0 {
+		thumbTop = top * (rows - thumbHeight) / maxTop
+	}
+	for row := 0; row < rows; row++ {
+		if row >= thumbTop && row < thumbTop+thumbHeight {
+			bar[row] = "▓"
+		} else {
+			bar[row] = "░"
+		}
+	}
+	return bar
+}
+
+func libraryStyledCellCount(text string) int {
+	cells := 0
+	for i := 0; i < len(text); {
+		if text[i] == '\x1b' && i+1 < len(text) && text[i+1] == '[' {
+			end := i + 2
+			for end < len(text) && text[end] != 'm' {
+				end++
+			}
+			if end < len(text) {
+				i = end + 1
+				continue
+			}
+		}
+		_, size := utf8.DecodeRuneInString(text[i:])
+		cells++
+		i += size
+	}
+	return cells
+}
+
+func libraryScrollbarRow(line, cell string, columns int, fg gocui.Attribute) string {
+	if cell == "" {
+		return line
+	}
+	if pad := columns - 1 - libraryStyledCellCount(line); pad > 0 {
+		line += strings.Repeat(" ", pad)
+	}
+	return line + fmt.Sprintf("\x1b[0m\x1b[38;5;%dm%s\x1b[0m", int(fg)-1, cell)
+}
+
 func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribute) {
 	columns, rows := view.Size()
 	if columns <= 0 || rows <= 0 {
@@ -984,6 +1050,14 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 				} else {
 					label := displayOpenText(s.results.names[index])
 					lines = append(lines, libraryDisplayRow(label, contentWidth, selectedRow, view.FgColor))
+				}
+			}
+			if errorText == "" && count > visible {
+				bar := drawLibraryResultsScrollbar(visible, top, count)
+				for row := 0; row < visible; row++ {
+					if row < len(lines) && row < len(bar) {
+						lines[row] = libraryScrollbarRow(lines[row], bar[row], columns, view.FgColor)
+					}
 				}
 			}
 		}

@@ -25,12 +25,13 @@ import (
 const librarySortRealGUIEnv = "ADER_TUI_LIBRARY_SORT_REAL_GUI"
 
 const (
-	realGUISortUp       = "\x1bOA"
-	realGUISortDown     = "\x1bOB"
-	realGUISortEnter    = "\r"
-	realGUISortEsc      = "\x1b"
-	realGUISortTab      = "\t"
-	librarySortSlotSize = 4
+	realGUISortUp         = "\x1bOA"
+	realGUISortDown       = "\x1bOB"
+	realGUISortRepeatDown = "\x0e" // Ctrl+N single-byte alias bound in this test
+	realGUISortEnter      = "\r"
+	realGUISortEsc        = "\x1b"
+	realGUISortTab        = "\t"
+	librarySortSlotSize   = 4
 )
 
 var librarySortMenuRows = [...]string{"Author", "Series", "Title"}
@@ -51,7 +52,7 @@ type librarySortCountSource struct {
 	scopes [librarySortSlotSize]atomic.Int64
 }
 
-func (s *librarySortCountSource) FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+func (s *librarySortCountSource) FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 	s.calls.Add(1)
 	if order >= 0 && int(order) < len(s.orders) {
 		s.orders[order].Add(1)
@@ -251,6 +252,38 @@ func writeRealGUIInput(t *testing.T, master *os.File, input, label string) {
 	}
 }
 
+// sendRealGUIRepeatedKey writes a single-byte key once per PTY write and waits
+// for each key to be applied before sending the next. Bulk navigation never
+// puts a multi-byte terminal escape sequence on the PTY, so a read boundary
+// cannot split one mid-escape. Individual arrow-key checks still exercise the
+// real escape sequences.
+func sendRealGUIRepeatedKey(
+	t *testing.T,
+	g *gocui.Gui,
+	loop *realGUILoop,
+	master *os.File,
+	key string,
+	count int,
+	label string,
+	processed func(done int) bool,
+) {
+	t.Helper()
+	if count <= 0 {
+		return
+	}
+	if len(key) != 1 {
+		t.Fatalf("%s: repeated key %q must be a single-byte key", label, key)
+	}
+	for sent := 1; sent <= count; sent++ {
+		step := fmt.Sprintf("%s %d/%d", label, sent, count)
+		writeRealGUIInput(t, master, key, step)
+		done := sent
+		waitRealGUI(t, g, loop, step, func() bool {
+			return processed(done)
+		})
+	}
+}
+
 func setRealGUITerminalSize(t *testing.T, columns, rows int) {
 	t.Helper()
 	if err := unix.IoctlSetWinsize(int(os.Stdin.Fd()), unix.TIOCSWINSZ, &unix.Winsize{
@@ -432,6 +465,26 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	if err := r.bindKeys(g); err != nil {
 		t.Fatalf("bindKeys: %v", err)
 	}
+	// Bulk navigation needs a single-byte key so a PTY read boundary cannot
+	// split a multi-byte arrow sequence mid-escape. The real arrow bindings are
+	// exercised individually; this test-only Ctrl+N alias repeats Down.
+	if err := g.SetKeybinding(librarySearchView, gocui.KeyCtrlN, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+		if s := r.libraryScreen; s != nil && s.sortMenu == nil {
+			if s.group == nil && s.bookMode() && !s.resultsFocused {
+				if s.resultCount() > 0 {
+					s.resultsFocused = true
+				}
+			} else {
+				s.move(1)
+			}
+			if g != nil {
+				g.Cursor = s.group == nil && !s.resultsFocused
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("bind repeated navigation key: %v", err)
+	}
 	if err := r.showBookDialog(g, nil); err != nil {
 		t.Fatalf("showBookDialog: %v", err)
 	}
@@ -481,6 +534,8 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	seriesKeys := librarySortSeriesKeys()
 	titleKeys := librarySortTitleKeys()
 	exactKey := librarySortExactKey
+	cappedTitle := fmt.Sprintf("[Books] %d · %d shown", librarySortExactCount+3, library.SearchResultLimit)
+	cappedTitleCells := paneCells(cappedTitle)
 
 	// The wildcard narration s binding is active. Typing s in the query focus
 	// must insert exactly one literal s and leave sort state alone.
@@ -527,8 +582,11 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		t.Fatalf("author query state = %+v, want query focus and two author searches", snap)
 	}
 	assertRealGUISortNoSourceOrder(t, "author results", snap)
-	if !strings.Contains(snap.resultsFrame, "[Books] Limit: 500") {
-		t.Errorf("author query results frame = %q, want [Books] Limit: 500", snap.resultsFrame)
+	if !strings.Contains(snap.resultsFrame, cappedTitleCells) {
+		t.Errorf("author query results frame = %q, want %q", snap.resultsFrame, cappedTitleCells)
+	}
+	if strings.Contains(snap.resultsFrame, "Limit: 500") {
+		t.Errorf("author query results frame = %q, must not contain Limit: 500", snap.resultsFrame)
 	}
 
 	// Down from query focus transfers focus to the currently selected row
@@ -884,7 +942,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	if targetIndex < 0 {
 		t.Fatalf("author names = %v, want Sort Author 000", snap.names)
 	}
-	writeRealGUIInput(t, master, strings.Repeat(realGUISortDown, targetIndex)+realGUISortEnter, "open author group")
+	if targetIndex > 0 {
+		sendRealGUIRepeatedKey(t, g, loop, master, realGUISortRepeatDown, targetIndex, "select Sort Author 000",
+			func(done int) bool {
+				s := r.libraryScreen
+				return s != nil && s.selection.selected == done
+			})
+	}
+	writeRealGUIInput(t, master, realGUISortEnter, "open author group")
 	waitRealGUI(t, g, loop, "author group open", func() bool {
 		s := r.libraryScreen
 		return s != nil && s.group != nil && s.group.name == "Sort Author 000" && !s.pending &&
@@ -903,8 +968,8 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		t.Fatalf("group open state = %+v, want author group sorted by active Title order", snap)
 	}
 	assertRealGUISortNoSourceOrder(t, "author group", snap)
-	if !strings.Contains(snap.resultsFrame, "[Books: Sort Author 000]") {
-		t.Errorf("group results frame = %q, want [Books: Sort Author 000]", snap.resultsFrame)
+	if !strings.Contains(snap.resultsFrame, "[Books: Sort Author 000] 2") {
+		t.Errorf("group results frame = %q, want [Books: Sort Author 000] 2", snap.resultsFrame)
 	}
 	if strings.Contains(snap.resultsFrame, "Limit: 500") {
 		t.Errorf("group results frame = %q, must not contain Limit: 500", snap.resultsFrame)
@@ -1018,15 +1083,32 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	}
 
 	// Navigate beyond the former 25-row cutoff and verify the capped books list
-	// still renders its limit indicator.
+	// still renders its count indicator and scrollbar.
 	writeRealGUIInput(t, master, "sort", "reopened capped query")
 	waitRealGUI(t, g, loop, "reopened capped results", func() bool {
 		s := r.libraryScreen
 		return s != nil && s.query == "sort" && !s.pending && s.results.err == nil &&
 			len(s.results.books) == library.SearchResultLimit &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "[Books] Limit: 500")
+			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), cappedTitleCells) &&
+			strings.Contains(realGUIFrameText(g, libraryResultsView), "▓") &&
+			strings.Contains(realGUIFrameText(g, libraryResultsView), "░")
 	})
-	writeRealGUIInput(t, master, strings.Repeat(realGUISortDown, 30), "navigate beyond former limit")
+	beforeScroll := realGUIUpdate(t, g, loop, "reopened scrollbar column", func() string {
+		return libraryScrollbarColumn(realGUIFrameText(g, libraryResultsView))
+	})
+	if beforeScroll == "" {
+		t.Fatal("reopened capped results have no visible scrollbar column")
+	}
+	writeRealGUIInput(t, master, realGUISortDown, "focus reopened results")
+	waitRealGUI(t, g, loop, "reopened results focused", func() bool {
+		s := r.libraryScreen
+		return s != nil && s.resultsFocused && s.selection.selected == 0
+	})
+	sendRealGUIRepeatedKey(t, g, loop, master, realGUISortRepeatDown, 29, "navigate beyond former limit",
+		func(done int) bool {
+			s := r.libraryScreen
+			return s != nil && s.resultsFocused && s.selection.selected == done
+		})
 	waitRealGUI(t, g, loop, "results beyond former limit", func() bool {
 		s := r.libraryScreen
 		return s != nil && s.resultsFocused && s.selection.selected == 29
@@ -1038,6 +1120,19 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		t.Fatalf("navigation beyond former limit selected = %q index=%d, want %q index 29",
 			snap.selectedKey, snap.selection.selected, authorKeys[29])
 	}
+	sendRealGUIRepeatedKey(t, g, loop, master, realGUISortRepeatDown, 80, "scroll deeper into capped results",
+		func(done int) bool {
+			s := r.libraryScreen
+			return s != nil && s.selection.selected == 29+done
+		})
+	waitRealGUI(t, g, loop, "scrollbar thumb moved", func() bool {
+		s := r.libraryScreen
+		if s == nil || s.selection.selected != 109 {
+			return false
+		}
+		column := libraryScrollbarColumn(realGUIFrameText(g, libraryResultsView))
+		return column != "" && column != beforeScroll
+	})
 
 	writeRealGUIInput(t, master, realGUISortEsc, "close reopened library screen")
 	waitRealGUI(t, g, loop, "reopened library closed", func() bool {

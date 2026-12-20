@@ -14,7 +14,7 @@ import (
 
 func findBookKeys(t *testing.T, dir *Directory, text string, scope BookScope, order BookOrder) []Entry {
 	t.Helper()
-	entries, err := dir.FindBooks(context.Background(), text, scope, order)
+	entries, _, err := dir.FindBooks(context.Background(), text, scope, order)
 	if err != nil {
 		t.Fatalf("FindBooks(%q, scope %d, order %d): %v", text, scope, order, err)
 	}
@@ -586,10 +586,10 @@ func TestTC03_BookOrderGroupsKeepAllMembers(t *testing.T) {
 			{" \t ", BookScopeAuthor, BookOrderTitle},
 			{"\u2003", BookScopeSeries, BookOrderSeries},
 		} {
-			got, err := dir.FindBooks(ctx, tc.text, tc.scope, tc.order)
-			if err != nil || len(got) != 0 {
-				t.Errorf("FindBooks(%q, scope %d, order %d) = %v, %v, want empty and nil",
-					tc.text, tc.scope, tc.order, got, err)
+			got, total, err := dir.FindBooks(ctx, tc.text, tc.scope, tc.order)
+			if err != nil || len(got) != 0 || total != 0 {
+				t.Errorf("FindBooks(%q, scope %d, order %d) = %v, %d, %v, want empty, zero and nil",
+					tc.text, tc.scope, tc.order, got, total, err)
 			}
 		}
 		canceled, cancel := context.WithCancel(ctx)
@@ -605,10 +605,10 @@ func TestTC03_BookOrderGroupsKeepAllMembers(t *testing.T) {
 			{"", BookScopeAll},
 			{" ", BookScopeAuthor},
 		} {
-			got, err := dir.FindBooks(canceled, tc.text, tc.scope, BookOrderTitle)
-			if got != nil || !errors.Is(err, context.Canceled) {
-				t.Errorf("canceled FindBooks(%q, scope %d) = %v, %v, want nil and context.Canceled",
-					tc.text, tc.scope, got, err)
+			got, total, err := dir.FindBooks(canceled, tc.text, tc.scope, BookOrderTitle)
+			if got != nil || total != 0 || !errors.Is(err, context.Canceled) {
+				t.Errorf("canceled FindBooks(%q, scope %d) = %v, %d, %v, want nil, zero and context.Canceled",
+					tc.text, tc.scope, got, total, err)
 			}
 		}
 		if status := dir.Status(); status != (IndexStatus{}) || len(reads) != 0 {
@@ -620,12 +620,12 @@ func TestTC03_BookOrderGroupsKeepAllMembers(t *testing.T) {
 		before := dir.Status()
 		for _, scope := range []BookScope{BookScopeAll, BookScopeTitle, BookScopeAuthor, BookScopeSeries} {
 			for _, text := range []string{"", " \t\u2003 ", "...!"} {
-				if got, err := dir.FindBooks(ctx, text, scope, BookOrderAuthor); err != nil || len(got) != 0 {
-					t.Errorf("warm FindBooks(%q, scope %d) = %v, %v, want empty and nil", text, scope, got, err)
+				if got, total, err := dir.FindBooks(ctx, text, scope, BookOrderAuthor); err != nil || len(got) != 0 || total != 0 {
+					t.Errorf("warm FindBooks(%q, scope %d) = %v, %d, %v, want empty, zero and nil", text, scope, got, total, err)
 				}
 			}
-			if got, err := dir.FindBooks(canceled, "catalog", scope, BookOrderSeries); got != nil || !errors.Is(err, context.Canceled) {
-				t.Errorf("warm canceled FindBooks(scope %d) = %v, %v, want nil and context.Canceled", scope, got, err)
+			if got, total, err := dir.FindBooks(canceled, "catalog", scope, BookOrderSeries); got != nil || total != 0 || !errors.Is(err, context.Canceled) {
+				t.Errorf("warm canceled FindBooks(scope %d) = %v, %d, %v, want nil, zero and context.Canceled", scope, got, total, err)
 			}
 		}
 		if dir.Status() != before {
@@ -639,10 +639,365 @@ func TestTC03_BookOrderGroupsKeepAllMembers(t *testing.T) {
 	t.Run("missing root propagates ordinary errors", func(t *testing.T) {
 		dir := newTestDirectory(t, filepath.Join(t.TempDir(), "missing"))
 		for _, scope := range []BookScope{BookScopeAll, BookScopeTitle, BookScopeAuthor, BookScopeSeries} {
-			got, err := dir.FindBooks(ctx, "catalog", scope, BookOrderTitle)
-			if got != nil || !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("FindBooks missing root scope %d = %v, %v, want nil and os.ErrNotExist", scope, got, err)
+			got, total, err := dir.FindBooks(ctx, "catalog", scope, BookOrderTitle)
+			if got != nil || total != 0 || !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("FindBooks missing root scope %d = %v, %d, %v, want nil, zero and os.ErrNotExist", scope, got, total, err)
 			}
+		}
+	})
+}
+
+func TestTC01_LibraryResultCountTotals(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("twelve matches", func(t *testing.T) {
+		const matchCount = 12
+		metadata := make(map[string]book.Metadata, matchCount)
+		for i := 0; i < matchCount; i++ {
+			key := fmt.Sprintf("twelve-%02d.fb2", i)
+			metadata[key] = book.Metadata{
+				Title:   fmt.Sprintf("Needle twelve %02d", i),
+				Authors: []string{fmt.Sprintf("Twelve Author %02d", i)},
+				Series:  fmt.Sprintf("Twelve Series %02d", i),
+			}
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		for _, scope := range []BookScope{BookScopeAll, BookScopeTitle} {
+			for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries} {
+				entries, total, err := dir.FindBooks(ctx, "needle", scope, order)
+				if err != nil {
+					t.Fatalf("FindBooks(scope %d, order %d): %v", scope, order, err)
+				}
+				if total != matchCount || len(entries) != matchCount {
+					t.Errorf("FindBooks(scope %d, order %d) total=%d len=%d, want %d/%d",
+						scope, order, total, len(entries), matchCount, matchCount)
+				}
+			}
+		}
+	})
+
+	t.Run("502 matches retain 500 and count the typo match outside relevance", func(t *testing.T) {
+		const totalMatches = 502
+		metadata := make(map[string]book.Metadata, totalMatches)
+		for i := 0; i < SearchResultLimit+1; i++ {
+			key := fmt.Sprintf("exact-%03d.fb2", i)
+			metadata[key] = book.Metadata{
+				Title:   "Common",
+				Authors: []string{"Zzz Author"},
+				Series:  "Zzz Series",
+			}
+		}
+		metadata["late-typo.fb2"] = book.Metadata{
+			Title:   "Comman",
+			Authors: []string{"Aaa Typo"},
+			Series:  "Aaa Series",
+		}
+		if len(metadata) != totalMatches {
+			t.Fatalf("fixture has %d matches, want %d", len(metadata), totalMatches)
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		for _, tc := range []struct {
+			name   string
+			search func(context.Context, string) ([]Entry, error)
+		}{
+			{name: "relevance", search: dir.Search},
+			{name: "title relevance", search: dir.SearchTitles},
+		} {
+			results, err := tc.search(ctx, "common")
+			if err != nil {
+				t.Fatalf("%s search: %v", tc.name, err)
+			}
+			if len(results) != SearchResultLimit {
+				t.Errorf("%s results = %d, want %d", tc.name, len(results), SearchResultLimit)
+			}
+			if slices.Contains(entryKeys(results), "late-typo.fb2") {
+				t.Errorf("%s results unexpectedly include late typo outside relevance cap", tc.name)
+			}
+		}
+
+		for _, scope := range []BookScope{BookScopeAll, BookScopeTitle} {
+			for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries} {
+				entries, total, err := dir.FindBooks(ctx, "common", scope, order)
+				if err != nil {
+					t.Fatalf("FindBooks(scope %d, order %d): %v", scope, order, err)
+				}
+				if total != totalMatches {
+					t.Errorf("FindBooks(scope %d, order %d) total = %d, want %d",
+						scope, order, total, totalMatches)
+				}
+				if len(entries) != SearchResultLimit {
+					t.Errorf("FindBooks(scope %d, order %d) retained = %d, want %d",
+						scope, order, len(entries), SearchResultLimit)
+				}
+				if !slices.Contains(entryKeys(entries), "late-typo.fb2") {
+					t.Errorf("FindBooks(scope %d, order %d) retained = %v, want typo match outside relevance",
+						scope, order, entryKeys(entries))
+				}
+			}
+		}
+	})
+
+	t.Run("group with 503 books", func(t *testing.T) {
+		const groupSize = 503
+		metadata := make(map[string]book.Metadata, groupSize)
+		for i := 0; i < groupSize; i++ {
+			key := fmt.Sprintf("group-%03d.fb2", i)
+			metadata[key] = book.Metadata{
+				Title:   fmt.Sprintf("Title %03d", i),
+				Authors: []string{"Group Author"},
+				Series:  "Group Series",
+			}
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		for _, tc := range []struct {
+			name  string
+			text  string
+			scope BookScope
+		}{
+			{name: "author", text: "Group Author", scope: BookScopeAuthor},
+			{name: "series", text: "Group Series", scope: BookScopeSeries},
+		} {
+			for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries, BookOrderTitle, BookOrderSource} {
+				entries, total, err := dir.FindBooks(ctx, tc.text, tc.scope, order)
+				if err != nil {
+					t.Fatalf("%s group order %d: %v", tc.name, order, err)
+				}
+				if total != groupSize || len(entries) != groupSize {
+					t.Errorf("%s group order %d total=%d len=%d, want %d/%d",
+						tc.name, order, total, len(entries), groupSize, groupSize)
+				}
+				if !slices.Contains(entryKeys(entries), "group-502.fb2") {
+					t.Errorf("%s group order %d missing 503rd book group-502.fb2", tc.name, order)
+				}
+			}
+		}
+	})
+
+	t.Run("infeasible multi-term candidate changes neither retained entries nor total", func(t *testing.T) {
+		const query = "cart cast ward "
+		baselineMetadata := map[string]book.Metadata{
+			"augment.fb2": {Title: "cart card ward", Authors: []string{"Same Author"}, Series: "Same Series"},
+			"valid.fb2":   {Title: "cart cast ward", Authors: []string{"Same Author"}, Series: "Same Series"},
+		}
+		withInfeasibleMetadata := map[string]book.Metadata{
+			// Every term has a preliminary match ("cast" matches "cart" via the
+			// typo matcher), but "cart" and "cast" both only fit the single
+			// "cart" occurrence, so no distinct assignment exists.
+			"collision.fb2": {Title: "cart ward word", Authors: []string{"Same Author"}, Series: "Same Series"},
+			"augment.fb2":   {Title: "cart card ward", Authors: []string{"Same Author"}, Series: "Same Series"},
+			"valid.fb2":     {Title: "cart cast ward", Authors: []string{"Same Author"}, Series: "Same Series"},
+		}
+		baselineDir, _ := newNameTestDirectory(t, baselineMetadata)
+		withInfeasibleDir, _ := newNameTestDirectory(t, withInfeasibleMetadata)
+		want := []string{"augment.fb2", "valid.fb2"}
+		for _, scope := range []BookScope{BookScopeAll, BookScopeTitle} {
+			for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries} {
+				baseline, baselineTotal, err := baselineDir.FindBooks(ctx, query, scope, order)
+				if err != nil {
+					t.Fatalf("baseline FindBooks(scope %d, order %d): %v", scope, order, err)
+				}
+				if baselineTotal != len(want) || !slices.Equal(entryKeys(baseline), want) {
+					t.Fatalf("baseline FindBooks(scope %d, order %d) = total %d keys %v, want %d keys %v",
+						scope, order, baselineTotal, entryKeys(baseline), len(want), want)
+				}
+				entries, total, err := withInfeasibleDir.FindBooks(ctx, query, scope, order)
+				if err != nil {
+					t.Fatalf("with infeasible FindBooks(scope %d, order %d): %v", scope, order, err)
+				}
+				if total != baselineTotal {
+					t.Errorf("infeasible candidate changed total: scope %d order %d total = %d, want %d",
+						scope, order, total, baselineTotal)
+				}
+				if !slices.Equal(entryKeys(entries), entryKeys(baseline)) {
+					t.Errorf("infeasible candidate changed retained entries: got %v, want %v",
+						entryKeys(entries), entryKeys(baseline))
+				}
+				if slices.Contains(entryKeys(entries), "collision.fb2") {
+					t.Errorf("infeasible candidate retained: %v", entryKeys(entries))
+				}
+			}
+		}
+	})
+}
+
+type cancelAfterErrCalls struct {
+	context.Context
+	remaining int
+	calls     int
+	canceled  bool
+}
+
+func (c *cancelAfterErrCalls) Err() error {
+	c.calls++
+	if c.canceled {
+		return context.Canceled
+	}
+	c.remaining--
+	if c.remaining <= 0 {
+		c.canceled = true
+		return context.Canceled
+	}
+	return c.Context.Err()
+}
+
+func TestTC02_LibraryResultCountCancellationAndLegacySignatures(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("custom order scan cancellation returns no offsets or count", func(t *testing.T) {
+		const matchCount = SearchResultLimit + 2
+		metadata := make(map[string]book.Metadata, matchCount)
+		for i := 0; i < matchCount; i++ {
+			key := fmt.Sprintf("scan-%03d.fb2", i)
+			metadata[key] = book.Metadata{
+				Title:   "Needle",
+				Authors: []string{"Author"},
+				Series:  "Series",
+			}
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		if entries, total, err := dir.FindBooks(ctx, "needle", BookScopeAll, BookOrderTitle); err != nil || len(entries) == 0 || total == 0 {
+			t.Fatalf("warm FindBooks = %d entries, total %d, %v; want indexed matches", len(entries), total, err)
+		}
+		for _, scope := range []BookScope{BookScopeAll, BookScopeTitle} {
+			for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries} {
+				cancelCtx := &cancelAfterErrCalls{Context: ctx, remaining: 80}
+				entries, total, err := dir.FindBooks(cancelCtx, "needle", scope, order)
+				if entries != nil || total != 0 || !errors.Is(err, context.Canceled) {
+					t.Errorf("canceled custom FindBooks(scope %d, order %d) = %v, %d, %v; want nil, 0, context.Canceled",
+						scope, order, entries, total, err)
+				}
+				if !cancelCtx.canceled || cancelCtx.calls < 80 {
+					t.Errorf("custom scan stopped before cancellation threshold: calls=%d canceled=%t, want at least 80 calls",
+						cancelCtx.calls, cancelCtx.canceled)
+				}
+			}
+		}
+
+		index, err := dir.acquireIndex(ctx, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := parseSearchQuery(ctx, "needle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries} {
+			cancelCtx := &cancelAfterErrCalls{Context: ctx, remaining: 80}
+			offsets, total, err := index.search.searchOrdered(cancelCtx, parsed, index.entries, order)
+			if offsets != nil || total != 0 || !errors.Is(err, context.Canceled) {
+				t.Errorf("canceled searchOrdered(order %d) = %v, %d, %v; want nil, 0, context.Canceled",
+					order, offsets, total, err)
+			}
+			if !cancelCtx.canceled || cancelCtx.calls < 80 {
+				t.Errorf("searchOrdered order %d stopped before cancellation threshold: calls=%d canceled=%t",
+					order, cancelCtx.calls, cancelCtx.canceled)
+			}
+		}
+	})
+
+	t.Run("group build cancellation returns no entries or count", func(t *testing.T) {
+		const groupSize = 503
+		metadata := make(map[string]book.Metadata, groupSize)
+		for i := 0; i < groupSize; i++ {
+			key := fmt.Sprintf("group-%03d.fb2", i)
+			metadata[key] = book.Metadata{
+				Title:   fmt.Sprintf("Title %03d", i),
+				Authors: []string{"Group Author"},
+				Series:  "Group Series",
+			}
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		if entries, total, err := dir.FindBooks(ctx, "Group Author", BookScopeAuthor, BookOrderSource); err != nil || len(entries) != groupSize || total != groupSize {
+			t.Fatalf("warm group FindBooks = %d entries, total %d, %v; want %d", len(entries), total, err, groupSize)
+		}
+		for _, tc := range []struct {
+			name  string
+			text  string
+			scope BookScope
+		}{
+			{name: "author", text: "Group Author", scope: BookScopeAuthor},
+			{name: "series", text: "Group Series", scope: BookScopeSeries},
+		} {
+			for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries} {
+				cancelCtx := &cancelAfterErrCalls{Context: ctx, remaining: 50}
+				entries, total, err := dir.FindBooks(cancelCtx, tc.text, tc.scope, order)
+				if entries != nil || total != 0 || !errors.Is(err, context.Canceled) {
+					t.Errorf("canceled group FindBooks(%s, order %d) = %v, %d, %v; want nil, 0, context.Canceled",
+						tc.name, order, entries, total, err)
+				}
+				if !cancelCtx.canceled || cancelCtx.calls < 50 {
+					t.Errorf("group build %s/order %d stopped before cancellation threshold: calls=%d canceled=%t",
+						tc.name, order, cancelCtx.calls, cancelCtx.canceled)
+				}
+			}
+		}
+	})
+
+	t.Run("source order total equals retained and legacy wrappers behave", func(t *testing.T) {
+		const totalMatches = 502
+		metadata := make(map[string]book.Metadata, totalMatches)
+		for i := 0; i < SearchResultLimit+1; i++ {
+			key := fmt.Sprintf("exact-%03d.fb2", i)
+			metadata[key] = book.Metadata{
+				Title:   "Common",
+				Authors: []string{"Zzz Author"},
+				Series:  "Zzz Series",
+			}
+		}
+		metadata["late-typo.fb2"] = book.Metadata{
+			Title:   "Comman",
+			Authors: []string{"Aaa Typo"},
+			Series:  "Aaa Series",
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		for _, scope := range []BookScope{BookScopeAll, BookScopeTitle} {
+			entries, total, err := dir.FindBooks(ctx, "common", scope, BookOrderSource)
+			if err != nil {
+				t.Fatalf("FindBooks source scope %d: %v", scope, err)
+			}
+			if total != len(entries) || len(entries) != SearchResultLimit {
+				t.Errorf("FindBooks source scope %d total=%d len=%d, want retained %d/%d",
+					scope, total, len(entries), SearchResultLimit, SearchResultLimit)
+			}
+			if total == totalMatches {
+				t.Errorf("FindBooks source scope %d total = true matching count %d, want retained count", scope, totalMatches)
+			}
+		}
+		general, err := dir.Search(ctx, "common")
+		if err != nil || len(general) != SearchResultLimit {
+			t.Fatalf("Search result count = %d, %v; want %d", len(general), err, SearchResultLimit)
+		}
+		title, err := dir.SearchTitles(ctx, "common")
+		if err != nil || len(title) != SearchResultLimit {
+			t.Fatalf("SearchTitles result count = %d, %v; want %d", len(title), err, SearchResultLimit)
+		}
+		sourceAll, totalAll, err := dir.FindBooks(ctx, "common", BookScopeAll, BookOrderSource)
+		if err != nil || totalAll != len(sourceAll) || !slices.Equal(entryKeys(sourceAll), entryKeys(general)) {
+			t.Errorf("FindBooks source All keys/total differ from legacy Search: total=%d err=%v", totalAll, err)
+		}
+		sourceTitle, totalTitle, err := dir.FindBooks(ctx, "common", BookScopeTitle, BookOrderSource)
+		if err != nil || totalTitle != len(sourceTitle) || !slices.Equal(entryKeys(sourceTitle), entryKeys(title)) {
+			t.Errorf("FindBooks source Title keys/total differ from legacy SearchTitles: total=%d err=%v", totalTitle, err)
+		}
+
+		const groupSize = 503
+		groupMetadata := make(map[string]book.Metadata, groupSize)
+		for i := 0; i < groupSize; i++ {
+			key := fmt.Sprintf("group-%03d.fb2", i)
+			groupMetadata[key] = book.Metadata{
+				Title:   fmt.Sprintf("Title %03d", i),
+				Authors: []string{"Group Author"},
+				Series:  "Group Series",
+			}
+		}
+		groupDir, _ := newNameTestDirectory(t, groupMetadata)
+		authors, err := groupDir.BooksByAuthor(ctx, "Group Author")
+		if err != nil || len(authors) != groupSize {
+			t.Errorf("BooksByAuthor returned %d entries, %v; want %d", len(authors), err, groupSize)
+		}
+		series, err := groupDir.BooksBySeries(ctx, "Group Series")
+		if err != nil || len(series) != groupSize {
+			t.Errorf("BooksBySeries returned %d entries, %v; want %d", len(series), err, groupSize)
 		}
 	})
 }
