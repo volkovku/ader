@@ -98,13 +98,14 @@ func TestTC05_WordSearchTypoMatchesRankByEdits(t *testing.T) {
 }
 
 func TestTC06_TypoResultsFillRemainingSlotsInKeyOrder(t *testing.T) {
+	const atlasCount = SearchResultLimit + 20
 	entries := []Entry{searchEntry("empty", ""), searchEntry("legacy", "Atlsa daily")}
-	for i := 29; i >= 0; i-- {
-		entries = append(entries, searchEntry(fmt.Sprintf("atlas-%02d", i), "Atlas"))
+	for i := atlasCount - 1; i >= 0; i-- {
+		entries = append(entries, searchEntry(fmt.Sprintf("atlas-%03d", i), "Atlas"))
 	}
 	want := []string{"legacy"}
-	for i := 0; i < 24; i++ {
-		want = append(want, fmt.Sprintf("atlas-%02d", i))
+	for i := 0; i < SearchResultLimit-1; i++ {
+		want = append(want, fmt.Sprintf("atlas-%03d", i))
 	}
 	index := buildTestSearchIndex(t, entries)
 	assertIndexedSearchKeys(t, index, entries, "atlsa", want...)

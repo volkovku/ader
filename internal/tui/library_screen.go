@@ -792,16 +792,36 @@ func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
 	}
 }
 
-func libraryResultsTitle(s *libraryScreen) string {
+func libraryResultsTitle(s *libraryScreen, cells int) string {
 	title := "[" + s.mode.sectionTitle() + "]"
 	if s.group != nil {
 		title = "[Books: " + libraryDisplayText(displayOpenText(s.group.name)) + "]"
 	}
+	prefix := ""
+	suffix := ""
 	status := s.results.status
 	if status.SkippedINPXFiles > 0 || status.SkippedINPXRows > 0 {
-		title = fmt.Sprintf("[!] %s INPX: %d files, %d rows skipped", title, status.SkippedINPXFiles, status.SkippedINPXRows)
+		prefix = "[!] "
+		suffix = fmt.Sprintf(" INPX: %d files, %d rows skipped", status.SkippedINPXFiles, status.SkippedINPXRows)
 	}
-	return title
+	notice := ""
+	if s.group == nil && libraryResultsCapped(s) {
+		notice = fmt.Sprintf(" Limit: %d", library.SearchResultLimit)
+		if len(prefix)+len(title)+len(notice)+len(suffix) > cells {
+			notice = ""
+		}
+	}
+	return prefix + title + notice + suffix
+}
+
+func libraryResultsCapped(s *libraryScreen) bool {
+	if s.group != nil || s.pending || s.loading != nil || s.indexErr != nil || s.results.err != nil {
+		return false
+	}
+	if s.mode == librarySearchAuthors || s.mode == librarySearchSeries {
+		return len(s.results.names) >= library.SearchResultLimit
+	}
+	return len(s.results.books) >= library.SearchResultLimit
 }
 
 func libraryResultsFooter(s *libraryScreen) string {
@@ -827,7 +847,7 @@ func libraryResultsFooter(s *libraryScreen) string {
 }
 
 func drawLibraryResultsPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, width, height int) error {
-	title := libraryResultsTitle(s)
+	title := libraryResultsTitle(s, width-2)
 	footer := libraryResultsFooter(s)
 	view, err := dialogPane(g, libraryResultsView, title, footer, x, y, width, height,
 		theme.FooterText, theme.FooterBackground, theme.FocusColor)

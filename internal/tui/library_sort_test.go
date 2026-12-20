@@ -100,10 +100,13 @@ func librarySortKeys(entries []library.Entry) []string {
 	return keys
 }
 
-const librarySortFixtureQuery = "sort"
+const (
+	librarySortFixtureQuery = "sort"
+	librarySortExactCount   = library.SearchResultLimit + 20
+)
 
 func librarySortExactKey(index int) string {
-	return fmt.Sprintf("catalog.zip\x00exact-%02d.fb2", index)
+	return fmt.Sprintf("catalog.zip\x00exact-%03d.fb2", index)
 }
 
 func librarySortLateKey() string {
@@ -131,7 +134,7 @@ func librarySortExactKeys(start, end int) []string {
 
 func librarySortAuthorKeys() []string {
 	keys := []string{librarySortLateKey(), librarySortExactKey(1), librarySortExactKey(0)}
-	return append(keys, librarySortExactKeys(2, 23)...)
+	return append(keys, librarySortExactKeys(2, library.SearchResultLimit-2)...)
 }
 
 func librarySortSeriesKeys() []string {
@@ -142,36 +145,36 @@ func librarySortSeriesKeys() []string {
 		librarySortExactKey(1),
 		librarySortExactKey(0),
 	}
-	return append(keys, librarySortExactKeys(2, 21)...)
+	return append(keys, librarySortExactKeys(2, library.SearchResultLimit-4)...)
 }
 
 func librarySortTitleKeys() []string {
 	keys := []string{librarySortTitleFirstKey(), librarySortExactKey(0), librarySortSeriesFirstKey()}
-	return append(keys, librarySortExactKeys(2, 23)...)
+	return append(keys, librarySortExactKeys(2, library.SearchResultLimit-2)...)
 }
 
 func writeLibrarySortFixture(t *testing.T, root string) {
 	t.Helper()
-	rows := make([]string, 0, 33)
-	for index := 0; index < 30; index++ {
-		author := fmt.Sprintf("Sort Author %02d", index)
-		title := fmt.Sprintf("Sort Book %02d", index)
-		series := fmt.Sprintf("Series %02d", index)
+	rows := make([]string, 0, librarySortExactCount+3)
+	for index := 0; index < librarySortExactCount; index++ {
+		author := fmt.Sprintf("Sort Author %03d", index)
+		title := fmt.Sprintf("Sort Book %03d", index)
+		series := fmt.Sprintf("Series %03d", index)
 		number := ""
 		switch index {
 		case 0:
-			author = "Sort Author 00"
-			title = "Alpha Sort Book 00"
+			author = "Sort Author 000"
+			title = "Alpha Sort Book 000"
 			series = "Numeric Series"
 			number = "10"
 		case 1:
-			author = "Sort Author 00"
-			title = "Zeta Sort Book 01"
+			author = "Sort Author 000"
+			title = "Zeta Sort Book 001"
 			series = "Numeric Series"
 			number = "2"
 		}
 		rows = append(rows, tuiINPXRow(author, title, series, number,
-			fmt.Sprintf("exact-%02d", index), "fb2", "0", "0"))
+			fmt.Sprintf("exact-%03d", index), "fb2", "0", "0"))
 	}
 	rows = append(rows,
 		tuiINPXRow("Aaa Late", "Книга sorting", "Mmm Series", "", "late", "fb2", "0", "0"),
@@ -1082,6 +1085,9 @@ func TestTC06_LibrarySortDefaultsAuthorAndKeepsActiveOrder(t *testing.T) {
 	if len(relevance) != library.SearchResultLimit {
 		t.Fatalf("Go API relevance result count = %d, want %d", len(relevance), library.SearchResultLimit)
 	}
+	if status := dir.Status(); status.BookCount <= library.SearchResultLimit {
+		t.Fatalf("fixture has %d books, want more matches than the %d result limit", status.BookCount, library.SearchResultLimit)
+	}
 	if slices.Contains(librarySortKeys(relevance), librarySortLateKey()) {
 		t.Fatal("Go API relevance results unexpectedly include the late author-first book")
 	}
@@ -1196,23 +1202,23 @@ func TestTC06_LibrarySortDefaultsAuthorAndKeepsActiveOrder(t *testing.T) {
 	if screen.pending || screen.mode != librarySearchAuthors {
 		t.Fatalf("author search state pending=%t mode=%v", screen.pending, screen.mode)
 	}
-	authorIndex := slices.Index(screen.results.names, "Sort Author 00")
+	authorIndex := slices.Index(screen.results.names, "Sort Author 000")
 	if authorIndex < 0 {
-		t.Fatalf("author results = %v, want Sort Author 00", screen.results.names)
+		t.Fatalf("author results = %v, want Sort Author 000", screen.results.names)
 	}
 	screen.selection = openList{selected: authorIndex}
 	enqueue, callbacks = librarySortCallbacks()
 	screen.openGroup(enqueue)
 	groupApply := receiveLibraryScreenEvent(t, callbacks)
-	if !screen.pending || screen.group == nil || screen.group.name != "Sort Author 00" {
+	if !screen.pending || screen.group == nil || screen.group.name != "Sort Author 000" {
 		t.Fatalf("group start pending=%t group=%+v", screen.pending, screen.group)
 	}
 	groupApply()
 	calls = recorder.list()
 	last = calls[len(calls)-1]
-	if last.text != "Sort Author 00" || last.scope != library.BookScopeAuthor ||
+	if last.text != "Sort Author 000" || last.scope != library.BookScopeAuthor ||
 		last.order != library.BookOrderSeries || last.ctx == nil {
-		t.Fatalf("group lookup call = %+v, want author/Sort Author 00/series", last)
+		t.Fatalf("group lookup call = %+v, want author/Sort Author 000/series", last)
 	}
 	groupSeriesKeys := []string{librarySortExactKey(1), librarySortExactKey(0)}
 	if !slices.Equal(librarySortKeys(screen.results.books), groupSeriesKeys) {
@@ -1228,9 +1234,9 @@ func TestTC06_LibrarySortDefaultsAuthorAndKeepsActiveOrder(t *testing.T) {
 	groupTitleApply()
 	calls = recorder.list()
 	last = calls[len(calls)-1]
-	if last.text != "Sort Author 00" || last.scope != library.BookScopeAuthor ||
+	if last.text != "Sort Author 000" || last.scope != library.BookScopeAuthor ||
 		last.order != library.BookOrderTitle || last.ctx == nil {
-		t.Fatalf("group title lookup call = %+v, want author/Sort Author 00/title", last)
+		t.Fatalf("group title lookup call = %+v, want author/Sort Author 000/title", last)
 	}
 	groupTitleKeys := []string{librarySortExactKey(0), librarySortExactKey(1)}
 	if !slices.Equal(librarySortKeys(screen.results.books), groupTitleKeys) {

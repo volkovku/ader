@@ -38,7 +38,7 @@ type Library interface {
     Status() IndexStatus
 }
 
-const SearchResultLimit = 25
+const SearchResultLimit = 500
 
 var ErrEntryNotFound = errors.New("library entry not found")
 var ErrInvalidDirectory = errors.New("invalid library directory")
@@ -112,7 +112,7 @@ type directoryIndex struct {
 | TC-06 | Blank author and title fields and a named series with no number | Call `SearchText` | Returns only the normalized series name. |
 | TC-07 | A nested uppercase FB2, a supported ZIP, an EPUB, an unsupported text file, and a malformed supported file | Construct the library, then search | Construction and blank search leave status uninitialized. The first non-blank search indexes the three valid books and returns stable IDs. A result opens through the book reader. |
 | TC-08 | Two series with ten or more books, gaps in integer positions, a missing position, and a decimal or hierarchical position | Search by series | Pads integer positions to the larger of count width and maximum integer length within each series. Noninteger text and original metadata are preserved. |
-| TC-09 | More than 25 entries including a stronger match late in traversal and tied matches | Search | Returns exactly 25 entries, including the late match first, with deterministic tie order and the full count in status. |
+| TC-09 | More than 500 entries including a stronger match late in traversal and tied matches | Search | Returns exactly 500 entries, including the late match first, with deterministic tie order and the full count in status. |
 | TC-10 | Matches containing Cyrillic author, series, and title fields | Search with mixed case, missing letters and reordered terms | Matches against all fields with Unicode lowercase and subsequence matching. An unrelated query returns zero entries. |
 | TC-11 | No files, then additions and removals | Call `Reindex` before searching, search after changes, then call `Reindex` again | The empty scan is indexed with count zero. Changes are visible after successful refresh only. Count and timestamp refer to the current snapshot. |
 | TC-12 | An existing snapshot and a blocked refresh with controllable metadata reads | Search and read status during refresh, then cancel refresh | Both access the old snapshot. Cancellation leaves its results and state intact. |

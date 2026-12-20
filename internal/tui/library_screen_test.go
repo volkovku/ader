@@ -639,6 +639,190 @@ func TestLibraryScreenStatusMessagesAreEnglish(t *testing.T) {
 	}
 }
 
+func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
+	r := reader{}
+	theme := r.activeTheme()
+	entriesFor := func(count int) []library.Entry {
+		entries := make([]library.Entry, count)
+		for i := 0; i < count; i++ {
+			entries[i] = library.Entry{
+				ID:       library.EntryID{Source: "stub", Key: fmt.Sprintf("book-%03d.fb2", i)},
+				Metadata: book.Metadata{Title: fmt.Sprintf("Book %03d", i)},
+			}
+		}
+		return entries
+	}
+	namesFor := func(count int) []string {
+		names := make([]string, count)
+		for i := 0; i < count; i++ {
+			names[i] = fmt.Sprintf("Name %03d", i)
+		}
+		return names
+	}
+	booksAtLimit := entriesFor(library.SearchResultLimit)
+	booksBelowLimit := entriesFor(library.SearchResultLimit - 1)
+	namesAtLimit := namesFor(library.SearchResultLimit)
+	namesBelowLimit := namesFor(library.SearchResultLimit - 1)
+	warning := library.IndexStatus{SkippedINPXFiles: 1, SkippedINPXRows: 2}
+	renderTitle := func(t *testing.T, screen *libraryScreen) string {
+		t.Helper()
+		g := newLibraryScreenGUI(t)
+		if err := drawLibraryResultsPane(g, theme, screen, 2, 4, 80, 6); err != nil {
+			t.Fatalf("draw results pane: %v", err)
+		}
+		frame, err := g.View(libraryResultsView + "-frame")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return libraryFormRow(frame, 0)
+	}
+	modes := []struct {
+		name    string
+		mode    librarySearchMode
+		books   []library.Entry
+		names   []string
+		section string
+	}{
+		{name: "all", mode: librarySearchAll, books: booksAtLimit, section: "Books"},
+		{name: "title", mode: librarySearchTitles, books: booksAtLimit, section: "Books"},
+		{name: "authors", mode: librarySearchAuthors, names: namesAtLimit, section: "Authors"},
+		{name: "series", mode: librarySearchSeries, names: namesAtLimit, section: "Series"},
+	}
+	topLevelScreen := func(mode librarySearchMode, books []library.Entry, names []string) *libraryScreen {
+		return &libraryScreen{
+			mode:    mode,
+			order:   libraryDefaultOrder,
+			query:   "query",
+			results: librarySearchResult{books: books, names: names},
+		}
+	}
+
+	t.Run("completed at limit", func(t *testing.T) {
+		for _, tc := range modes {
+			t.Run(tc.name, func(t *testing.T) {
+				screen := topLevelScreen(tc.mode, tc.books, tc.names)
+				wantPrefix := "╭[" + tc.section + "] Limit: 500"
+				if got := renderTitle(t, screen); !strings.HasPrefix(got, wantPrefix) {
+					t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
+				}
+			})
+		}
+	})
+
+	t.Run("below limit", func(t *testing.T) {
+		for _, tc := range modes {
+			t.Run(tc.name, func(t *testing.T) {
+				var books []library.Entry
+				var names []string
+				if tc.books != nil {
+					books = booksBelowLimit
+				}
+				if tc.names != nil {
+					names = namesBelowLimit
+				}
+				screen := topLevelScreen(tc.mode, books, names)
+				got := renderTitle(t, screen)
+				wantPrefix := "╭[" + tc.section + "]"
+				if !strings.HasPrefix(got, wantPrefix) {
+					t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
+				}
+				if strings.Contains(got, "Limit:") {
+					t.Errorf("results frame = %q, must not show a limit below the bound", got)
+				}
+			})
+		}
+	})
+
+	t.Run("completed at limit with INPX warning", func(t *testing.T) {
+		for _, tc := range modes {
+			t.Run(tc.name, func(t *testing.T) {
+				screen := topLevelScreen(tc.mode, tc.books, tc.names)
+				screen.results.status = warning
+				wantPrefix := fmt.Sprintf("╭[!] [%s] Limit: 500 INPX: 1 files, 2 rows skipped", tc.section)
+				if got := renderTitle(t, screen); !strings.HasPrefix(got, wantPrefix) {
+					t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
+				}
+			})
+		}
+	})
+
+	t.Run("INPX warning below limit", func(t *testing.T) {
+		screen := topLevelScreen(librarySearchAll, booksBelowLimit, nil)
+		screen.results.status = warning
+		got := renderTitle(t, screen)
+		if wantPrefix := "╭[!] [Books] INPX: 1 files, 2 rows skipped"; !strings.HasPrefix(got, wantPrefix) {
+			t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
+		}
+		if strings.Contains(got, "Limit: 500") {
+			t.Errorf("results frame = %q, must not show a limit below the bound", got)
+		}
+	})
+
+	t.Run("groups never show limit", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			mode   librarySearchMode
+			count  int
+			status library.IndexStatus
+			want   string
+		}{
+			{name: "500 rows", mode: librarySearchAuthors, count: library.SearchResultLimit, want: "╭[Books: Group]"},
+			{name: "more than 500 rows", mode: librarySearchSeries, count: library.SearchResultLimit + 20, want: "╭[Books: Group]"},
+			{name: "with INPX warning", mode: librarySearchAuthors, count: library.SearchResultLimit + 20, status: warning, want: "╭[!] [Books: Group] INPX: 1 files, 2 rows skipped"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				screen := &libraryScreen{
+					mode:  tc.mode,
+					order: libraryDefaultOrder,
+					query: "query",
+					group: &libraryGroupView{name: "Group"},
+					results: librarySearchResult{
+						books:  entriesFor(tc.count),
+						status: tc.status,
+					},
+				}
+				got := renderTitle(t, screen)
+				if !strings.HasPrefix(got, tc.want) {
+					t.Errorf("results frame = %q, want prefix %q", got, tc.want)
+				}
+				if strings.Contains(got, "Limit:") {
+					t.Errorf("group results frame = %q, must not show a limit", got)
+				}
+			})
+		}
+	})
+
+	t.Run("pending and errored hide limit", func(t *testing.T) {
+		for _, tc := range modes {
+			for _, state := range []struct {
+				name     string
+				pending  bool
+				err      error
+				indexErr error
+			}{
+				{name: "pending", pending: true},
+				{name: "search error", err: errors.New("search failed")},
+				{name: "index error", indexErr: errors.New("index failed")},
+			} {
+				t.Run(tc.name+"/"+state.name, func(t *testing.T) {
+					screen := topLevelScreen(tc.mode, tc.books, tc.names)
+					screen.pending = state.pending
+					screen.results.err = state.err
+					screen.indexErr = state.indexErr
+					got := renderTitle(t, screen)
+					wantPrefix := "╭[" + tc.section + "]"
+					if !strings.HasPrefix(got, wantPrefix) {
+						t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
+					}
+					if strings.Contains(got, "Limit:") {
+						t.Errorf("results frame = %q, must not show a limit while pending or errored", got)
+					}
+				})
+			}
+		}
+	})
+}
+
 type libraryScreenLookupEvent struct {
 	kind string
 	name string

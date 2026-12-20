@@ -319,9 +319,10 @@ func TestTC02_BookOrderRanksAllMatchesBeforeResultLimit(t *testing.T) {
 		"late-typo.fb2": {Title: "Comman", Authors: []string{"Aaa Typo"}, Series: "Aaa Series"},
 		"nonmatch.fb2":  {Title: "Aardvark", Authors: []string{"Aaa Nonmatch"}, Series: "Aaa Nonmatch"},
 	}
+	const exactCount = SearchResultLimit + 20
 	var exactKeys []string
-	for i := 0; i < 30; i++ {
-		key := fmt.Sprintf("exact-%02d.fb2", i)
+	for i := 0; i < exactCount; i++ {
+		key := fmt.Sprintf("exact-%03d.fb2", i)
 		metadata[key] = book.Metadata{
 			Title:   "Common",
 			Authors: []string{"Zzz Author"},
@@ -337,7 +338,7 @@ func TestTC02_BookOrderRanksAllMatchesBeforeResultLimit(t *testing.T) {
 	}
 	var wantDefault []string
 	for i := 0; i < SearchResultLimit; i++ {
-		wantDefault = append(wantDefault, fmt.Sprintf("exact-%02d.fb2", i))
+		wantDefault = append(wantDefault, fmt.Sprintf("exact-%03d.fb2", i))
 	}
 	if slices.Contains(wantDefault, "late-typo.fb2") || slices.Contains(wantDefault, "nonmatch.fb2") {
 		t.Fatal("default expectation unexpectedly contains late or nonmatch entry")
@@ -355,7 +356,7 @@ func TestTC02_BookOrderRanksAllMatchesBeforeResultLimit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			defaultBefore := entryKeys(tc.defaultGet())
 			if !slices.Equal(defaultBefore, wantDefault) {
-				t.Fatalf("default keys = %v, want 25 exact matches %v", defaultBefore, wantDefault)
+				t.Fatalf("default keys = %v, want %d exact matches %v", defaultBefore, SearchResultLimit, wantDefault)
 			}
 			for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries, BookOrderTitle} {
 				custom := assertFindBookKeys(t, dir, "common", tc.scope, order, wantCustom...)
@@ -400,6 +401,82 @@ func TestTC02_BookOrderRanksAllMatchesBeforeResultLimit(t *testing.T) {
 		}
 	})
 
+	t.Run("opposing scan order replaces retained worst entries", func(t *testing.T) {
+		const scanCount = SearchResultLimit + 50
+		metadata := make(map[string]book.Metadata, scanCount)
+		oppositeKey := func(i int) string {
+			return fmt.Sprintf("opposite-%03d.fb2", i)
+		}
+		for i := 0; i < scanCount; i++ {
+			metadata[oppositeKey(i)] = book.Metadata{
+				Title:   fmt.Sprintf("Needle %03d", scanCount-1-i),
+				Authors: []string{fmt.Sprintf("Scan %03d", i)},
+				Series:  fmt.Sprintf("Series %03d", scanCount-1-i),
+			}
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		var scannedOrder, authorOrder, titleOrder []string
+		for i := 0; i < SearchResultLimit; i++ {
+			scannedOrder = append(scannedOrder, oppositeKey(i))
+			authorOrder = append(authorOrder, oppositeKey(i))
+			titleOrder = append(titleOrder, oppositeKey(scanCount-1-i))
+		}
+		if len(titleOrder) != SearchResultLimit || len(authorOrder) != SearchResultLimit {
+			t.Fatalf("opposing expectations have %d/%d entries, want %d", len(titleOrder), len(authorOrder), SearchResultLimit)
+		}
+		// The identifier scan is ascending by i while both custom key chains
+		// descend through the same rows, so retaining the first 500 entries
+		// cannot satisfy the custom orders: repeated root replacements are needed.
+		assertFindBookKeys(t, dir, "needle", BookScopeAll, BookOrderSource, scannedOrder...)
+		assertFindBookKeys(t, dir, "needle", BookScopeAll, BookOrderAuthor, authorOrder...)
+		titleEntries := assertFindBookKeys(t, dir, "needle", BookScopeAll, BookOrderTitle, titleOrder...)
+		for position, entry := range titleEntries {
+			if got, want := entry.Metadata.Title, fmt.Sprintf("Needle %03d", position); got != want {
+				t.Fatalf("title order position %d = %q, want %q", position, got, want)
+			}
+		}
+		seriesEntries := assertFindBookKeys(t, dir, "needle", BookScopeAll, BookOrderSeries, titleOrder...)
+		for position, entry := range seriesEntries {
+			if got, want := entry.Metadata.Series, fmt.Sprintf("Series %03d", position); got != want {
+				t.Fatalf("series order position %d = %q, want %q", position, got, want)
+			}
+		}
+	})
+
+	t.Run("title scope author order opposes title document order", func(t *testing.T) {
+		const titleCount = SearchResultLimit + 50
+		metadata := make(map[string]book.Metadata, titleCount)
+		keys := make([]string, titleCount)
+		for i := 0; i < titleCount; i++ {
+			key := fmt.Sprintf("titled-%03d.fb2", i)
+			keys[i] = key
+			metadata[key] = book.Metadata{
+				Title:   fmt.Sprintf("Needle %03d", i),
+				Authors: []string{fmt.Sprintf("Author %03d", titleCount-1-i)},
+			}
+		}
+		dir, _ := newNameTestDirectory(t, metadata)
+		// Title documents are ordered by ascending title text, which is the
+		// reverse of ascending author order. A Title-only scan that stopped
+		// once the heap filled would retain the wrong 500 titles.
+		var want []string
+		for i := titleCount - 1; i >= titleCount-SearchResultLimit; i-- {
+			want = append(want, keys[i])
+		}
+		if len(want) != SearchResultLimit {
+			t.Fatalf("title author-order expectation has %d entries, want %d", len(want), SearchResultLimit)
+		}
+		entries := assertFindBookKeys(t, dir, "needle", BookScopeTitle, BookOrderAuthor, want...)
+		if len(entries) != SearchResultLimit {
+			t.Fatalf("Title-scope author-order results = %d, want %d", len(entries), SearchResultLimit)
+		}
+		for position, entry := range entries {
+			if got, wantTitle := entry.Metadata.Title, fmt.Sprintf("Needle %03d", titleCount-1-position); got != wantTitle {
+				t.Fatalf("author-order position %d title = %q, want %q", position, got, wantTitle)
+			}
+		}
+	})
+
 	t.Run("custom order eligibility collision and augmentation", func(t *testing.T) {
 		collision, _ := newNameTestDirectory(t, map[string]book.Metadata{
 			"collision.fb2": {Title: "cart ward word", Authors: []string{"Same Author"}, Series: "Same Series"},
@@ -417,15 +494,16 @@ func TestTC02_BookOrderRanksAllMatchesBeforeResultLimit(t *testing.T) {
 
 func TestTC03_BookOrderGroupsKeepAllMembers(t *testing.T) {
 	ctx := context.Background()
+	const groupSize = SearchResultLimit + 20
 	t.Run("author group", func(t *testing.T) {
-		metadata := make(map[string]book.Metadata, 30)
+		metadata := make(map[string]book.Metadata, groupSize)
 		var sourceKeys, reverseKeys []string
-		for i := 0; i < 30; i++ {
-			key := fmt.Sprintf("a-%02d.fb2", i)
+		for i := 0; i < groupSize; i++ {
+			key := fmt.Sprintf("a-%03d.fb2", i)
 			metadata[key] = book.Metadata{
-				Title:   fmt.Sprintf("Title %02d", i),
+				Title:   fmt.Sprintf("Title %03d", i),
 				Authors: []string{"Group Author"},
-				Series:  fmt.Sprintf("Series %02d", 29-i),
+				Series:  fmt.Sprintf("Series %03d", groupSize-1-i),
 			}
 			sourceKeys = append(sourceKeys, key)
 			reverseKeys = append([]string{key}, reverseKeys...)
@@ -438,7 +516,7 @@ func TestTC03_BookOrderGroupsKeepAllMembers(t *testing.T) {
 		}
 		for order, want := range wantCustom {
 			entries := assertFindBookKeys(t, dir, "Group Author", BookScopeAuthor, order, want...)
-			if len(entries) != len(metadata) {
+			if len(entries) != len(metadata) || len(entries) <= SearchResultLimit {
 				t.Errorf("author group order %d returned %d books, want %d", order, len(entries), len(metadata))
 			}
 		}
@@ -454,39 +532,42 @@ func TestTC03_BookOrderGroupsKeepAllMembers(t *testing.T) {
 	})
 
 	t.Run("series group", func(t *testing.T) {
-		metadata := make(map[string]book.Metadata, 30)
+		metadata := make(map[string]book.Metadata, groupSize)
 		var sourceKeys, customKeys []string
-		for i := 0; i < 30; i++ {
-			key := fmt.Sprintf("s-%02d.fb2", i)
+		for i := 0; i < groupSize; i++ {
+			key := fmt.Sprintf("s-%03d.fb2", i)
 			metadata[key] = book.Metadata{
-				Title:        fmt.Sprintf("Title %02d", i),
-				Authors:      []string{fmt.Sprintf("Author %02d", i)},
+				Title:        fmt.Sprintf("Title %03d", i),
+				Authors:      []string{fmt.Sprintf("Author %03d", i)},
 				Series:       "Group Series",
-				SeriesNumber: book.ParseSeriesNumber(fmt.Sprintf("%d", 30-i), false),
+				SeriesNumber: book.ParseSeriesNumber(fmt.Sprintf("%d", groupSize-i), false),
 			}
 			customKeys = append(customKeys, key)
 			sourceKeys = append([]string{key}, sourceKeys...)
 		}
 		dir, _ := newNameTestDirectory(t, metadata)
 		for _, order := range []BookOrder{BookOrderAuthor, BookOrderSeries, BookOrderTitle} {
-			assertFindBookKeys(t, dir, "Group Series", BookScopeSeries, order, customKeys...)
+			entries := assertFindBookKeys(t, dir, "Group Series", BookScopeSeries, order, customKeys...)
+			if len(entries) <= SearchResultLimit {
+				t.Errorf("series group order %d returned %d books, want more than %d", order, len(entries), SearchResultLimit)
+			}
 		}
 		entries := assertFindBookKeys(t, dir, "Group Series", BookScopeSeries, BookOrderSeries, customKeys...)
-		if entries[0].Metadata.SeriesNumber == nil || entries[0].Metadata.SeriesNumber.String() != "30" {
-			t.Fatalf("first series group entry number = %v, want 30", entries[0].Metadata.SeriesNumber)
+		if entries[0].Metadata.SeriesNumber == nil || entries[0].Metadata.SeriesNumber.String() != fmt.Sprintf("%d", groupSize) {
+			t.Fatalf("first series group entry number = %v, want %d", entries[0].Metadata.SeriesNumber, groupSize)
 		}
 		*entries[0].Metadata.SeriesNumber = *book.ParseSeriesNumber("99", false)
 		entries[0].Metadata.Authors[0] = "Mutated Author"
 		assertFindBookKeys(t, dir, "Group Series", BookScopeSeries, BookOrderSource, sourceKeys...)
 		again := assertFindBookKeys(t, dir, "Group Series", BookScopeSeries, BookOrderSeries, customKeys...)
 		number := again[0].Metadata.SeriesNumber
-		if number == nil || number.String() != "30" || again[0].Metadata.Authors[0] != "Author 00" {
-			t.Errorf("series group metadata after mutation = authors %v number %v, want Author 00 and 30",
-				again[0].Metadata.Authors, number)
+		if number == nil || number.String() != fmt.Sprintf("%d", groupSize) || again[0].Metadata.Authors[0] != "Author 000" {
+			t.Errorf("series group metadata after mutation = authors %v number %v, want Author 000 and %d",
+				again[0].Metadata.Authors, number, groupSize)
 		}
 		source := assertNamedBookKeys(t, dir, dir.BooksBySeries, "Group Series", sourceKeys...)
-		if got := source[0].Metadata.Authors[0]; got != "Author 29" {
-			t.Errorf("BooksBySeries first author = %q, want Author 29", got)
+		if got, want := source[0].Metadata.Authors[0], fmt.Sprintf("Author %03d", groupSize-1); got != want {
+			t.Errorf("BooksBySeries first author = %q, want %q", got, want)
 		}
 	})
 

@@ -34,7 +34,7 @@ func TestTC01_TitleSearchUsesOnlyMetadataTitles(t *testing.T) {
 	metadata := make(map[string]book.Metadata)
 	var want []string
 	for i := 0; i < SearchResultLimit+1; i++ {
-		key := fmt.Sprintf("tie-%02d.fb2", i)
+		key := fmt.Sprintf("tie-%03d.fb2", i)
 		metadata[key] = book.Metadata{Title: "Catalog"}
 		if i < SearchResultLimit {
 			want = append(want, key)

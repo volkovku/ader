@@ -120,10 +120,11 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	}
 	ctx := context.Background()
 	const warningTitle = "[!] [Books] INPX: 1 files, 1 rows skipped"
+	const roomyTitleCells = 80
 	screen := &libraryScreen{source: dir, mode: librarySearchAll, order: libraryDefaultOrder, query: "книга"}
 	t.Cleanup(screen.cancelSearch)
 	result := queuedLibrarySearchResult(t, screen)
-	gotTitle := libraryResultsTitle(screen)
+	gotTitle := libraryResultsTitle(screen, roomyTitleCells)
 	if result.err != nil {
 		t.Fatalf("search through screen source: %v", result.err)
 	}
@@ -149,9 +150,24 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	if gotTitle != warningTitle {
 		t.Fatalf("results title = %q, want %q", gotTitle, warningTitle)
 	}
-	if got := libraryResultsTitle(&libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: result.books}}); got != "[Books]" {
+	if got := libraryResultsTitle(&libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: result.books}}, roomyTitleCells); got != "[Books]" {
 		t.Errorf("results title without warnings = %q, want [Books]", got)
 	}
+	t.Run("narrow results title omits full limit notice", func(t *testing.T) {
+		atLimit := &libraryScreen{
+			mode:    librarySearchAll,
+			results: librarySearchResult{books: make([]library.Entry, library.SearchResultLimit)},
+		}
+		const narrowCells = len("[Books] Limit: 500") - 1
+		if got := libraryResultsTitle(atLimit, narrowCells); got != "[Books]" {
+			t.Fatalf("narrow results title = %q, want [Books] with the full limit notice omitted", got)
+		}
+		atLimit.results.status = status
+		got := libraryResultsTitle(atLimit, narrowCells)
+		if strings.Contains(got, "Limit") || !strings.HasPrefix(got, "[!] [Books]") {
+			t.Errorf("narrow warned results title = %q, want warning prefix without a partial limit notice", got)
+		}
+	})
 	if screen.resultCount() != len(result.books) || screen.results.err != nil {
 		t.Fatalf("warning changed selectable result count: count=%d err=%v", screen.resultCount(), screen.results.err)
 	}
@@ -172,7 +188,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	if emptyResult.status != status {
 		t.Fatalf("no-match result status = %+v, want warnings %+v", emptyResult.status, status)
 	}
-	if got := libraryResultsTitle(emptyScreen); got != warningTitle {
+	if got := libraryResultsTitle(emptyScreen, roomyTitleCells); got != warningTitle {
 		t.Errorf("no-match results title = %q, want %q", got, warningTitle)
 	}
 	if emptyScreen.resultCount() != 0 {
@@ -216,7 +232,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		staleScreen.scheduleSearch(func(apply func()) { newCallbacks <- apply })
 		newApply := receiveLibraryScreenEvent(t, newCallbacks)
 		newApply()
-		if got := libraryResultsTitle(staleScreen); got != currentWarningTitle {
+		if got := libraryResultsTitle(staleScreen, roomyTitleCells); got != currentWarningTitle {
 			t.Fatalf("current results title = %q, want %q", got, currentWarningTitle)
 		}
 		if staleScreen.results.status != currentStatus {
@@ -224,7 +240,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		}
 
 		oldApply()
-		if got := libraryResultsTitle(staleScreen); got != currentWarningTitle {
+		if got := libraryResultsTitle(staleScreen, roomyTitleCells); got != currentWarningTitle {
 			t.Fatalf("stale queued completion overwrote title = %q, want %q", got, currentWarningTitle)
 		}
 		if staleScreen.results.status != currentStatus {
@@ -400,7 +416,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		t.Errorf("missing member open changed current book: path %q->%q label %q->%q session %p->%p loaded %t",
 			pathBefore, r.bookPath, labelBefore, r.bookLabel, sessionBefore, r.session, r.loaded)
 	}
-	if got := libraryResultsTitle(missingScreen); got != warningTitle {
+	if got := libraryResultsTitle(missingScreen, roomyTitleCells); got != warningTitle {
 		t.Errorf("missing member results title = %q, want preserved warning %q", got, warningTitle)
 	}
 
@@ -426,7 +442,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 			source: dir, mode: librarySearchAuthors, order: libraryDefaultOrder, query: "Автор",
 			results: authorResult, selection: openList{selected: authorIndex},
 		}
-		if got := libraryResultsTitle(groupScreen); got != "[!] [Authors] INPX: 1 files, 1 rows skipped" {
+		if got := libraryResultsTitle(groupScreen, roomyTitleCells); got != "[!] [Authors] INPX: 1 files, 1 rows skipped" {
 			t.Fatalf("author results title = %q", got)
 		}
 		callbacks := make(chan func(), 1)
@@ -435,7 +451,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		if groupScreen.group == nil || groupScreen.results.err != nil || groupScreen.results.status != status {
 			t.Fatalf("group result = %+v group=%+v, want group with warning status", groupScreen.results, groupScreen.group)
 		}
-		if got := libraryResultsTitle(groupScreen); got != "[!] [Books: Автор Один] INPX: 1 files, 1 rows skipped" {
+		if got := libraryResultsTitle(groupScreen, roomyTitleCells); got != "[!] [Books: Автор Один] INPX: 1 files, 1 rows skipped" {
 			t.Errorf("group results title = %q", got)
 		}
 		if !groupScreen.closeGroup() {
@@ -445,7 +461,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 			!slicesEqualStrings(groupScreen.results.names, authorResult.names) {
 			t.Fatalf("closing group left group=%+v results=%+v, want restored author result and warning", groupScreen.group, groupScreen.results)
 		}
-		if got := libraryResultsTitle(groupScreen); got != "[!] [Authors] INPX: 1 files, 1 rows skipped" {
+		if got := libraryResultsTitle(groupScreen, roomyTitleCells); got != "[!] [Authors] INPX: 1 files, 1 rows skipped" {
 			t.Errorf("restored author title = %q", got)
 		}
 	})

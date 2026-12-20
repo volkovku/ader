@@ -99,8 +99,9 @@ type Library interface {
 	Status() IndexStatus
 }
 
-// SearchResultLimit is the maximum number of entries returned by Search.
-const SearchResultLimit = 25
+// SearchResultLimit caps All and Title book queries and Authors and Series name
+// queries. It does not apply to books listed within an author or series group.
+const SearchResultLimit = 500
 
 // ErrEntryNotFound indicates that an entry ID is invalid or absent from the source.
 var ErrEntryNotFound = errors.New("library entry not found")

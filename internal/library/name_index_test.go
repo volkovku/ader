@@ -103,18 +103,23 @@ func TestTC03_BooksBySeriesUsesExactNameAndNumberOrder(t *testing.T) {
 }
 
 func TestTC04_NameSearchLimitsResultsAndBookLookupReturnsAllMembers(t *testing.T) {
-	metadata := make(map[string]book.Metadata)
+	const nameCount = SearchResultLimit + 20
+	metadata := make(map[string]book.Metadata, nameCount*2)
 	wantNames := []string{"Common"}
 	var wantKeys []string
-	for i := 0; i < 30; i++ {
-		name := fmt.Sprintf("Common %02d", i)
-		key := fmt.Sprintf("book-%02d.fb2", i)
+	for i := 0; i < nameCount; i++ {
+		name := fmt.Sprintf("Common %03d", i)
+		key := fmt.Sprintf("book-%03d.fb2", i)
 		metadata[key] = book.Metadata{Title: "Same Title", Authors: []string{"Common", name}, Series: "Common"}
-		metadata[fmt.Sprintf("variant-%02d.fb2", i)] = book.Metadata{Series: name}
+		metadata[fmt.Sprintf("variant-%03d.fb2", i)] = book.Metadata{Series: name}
 		wantKeys = append(wantKeys, key)
-		if i < 24 {
+		if i < SearchResultLimit-1 {
 			wantNames = append(wantNames, name)
 		}
+	}
+	if len(wantNames) != SearchResultLimit || len(wantKeys) <= SearchResultLimit {
+		t.Fatalf("name fixture has %d names and %d members, want %d names and more than %d members",
+			len(wantNames), len(wantKeys), SearchResultLimit, SearchResultLimit)
 	}
 	dir, _ := newNameTestDirectory(t, metadata)
 

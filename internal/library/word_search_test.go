@@ -376,18 +376,19 @@ func TestTC06_WordSearchNoTokensCancellationAndSnapshot(t *testing.T) {
 	})
 
 	t.Run("broad cap and selective postings", func(t *testing.T) {
+		const tieCount = SearchResultLimit + 20
 		metadata := map[string]book.Metadata{
 			"exact.fb2": {Title: "Common"},
 			"rare.fb2":  {Title: "Zephyrquill"},
 			"blank.fb2": {Title: " "},
 		}
-		for i := 0; i < 40; i++ {
-			metadata[fmt.Sprintf("tie-%02d.fb2", i)] = book.Metadata{Title: "Common story"}
+		for i := 0; i < tieCount; i++ {
+			metadata[fmt.Sprintf("tie-%03d.fb2", i)] = book.Metadata{Title: "Common story"}
 		}
 		dir, _ := newNameTestDirectory(t, metadata)
 		want := []string{"exact.fb2"}
-		for i := 0; i < 24; i++ {
-			want = append(want, fmt.Sprintf("tie-%02d.fb2", i))
+		for i := 0; i < SearchResultLimit-1; i++ {
+			want = append(want, fmt.Sprintf("tie-%03d.fb2", i))
 		}
 		assertSearchKeys(t, dir, "common", want...)
 		assertSearchKeys(t, dir, "zephyrquill", "rare.fb2")

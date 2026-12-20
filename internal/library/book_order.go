@@ -2,7 +2,6 @@ package library
 
 import (
 	"context"
-	"sort"
 	"strings"
 
 	"ader/internal/book"
@@ -148,24 +147,6 @@ func compareOrderedBookCandidates(left, right orderedBookCandidate) int {
 		return 1
 	}
 	return 0
-}
-
-func insertOrderedBookCandidate(best []orderedBookCandidate, candidate orderedBookCandidate) []orderedBookCandidate {
-	position := sort.Search(len(best), func(index int) bool {
-		return compareOrderedBookCandidates(best[index], candidate) > 0
-	})
-	if len(best) == SearchResultLimit {
-		if position >= len(best) {
-			return best
-		}
-		copy(best[position+1:], best[position:len(best)-1])
-		best[position] = candidate
-		return best
-	}
-	best = append(best, orderedBookCandidate{})
-	copy(best[position+1:], best[position:])
-	best[position] = candidate
-	return best
 }
 
 func sortOrderedBookCandidates(ctx context.Context, candidates []orderedBookCandidate) error {

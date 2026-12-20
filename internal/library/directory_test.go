@@ -144,24 +144,32 @@ func TestTC08_SeriesPaddingUsesGroupCountAndLongestInteger(t *testing.T) {
 }
 
 func TestTC09_SearchRanksEntireSnapshotAndLimitsTies(t *testing.T) {
+	const tieCount = SearchResultLimit + 20
 	root := t.TempDir()
-	for i := 0; i < 30; i++ {
-		writeLibraryFile(t, root, fmt.Sprintf("tie-%02d.fb2", i), fb2Fixture("Needle story", ""))
+	// Search documents sort by search text, so the first optimal hit is the
+	// first document, the weaker ties fill the result heap to its limit, and
+	// the zzz-author optimal hit is the last document in document-ID order.
+	writeLibraryFile(t, root, "early-optimal.fb2", fb2Fixture("Needle", ""))
+	for i := 0; i < tieCount; i++ {
+		writeLibraryFile(t, root, fmt.Sprintf("tie-%03d.fb2", i), fb2Fixture("Needle story", ""))
 	}
-	writeLibraryFile(t, root, "a.fb2", fb2Fixture("Needle work", ""))
-	writeLibraryFile(t, root, "early-fuzzy.fb2", fb2Fixture("Ne_e_d_l_e", ""))
-	writeLibraryFile(t, root, "zz.fb2", fb2Fixture("Needle", ""))
+	writeLibraryFile(t, root, "late-optimal.fb2", fb2Fixture("Needle", `<author><nickname>Zzz Author</nickname></author>`))
 	dir := newTestDirectory(t, root)
-	keys := []string{"zz.fb2"}
-	for i := 0; i < 24; i++ {
-		keys = append(keys, fmt.Sprintf("tie-%02d.fb2", i))
+	// The late optimal hit must displace the worst retained weaker tie, so
+	// only the first SearchResultLimit-2 ties remain in document-ID order.
+	keys := []string{"early-optimal.fb2", "late-optimal.fb2"}
+	for i := 0; i < SearchResultLimit-2; i++ {
+		keys = append(keys, fmt.Sprintf("tie-%03d.fb2", i))
 	}
-	if SearchResultLimit != 25 {
-		t.Fatalf("SearchResultLimit = %d, want 25", SearchResultLimit)
+	if SearchResultLimit != 500 {
+		t.Fatalf("SearchResultLimit = %d, want 500", SearchResultLimit)
+	}
+	if len(keys) != SearchResultLimit {
+		t.Fatalf("expected keys = %d, want %d", len(keys), SearchResultLimit)
 	}
 	assertSearchKeys(t, dir, "needle", keys...)
-	if status := dir.Status(); status.BookCount != 33 {
-		t.Errorf("status count = %d, want 33", status.BookCount)
+	if status := dir.Status(); status.BookCount != tieCount+2 {
+		t.Errorf("status count = %d, want %d", status.BookCount, tieCount+2)
 	}
 }
 

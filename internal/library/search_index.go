@@ -642,9 +642,6 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 	scratch := &searchAssignmentScratch{}
 	feasibility := &searchFeasibilityScratch{}
 	var best []searchScore
-	if sourceOrder {
-		best = make([]searchScore, 0, SearchResultLimit)
-	}
 	var ordered []orderedBookCandidate
 	columns := make([]searchColumn, 0)
 	termSeen := make([]bool, termCount)
@@ -755,9 +752,9 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 				searchErr = err
 				return false
 			}
-			best = insertSearchScore(best, searchScore{documentID: documentID, cost: cost, phrase: phrase})
+			best = keepBestSearchResult(best, searchScore{documentID: documentID, cost: cost, phrase: phrase}, compareSearchScores)
 			if len(best) == SearchResultLimit {
-				worst := best[len(best)-1]
+				worst := best[0]
 				if worst.cost == lowerBound && worst.phrase == 0 {
 					return false
 				}
@@ -778,7 +775,7 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 			searchErr = err
 			return false
 		}
-		ordered = insertOrderedBookCandidate(ordered, orderedBookCandidate{offset: document.entryIndex, key: entryKey})
+		ordered = keepBestSearchResult(ordered, orderedBookCandidate{offset: document.entryIndex, key: entryKey}, compareOrderedBookCandidates)
 		return true
 	})
 	if searchErr != nil {
@@ -791,6 +788,12 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 		return nil, err
 	}
 	if !sourceOrder {
+		if err := sortOrderedBookCandidates(ctx, ordered); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		offsets := make([]int, len(ordered))
 		for i, candidate := range ordered {
 			if i&255 == 0 {
@@ -800,11 +803,26 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 			}
 			offsets[i] = candidate.offset
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return offsets, nil
+	}
+	slices.SortFunc(best, compareSearchScores)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	offsets := make([]int, len(best))
 	for i, score := range best {
+		if i&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		offsets[i] = index.documents[score.documentID].entryIndex
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return offsets, nil
 }
@@ -923,25 +941,6 @@ func compareSearchScores(left, right searchScore) int {
 		return 1
 	}
 	return 0
-}
-
-func insertSearchScore(best []searchScore, score searchScore) []searchScore {
-	position, found := slices.BinarySearchFunc(best, score, compareSearchScores)
-	if found {
-		return best
-	}
-	if len(best) == SearchResultLimit {
-		if position >= len(best) {
-			return best
-		}
-		copy(best[position+1:], best[position:len(best)-1])
-		best[position] = score
-		return best
-	}
-	best = append(best, searchScore{})
-	copy(best[position+1:], best[position:])
-	best[position] = score
-	return best
 }
 
 func (index *searchIndex) wordMatches(ctx context.Context, term string, prefix bool) (map[int]uint8, error) {

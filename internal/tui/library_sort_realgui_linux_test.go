@@ -527,8 +527,8 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		t.Fatalf("author query state = %+v, want query focus and two author searches", snap)
 	}
 	assertRealGUISortNoSourceOrder(t, "author results", snap)
-	if !strings.Contains(snap.resultsFrame, "[Books]") {
-		t.Errorf("author query results frame = %q, want [Books]", snap.resultsFrame)
+	if !strings.Contains(snap.resultsFrame, "[Books] Limit: 500") {
+		t.Errorf("author query results frame = %q, want [Books] Limit: 500", snap.resultsFrame)
 	}
 
 	// Down from query focus transfers focus to the currently selected row
@@ -877,17 +877,17 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		snap.findCalls != 4 {
 		t.Fatalf("Tab switch to authors state = %+v, want query focus with Title order and no book search", snap)
 	}
-	if !strings.Contains(snap.resultsFrame, "[Authors]") {
-		t.Errorf("authors results frame = %q, want [Authors]", snap.resultsFrame)
+	if !strings.Contains(snap.resultsFrame, "[Authors] Limit: 500") {
+		t.Errorf("authors results frame = %q, want [Authors] Limit: 500", snap.resultsFrame)
 	}
-	targetIndex := slices.Index(snap.names, "Sort Author 00")
+	targetIndex := slices.Index(snap.names, "Sort Author 000")
 	if targetIndex < 0 {
-		t.Fatalf("author names = %v, want Sort Author 00", snap.names)
+		t.Fatalf("author names = %v, want Sort Author 000", snap.names)
 	}
 	writeRealGUIInput(t, master, strings.Repeat(realGUISortDown, targetIndex)+realGUISortEnter, "open author group")
 	waitRealGUI(t, g, loop, "author group open", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.group.name == "Sort Author 00" && !s.pending &&
+		return s != nil && s.group != nil && s.group.name == "Sort Author 000" && !s.pending &&
 			s.results.err == nil && len(s.results.books) == 2 &&
 			s.results.books[0].ID.Key == exactKey(0)
 	})
@@ -895,7 +895,7 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.mode != librarySearchAuthors || snap.order != library.BookOrderTitle ||
-		!snap.resultsFocused || snap.groupName != "Sort Author 00" ||
+		!snap.resultsFocused || snap.groupName != "Sort Author 000" ||
 		!slices.Equal(snap.books, []string{exactKey(0), exactKey(1)}) ||
 		snap.findCalls != 5 || snap.findOrders[library.BookOrderTitle] != 2 ||
 		snap.findScopes[library.BookScopeAuthor] != 1 ||
@@ -903,8 +903,11 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		t.Fatalf("group open state = %+v, want author group sorted by active Title order", snap)
 	}
 	assertRealGUISortNoSourceOrder(t, "author group", snap)
-	if !strings.Contains(snap.resultsFrame, "[Books: Sort Author 00]") {
-		t.Errorf("group results frame = %q, want [Books: Sort Author 00]", snap.resultsFrame)
+	if !strings.Contains(snap.resultsFrame, "[Books: Sort Author 000]") {
+		t.Errorf("group results frame = %q, want [Books: Sort Author 000]", snap.resultsFrame)
+	}
+	if strings.Contains(snap.resultsFrame, "Limit: 500") {
+		t.Errorf("group results frame = %q, must not contain Limit: 500", snap.resultsFrame)
 	}
 
 	writeRealGUIInput(t, master, "s", "open group sort menu")
@@ -920,7 +923,7 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortEnter, "apply group series order")
 	waitRealGUI(t, g, loop, "group series applied", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.group.name == "Sort Author 00" &&
+		return s != nil && s.group != nil && s.group.name == "Sort Author 000" &&
 			s.order == library.BookOrderSeries && s.sortMenu == nil && !s.pending &&
 			len(s.results.books) == 2 && s.results.books[0].ID.Key == exactKey(1)
 	})
@@ -928,7 +931,7 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.mode != librarySearchAuthors || snap.order != library.BookOrderSeries ||
-		!snap.resultsFocused || snap.groupName != "Sort Author 00" ||
+		!snap.resultsFocused || snap.groupName != "Sort Author 000" ||
 		!slices.Equal(snap.books, []string{exactKey(1), exactKey(0)}) ||
 		snap.selection.selected != 1 || snap.selectedKey != exactKey(0) ||
 		snap.findCalls != 6 || snap.findOrders[library.BookOrderSeries] != 2 ||
@@ -1012,6 +1015,28 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		!strings.Contains(snap.resultsFrame, "[Books]") {
 		t.Fatalf("reopened frames = search %q results %q, want English tabs and [Books]",
 			snap.searchFrame, snap.resultsFrame)
+	}
+
+	// Navigate beyond the former 25-row cutoff and verify the capped books list
+	// still renders its limit indicator.
+	writeRealGUIInput(t, master, "sort", "reopened capped query")
+	waitRealGUI(t, g, loop, "reopened capped results", func() bool {
+		s := r.libraryScreen
+		return s != nil && s.query == "sort" && !s.pending && s.results.err == nil &&
+			len(s.results.books) == library.SearchResultLimit &&
+			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "[Books] Limit: 500")
+	})
+	writeRealGUIInput(t, master, strings.Repeat(realGUISortDown, 30), "navigate beyond former limit")
+	waitRealGUI(t, g, loop, "results beyond former limit", func() bool {
+		s := r.libraryScreen
+		return s != nil && s.resultsFocused && s.selection.selected == 29
+	})
+	snap = realGUIUpdate(t, g, loop, "beyond former limit snapshot", func() librarySortRealGISnapshot {
+		return snapshotLibrarySortRealGUI(&r, g, counts)
+	})
+	if snap.selectedKey != authorKeys[29] || snap.selection.selected != 29 {
+		t.Fatalf("navigation beyond former limit selected = %q index=%d, want %q index 29",
+			snap.selectedKey, snap.selection.selected, authorKeys[29])
 	}
 
 	writeRealGUIInput(t, master, realGUISortEsc, "close reopened library screen")

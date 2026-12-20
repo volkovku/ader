@@ -2,7 +2,7 @@
 
 ## 1. Context and assumptions
 
-[Word-level library search](library-word-search.md) supersedes this specification's subsequence matching, ranking, and candidate selection. Snapshot and bounded distance behavior still apply.
+[Word-level library search](library-word-search.md) supersedes this specification's subsequence matching, ranking, and candidate selection. The current [search result limit](library-result-sort.md) supersedes the original limit of 25 below. Snapshot and bounded distance behavior still apply.
 
 Library search uses an immutable in-memory index over the author, series, series number, and title text defined in [Directory library](library.md). It preserves the existing matches and their order. A query may also match a Unicode word with a misspelling. The same index serves all searches against a snapshot, including concurrent searches.
 
