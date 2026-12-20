@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -31,7 +33,8 @@ func TestLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 		testLibraryLoadingRealGUIEntryReentry(t)
 		return
 	}
-	runLibraryLoadingRealGUITest(t, "TestLibraryLoadingRealGUIEntryReentry", 80, 24)
+	runRealGUITest(t, "TestLibraryLoadingRealGUIEntryReentry", 80, 24,
+		[]string{libraryLoadingRealGUIEnv + "=1"}, true)
 }
 
 func TestLibraryLoadingRealGUISweepColors(t *testing.T) {
@@ -108,6 +111,204 @@ func runRealGUITest(t *testing.T, testName string, columns, rows int, extraEnv [
 	}
 }
 
+type libraryRenderedPane struct {
+	ok               bool
+	width            int
+	originX, originY int
+	columns, rows    int
+	cells            []termbox.Cell
+}
+
+func sampleLibraryRenderedPane(g *gocui.Gui) libraryRenderedPane {
+	width, height := termbox.Size()
+	if width <= 0 || height <= 0 {
+		return libraryRenderedPane{}
+	}
+	x0, y0, x1, y1, err := g.ViewPosition(libraryResultsView)
+	if err != nil {
+		return libraryRenderedPane{}
+	}
+	columns, rows := x1-x0-1, y1-y0-1
+	originX, originY := x0+1, y0+1
+	if columns <= 0 || rows <= 0 || originX < 0 || originY < 0 ||
+		originX+columns > width || originY+rows > height {
+		return libraryRenderedPane{}
+	}
+	buffer := termbox.CellBuffer()
+	if len(buffer) < width*height {
+		return libraryRenderedPane{}
+	}
+	return libraryRenderedPane{
+		ok:      true,
+		width:   width,
+		originX: originX,
+		originY: originY,
+		columns: columns,
+		rows:    rows,
+		cells:   append([]termbox.Cell(nil), buffer[:width*height]...),
+	}
+}
+
+func libraryRenderedPaneLines(pane libraryRenderedPane) []string {
+	if !pane.ok {
+		return nil
+	}
+	lines := make([]string, pane.rows)
+	for row := 0; row < pane.rows; row++ {
+		var line strings.Builder
+		for column := 0; column < pane.columns; column++ {
+			cell := pane.cells[(pane.originY+row)*pane.width+pane.originX+column]
+			ch := cell.Ch
+			if ch == 0 {
+				ch = ' '
+			}
+			line.WriteRune(ch)
+		}
+		lines[row] = line.String()
+	}
+	return lines
+}
+
+type libraryGuideViewSnapshot struct {
+	viewPresent bool
+	columns     int
+	rows        int
+	lines       []string
+	pane        libraryRenderedPane
+	currentView string
+	cursor      bool
+	inputCursor [2]int
+	query       string
+}
+
+func snapshotLibraryGuideView(g *gocui.Gui, r *reader) libraryGuideViewSnapshot {
+	snap := libraryGuideViewSnapshot{pane: sampleLibraryRenderedPane(g)}
+	if snap.pane.ok {
+		snap.viewPresent = true
+		snap.columns, snap.rows = snap.pane.columns, snap.pane.rows
+		snap.lines = libraryRenderedPaneLines(snap.pane)
+	}
+	if current := g.CurrentView(); current != nil {
+		snap.currentView = current.Name()
+	}
+	snap.cursor = g.Cursor
+	if input, err := g.View(librarySearchView); err == nil {
+		x, y := input.Cursor()
+		snap.inputCursor = [2]int{x, y}
+	}
+	if r.libraryScreen != nil {
+		snap.query = r.libraryScreen.query
+	}
+	return snap
+}
+
+func assertRenderedLibraryNoResults(t *testing.T, label string, pane libraryRenderedPane) []string {
+	t.Helper()
+	if !pane.ok {
+		t.Fatalf("%s: painted results pane unavailable", label)
+	}
+	lines := libraryRenderedPaneLines(pane)
+	text := strings.Join(lines, "\n")
+	if !strings.Contains(text, "No results") {
+		t.Errorf("%s: painted results pane = %q, want No results", label, text)
+	}
+	for _, absent := range []string{"1 book in this library", libraryGuidePromptFull, libraryGuidePromptCompact} {
+		if strings.Contains(text, absent) {
+			t.Errorf("%s: painted results pane = %q, must not contain guide text %q", label, text, absent)
+		}
+	}
+	return lines
+}
+
+func assertRenderedLibraryGuideCells(t *testing.T, label string, pane libraryRenderedPane, theme Theme, bookCount int) []string {
+	t.Helper()
+	if !pane.ok {
+		t.Fatalf("%s: painted results pane unavailable", label)
+	}
+	lines := libraryRenderedPaneLines(pane)
+	assertLibraryGuideRows(t, label, lines, pane.columns, pane.rows, bookCount)
+	wantLines := expectedLibraryGuideRows(pane.columns, pane.rows, bookCount)
+	for row := 0; row < pane.rows; row++ {
+		want := []rune(wantLines[row])
+		for column := 0; column < pane.columns; column++ {
+			cell := pane.cells[(pane.originY+row)*pane.width+pane.originX+column]
+			wantCh := rune(' ')
+			if column < len(want) {
+				wantCh = want[column]
+			}
+			if cell.Ch != wantCh {
+				t.Errorf("%s: painted cell (%d,%d) rune = %q, want %q",
+					label, row, column, cell.Ch, wantCh)
+			}
+			if cell.Fg != termbox.Attribute(theme.FooterText) {
+				t.Errorf("%s: painted cell (%d,%d) foreground = %d, want footer foreground %d",
+					label, row, column, cell.Fg, theme.FooterText)
+			}
+			if cell.Bg != termbox.Attribute(theme.FooterBackground) {
+				t.Errorf("%s: painted cell (%d,%d) background = %d, want footer background %d",
+					label, row, column, cell.Bg, theme.FooterBackground)
+			}
+		}
+	}
+	return lines
+}
+
+type libraryEntryIndexGate struct {
+	context.Context
+	calls       int
+	ready       chan struct{}
+	release     chan struct{}
+	releaseOnce sync.Once
+}
+
+func newLibraryEntryIndexGate() *libraryEntryIndexGate {
+	return &libraryEntryIndexGate{
+		Context: context.Background(),
+		ready:   make(chan struct{}),
+		release: make(chan struct{}),
+	}
+}
+
+func (gate *libraryEntryIndexGate) Err() error {
+	gate.calls++
+	if gate.calls == 1 {
+		return nil
+	}
+	if gate.calls == 2 {
+		close(gate.ready)
+	}
+	<-gate.release
+	return context.Canceled
+}
+
+func (gate *libraryEntryIndexGate) releaseNow() {
+	gate.releaseOnce.Do(func() { close(gate.release) })
+}
+
+func blockLibraryDirectoryIndex(t *testing.T, r *reader, root string) (*libraryEntryIndexGate, <-chan error) {
+	t.Helper()
+	directory, err := library.NewDirectory(root)
+	if err != nil {
+		t.Fatalf("open temporary library directory: %v", err)
+	}
+	if r.libraryDirectories == nil {
+		r.libraryDirectories = make(map[string]*library.Directory)
+	}
+	r.libraryDirectories[root] = directory
+	gate := newLibraryEntryIndexGate()
+	done := make(chan error, 1)
+	go func() {
+		done <- directory.PrepareWithProgress(gate, nil)
+	}()
+	select {
+	case <-gate.ready:
+	case <-time.After(5 * time.Second):
+		gate.releaseNow()
+		t.Fatal("timed out holding temporary directory scan before painting loading")
+	}
+	return gate, done
+}
+
 func testLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 	configDir, stateDir, homeDir := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
@@ -115,6 +316,12 @@ func testLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 	t.Setenv("HOME", homeDir)
 	t.Setenv("LOCALAPPDATA", filepath.Join(homeDir, "local"))
 	t.Setenv("USERPROFILE", homeDir)
+
+	master := os.NewFile(3, "pty-master")
+	if master == nil {
+		t.Fatal("missing PTY master descriptor")
+	}
+	defer master.Close()
 
 	root := t.TempDir()
 	const content = `<FictionBook><description><title-info><book-title>Ветер</book-title>
@@ -134,15 +341,34 @@ func testLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gocui.NewGui: %v", err)
 	}
-	defer g.Close()
-
 	r := reader{workingDir: root, startDir: root}
+	theme := r.activeTheme()
+	var loop *realGUILoop
+	var gates []*libraryEntryIndexGate
 	defer func() {
+		if loop != nil {
+			stopErr := loop.stop(g)
+			if stopErr != nil && !errors.Is(stopErr, gocui.ErrQuit) {
+				t.Errorf("stop MainLoop: %v", stopErr)
+			}
+			select {
+			case <-loop.done:
+			default:
+				return
+			}
+		}
 		if r.libraryScreen != nil {
 			r.libraryScreen.cancelSearch()
 			r.libraryScreen.cancelIndex()
 		}
+		for _, gate := range gates {
+			gate.releaseNow()
+		}
+		g.Close()
 	}()
+	if err := r.bindKeys(g); err != nil {
+		t.Fatalf("bindKeys: %v", err)
+	}
 	if err := r.showBookDialog(g, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -158,80 +384,350 @@ func testLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 			r.opener.tab, r.opener.tabs, r.opener.libraries, root)
 	}
 
-	openAndIndex := func(label string) (*libraryScreen, *libraryLoading) {
-		t.Helper()
-		if err := r.selectBook(g); err != nil {
-			t.Fatalf("%s: selectBook: %v", label, err)
+	type screenStateSnapshot struct {
+		loadingPresent       bool
+		loadingFrame         int
+		loadingCancelPresent bool
+		loadingTimerPresent  bool
+		pending              bool
+		timerPresent         bool
+		openerActive         bool
+		openerTab            bookTab
+	}
+	snapshotState := func(screen *libraryScreen, loading *libraryLoading) screenStateSnapshot {
+		snap := screenStateSnapshot{
+			openerActive: r.opener.active,
+			openerTab:    r.opener.tab,
 		}
-		screen := r.libraryScreen
 		if screen == nil {
+			return snap
+		}
+		snap.loadingPresent = screen.loading != nil
+		if loading == nil {
+			loading = screen.loading
+		}
+		if loading != nil {
+			snap.loadingFrame = loading.frame
+			snap.loadingCancelPresent = loading.cancel != nil
+			snap.loadingTimerPresent = loading.timer != nil
+		}
+		snap.pending = screen.pending
+		snap.timerPresent = screen.timer != nil
+		return snap
+	}
+	type openOutcome struct {
+		err               error
+		screen            *libraryScreen
+		loading           *libraryLoading
+		frame             int
+		query             string
+		mode              librarySearchMode
+		pending           bool
+		indexErr          error
+		resultsEmpty      bool
+		resultsSummary    string
+		sourceIsDirectory bool
+		sourceType        string
+	}
+	openNow := func() openOutcome {
+		out := openOutcome{err: r.selectBook(g), screen: r.libraryScreen}
+		if out.screen != nil {
+			out.loading = out.screen.loading
+			if out.loading != nil {
+				out.frame = out.loading.frame
+			}
+			out.query = out.screen.query
+			out.mode = out.screen.mode
+			out.pending = out.screen.pending
+			out.indexErr = out.screen.indexErr
+			out.resultsEmpty = reflect.DeepEqual(out.screen.results, librarySearchResult{})
+			out.resultsSummary = fmt.Sprintf("%+v", out.screen.results)
+			_, out.sourceIsDirectory = out.screen.source.(*library.Directory)
+			out.sourceType = fmt.Sprintf("%T", out.screen.source)
+		}
+		return out
+	}
+	checkOpen := func(label string, out openOutcome) (*libraryScreen, *libraryLoading) {
+		t.Helper()
+		if out.err != nil {
+			t.Fatalf("%s: selectBook: %v", label, out.err)
+		}
+		if out.screen == nil {
 			t.Fatalf("%s: selectBook did not open the library screen", label)
 		}
-		loading := screen.loading
-		if loading == nil || loading.frame != 0 {
-			t.Fatalf("%s: openLibraryScreen loading = %+v, want frame 0 started before any query",
-				label, loading)
+		if out.loading == nil || out.frame != 0 {
+			t.Fatalf("%s: openLibraryScreen loading = %t frame=%d, want frame 0 started before any query",
+				label, out.loading != nil, out.frame)
 		}
-		if screen.query != "" || screen.mode != librarySearchAll || screen.pending ||
-			screen.indexErr != nil || !reflect.DeepEqual(screen.results, librarySearchResult{}) {
-			t.Fatalf("%s: opened screen state query=%q mode=%v pending=%t indexErr=%v results=%+v",
-				label, screen.query, screen.mode, screen.pending, screen.indexErr, screen.results)
+		if out.query != "" || out.mode != librarySearchAll || out.pending ||
+			out.indexErr != nil || !out.resultsEmpty {
+			t.Fatalf("%s: opened screen state query=%q mode=%v pending=%t indexErr=%v results=%s",
+				label, out.query, out.mode, out.pending, out.indexErr, out.resultsSummary)
 		}
-		results, err := g.View(libraryResultsView)
-		if err != nil {
-			t.Fatalf("%s: results view: %v", label, err)
-		}
-		if text := strings.Join(results.BufferLines(), "\n"); !strings.Contains(text, "| Loading") {
-			t.Fatalf("%s: results pane = %q, want initial Loading line", label, text)
-		}
-		directory, ok := screen.source.(*library.Directory)
-		if !ok {
-			t.Fatalf("%s: source %T, want *library.Directory", label, screen.source)
-		}
+		return out.screen, out.loading
+	}
+
+	gate, blockedDone := blockLibraryDirectoryIndex(t, &r, root)
+	gates = append(gates, gate)
+	firstOpen := openNow()
+	first, firstLoading := checkOpen("first open", firstOpen)
+	if !firstOpen.sourceIsDirectory {
+		t.Fatalf("first open source %s, want *library.Directory", firstOpen.sourceType)
+	}
+
+	loop = startRealGUILoop(g)
+	type completionSnapshot struct {
+		completed        bool
+		query            string
+		pending          bool
+		indexErr         error
+		resultsErr       error
+		resultsTotal     int
+		resultsBookCount int
+		resultsSummary   string
+	}
+	waitCompleted := func(label string, screen *libraryScreen, loading *libraryLoading) {
+		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			status := directory.Status()
-			if status.Indexed {
-				if status.BookCount != 1 {
-					t.Fatalf("%s: indexed BookCount = %d, want 1", label, status.BookCount)
+			snap := realGUIUpdate(t, g, loop, label+" completion", func() completionSnapshot {
+				s := r.libraryScreen
+				if s == nil || s != screen || s.loading != nil || s.indexErr != nil || s.pending {
+					return completionSnapshot{}
 				}
-				break
+				directory, ok := s.source.(*library.Directory)
+				if !ok {
+					return completionSnapshot{}
+				}
+				status := directory.Status()
+				if !status.Indexed || status.BookCount != 1 {
+					return completionSnapshot{}
+				}
+				return completionSnapshot{
+					completed:        true,
+					query:            s.query,
+					pending:          s.pending,
+					indexErr:         s.indexErr,
+					resultsErr:       s.results.err,
+					resultsTotal:     s.results.total,
+					resultsBookCount: len(s.results.books),
+					resultsSummary:   fmt.Sprintf("%+v", s.results),
+				}
+			})
+			if snap.completed {
+				if loading == nil {
+					t.Fatalf("%s: missing original loading state", label)
+				}
+				if snap.query != "" || snap.pending || snap.indexErr != nil ||
+					snap.resultsErr != nil || snap.resultsTotal != 0 || snap.resultsBookCount != 0 {
+					t.Fatalf("%s: completion changed query/search state: query=%q pending=%t indexErr=%v results=%s",
+						label, snap.query, snap.pending, snap.indexErr, snap.resultsSummary)
+				}
+				return
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("%s: automatic indexing did not finish; status=%+v loading=%+v",
-					label, status, screen.loading)
+				t.Fatalf("timed out waiting for %s completion", label)
 			}
 			time.Sleep(2 * time.Millisecond)
 		}
-		if screen.query != "" || screen.pending || screen.results.err != nil {
-			t.Fatalf("%s: indexing changed query/search state: query=%q pending=%t err=%v",
-				label, screen.query, screen.pending, screen.results.err)
+	}
+	type loadingViewSnapshot struct {
+		active bool
+		pane   libraryRenderedPane
+	}
+	waitLoadingPainted := func(label string, screen *libraryScreen, loading *libraryLoading) loadingViewSnapshot {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		var snap loadingViewSnapshot
+		for {
+			snap = realGUIUpdate(t, g, loop, label+" painted snapshot", func() loadingViewSnapshot {
+				s := r.libraryScreen
+				out := loadingViewSnapshot{}
+				if s != nil && s == screen && s.loading == loading && !s.indexStatus.Indexed {
+					out.active = true
+				}
+				out.pane = sampleLibraryRenderedPane(g)
+				return out
+			})
+			if !snap.active || libraryRenderedPaneShowsLoading(snap.pane, theme) {
+				return snap
+			}
+			if time.Now().After(deadline) {
+				return snap
+			}
+			time.Sleep(2 * time.Millisecond)
 		}
-		return screen, loading
 	}
 
-	first, firstLoading := openAndIndex("first open")
-	if err := r.escapeLibraryScreen(g); err != nil {
-		t.Fatal(err)
+	firstLoadingSnap := waitLoadingPainted("first loading", first, firstLoading)
+	if !firstLoadingSnap.active {
+		t.Fatal("first loading state changed before its painted frame could be sampled")
 	}
-	if r.libraryScreen != nil || first.loading != nil || firstLoading.cancel != nil ||
-		first.pending || first.timer != nil {
-		t.Fatalf("Esc left first screen state: screen=%+v loading=%+v frame=%d cancel=%v pending=%t timer=%v",
-			r.libraryScreen, first.loading, firstLoading.frame, firstLoading.cancel, first.pending, first.timer)
-	}
-	if !r.opener.active || r.opener.tab != librariesTab {
-		t.Fatalf("Esc lost registry tab state: active=%t tab=%v", r.opener.active, r.opener.tab)
+	assertRenderedLibraryLoadingIndicator(t, "first loading", firstLoadingSnap.pane, theme)
+
+	gate.releaseNow()
+	select {
+	case err := <-blockedDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("held directory scan returned %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out releasing held directory scan")
 	}
 
-	second, secondLoading := openAndIndex("reopen")
+	waitPaintedResults := func(label string, ready func(libraryGuideViewSnapshot) bool) libraryGuideViewSnapshot {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		var snap libraryGuideViewSnapshot
+		for {
+			snap = realGUIUpdate(t, g, loop, label+" painted snapshot", func() libraryGuideViewSnapshot {
+				return snapshotLibraryGuideView(g, &r)
+			})
+			if snap.viewPresent && ready(snap) {
+				return snap
+			}
+			if time.Now().After(deadline) {
+				return snap
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	waitGuideSnapshot := func(label string) libraryGuideViewSnapshot {
+		t.Helper()
+		return waitPaintedResults(label, func(snap libraryGuideViewSnapshot) bool {
+			return libraryGuideRowsMatch(snap.lines, snap.columns, snap.rows, 1)
+		})
+	}
+	assertGuideSnapshot := func(label string, snap libraryGuideViewSnapshot) {
+		t.Helper()
+		if !snap.viewPresent {
+			t.Fatalf("%s: painted results view missing", label)
+		}
+		assertRenderedLibraryGuideCells(t, label, snap.pane, theme, 1)
+		text := strings.Join(snap.lines, "\n")
+		if strings.Contains(text, "No results") || strings.Contains(text, "Loading") {
+			t.Errorf("%s: guide pane = %q, must not contain No results or Loading", label, text)
+		}
+		if snap.currentView != librarySearchView {
+			t.Errorf("%s: current view = %q, want %q", label, snap.currentView, librarySearchView)
+		}
+		if !snap.cursor {
+			t.Errorf("%s: GUI cursor is not focused on the search input", label)
+		}
+		if snap.inputCursor != [2]int{9, 0} {
+			t.Errorf("%s: search cursor = %v, want [9 0]", label, snap.inputCursor)
+		}
+		if snap.query != "" {
+			t.Errorf("%s: query = %q, want blank", label, snap.query)
+		}
+	}
+
+	waitCompleted("first open", first, firstLoading)
+	firstGuide := waitGuideSnapshot("first guide")
+	assertGuideSnapshot("first guide", firstGuide)
+
+	writeRealGUIInput(t, master, "zzz", "type unmatched query")
+	waitRealGUI(t, g, loop, "unmatched query no results", func() bool {
+		s := r.libraryScreen
+		return s != nil && s.query == "zzz" && !s.pending && s.loading == nil &&
+			s.indexErr == nil && s.results.err == nil && len(s.results.books) == 0
+	})
+	unmatchedSnap := waitPaintedResults("unmatched No results", func(snap libraryGuideViewSnapshot) bool {
+		return strings.Contains(strings.Join(snap.lines, "\n"), "No results")
+	})
+	assertRenderedLibraryNoResults(t, "unmatched query", unmatchedSnap.pane)
+
+	writeRealGUIInput(t, master, strings.Repeat("\x7f", len("zzz")), "clear unmatched query")
+	waitRealGUI(t, g, loop, "unmatched query cleared", func() bool {
+		s := r.libraryScreen
+		return s != nil && s.query == "" && !s.pending && s.loading == nil && s.indexErr == nil
+	})
+	clearedGuide := waitGuideSnapshot("cleared guide")
+	assertGuideSnapshot("cleared guide", clearedGuide)
+
+	var escapeFirstErr error
+	realGUIUpdate(t, g, loop, "close first", func() bool {
+		escapeFirstErr = r.escapeLibraryScreen(g)
+		return true
+	})
+	if escapeFirstErr != nil {
+		t.Fatal(escapeFirstErr)
+	}
+	waitRealGUI(t, g, loop, "first closed", func() bool {
+		return r.libraryScreen == nil
+	})
+	closedFirst := realGUIUpdate(t, g, loop, "first closed state", func() screenStateSnapshot {
+		return snapshotState(first, firstLoading)
+	})
+	if closedFirst.loadingPresent || closedFirst.loadingCancelPresent ||
+		closedFirst.loadingTimerPresent || closedFirst.pending || closedFirst.timerPresent {
+		t.Fatalf("Esc left first screen state: loading=%t frame=%d cancel=%t timer=%t pending=%t searchTimer=%t",
+			closedFirst.loadingPresent, closedFirst.loadingFrame,
+			closedFirst.loadingCancelPresent, closedFirst.loadingTimerPresent,
+			closedFirst.pending, closedFirst.timerPresent)
+	}
+	if !closedFirst.openerActive || closedFirst.openerTab != librariesTab {
+		t.Fatalf("Esc lost registry tab state: active=%t tab=%v",
+			closedFirst.openerActive, closedFirst.openerTab)
+	}
+
+	secondGate, secondBlockedDone := blockLibraryDirectoryIndex(t, &r, root)
+	gates = append(gates, secondGate)
+	secondOpen := realGUIUpdate(t, g, loop, "reopen", func() openOutcome {
+		return openNow()
+	})
+	second, secondLoading := checkOpen("reopen", secondOpen)
 	if second == first || secondLoading == firstLoading {
 		t.Fatal("reopen reused the previous screen or loading state")
 	}
-	if first.loading != nil || firstLoading.frame != 0 {
-		t.Fatalf("reopen changed old screen state: loading=%+v frame=%d", first.loading, firstLoading.frame)
+	oldFirst := realGUIUpdate(t, g, loop, "reopen old state", func() screenStateSnapshot {
+		return snapshotState(first, firstLoading)
+	})
+	if oldFirst.loadingPresent || oldFirst.loadingCancelPresent ||
+		oldFirst.loadingTimerPresent || oldFirst.pending || oldFirst.timerPresent {
+		t.Fatalf("reopen changed old screen state: loading=%t frame=%d cancel=%t timer=%t pending=%t searchTimer=%t",
+			oldFirst.loadingPresent, oldFirst.loadingFrame,
+			oldFirst.loadingCancelPresent, oldFirst.loadingTimerPresent,
+			oldFirst.pending, oldFirst.timerPresent)
 	}
-	if err := r.escapeLibraryScreen(g); err != nil {
-		t.Fatal(err)
+	reentryLoading := waitLoadingPainted("reentry loading", second, secondLoading)
+	if !reentryLoading.active {
+		t.Fatal("reentry loading state changed before its painted frame could be sampled")
+	}
+	assertRenderedLibraryLoadingIndicator(t, "reentry loading", reentryLoading.pane, theme)
+	secondGate.releaseNow()
+	select {
+	case err := <-secondBlockedDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("held reentry directory scan returned %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out releasing held reentry directory scan")
+	}
+	waitCompleted("reopen", second, secondLoading)
+	reentryGuide := waitGuideSnapshot("reentry guide")
+	assertGuideSnapshot("reentry guide", reentryGuide)
+
+	var escapeSecondErr error
+	realGUIUpdate(t, g, loop, "close reentry", func() bool {
+		escapeSecondErr = r.escapeLibraryScreen(g)
+		return true
+	})
+	if escapeSecondErr != nil {
+		t.Fatal(escapeSecondErr)
+	}
+	waitRealGUI(t, g, loop, "reentry closed", func() bool {
+		return r.libraryScreen == nil
+	})
+	closedReentry := realGUIUpdate(t, g, loop, "reentry closed state", func() screenStateSnapshot {
+		return snapshotState(second, secondLoading)
+	})
+	if closedReentry.loadingPresent || closedReentry.loadingCancelPresent ||
+		closedReentry.loadingTimerPresent || closedReentry.pending || closedReentry.timerPresent {
+		t.Fatalf("Esc left reentry screen state: loading=%t frame=%d cancel=%t timer=%t pending=%t searchTimer=%t",
+			closedReentry.loadingPresent, closedReentry.loadingFrame,
+			closedReentry.loadingCancelPresent, closedReentry.loadingTimerPresent,
+			closedReentry.pending, closedReentry.timerPresent)
 	}
 }
 
@@ -367,8 +863,7 @@ func testLibraryLoadingRealGUISweepColors(t *testing.T) {
 	}
 }
 
-func assertRenderedLibraryLoadingColors(
-	t *testing.T,
+func inspectRenderedLibraryLoadingColors(
 	cells []termbox.Cell,
 	width, originX, originY, columns, rows int,
 	theme Theme,
@@ -376,8 +871,7 @@ func assertRenderedLibraryLoadingColors(
 	label string,
 	sweep uint64,
 	sample string,
-) []int {
-	t.Helper()
+) ([]int, []string) {
 	labelRunes := []rune(label)
 	labelCells := len(labelRunes)
 	lineCells := 2 + labelCells
@@ -385,12 +879,13 @@ func assertRenderedLibraryLoadingColors(
 	row := max(0, (rows-1)/2)
 	start := int(sweep%uint64(labelCells+1)) - 1
 	var focus []int
+	var problems []string
 	for y := 0; y < rows; y++ {
 		for x := 0; x < columns; x++ {
 			cell := cells[(originY+y)*width+originX+x]
 			if cell.Bg != termbox.Attribute(theme.FooterBackground) {
-				t.Errorf("%s: cell (%d,%d) background = %d, want footer background %d",
-					sample, x, y, cell.Bg, theme.FooterBackground)
+				problems = append(problems, fmt.Sprintf("%s: cell (%d,%d) background = %d, want footer background %d",
+					sample, x, y, cell.Bg, theme.FooterBackground))
 			}
 			if y == row && x >= column && x < column+lineCells {
 				index := x - column
@@ -409,19 +904,19 @@ func assertRenderedLibraryLoadingColors(
 					}
 				}
 				if cell.Ch != wantCh {
-					t.Errorf("%s: cell (%d,%d) rune = %q, want %q", sample, x, y, cell.Ch, wantCh)
+					problems = append(problems, fmt.Sprintf("%s: cell (%d,%d) rune = %q, want %q", sample, x, y, cell.Ch, wantCh))
 				}
 				if cell.Fg != wantFg {
-					t.Errorf("%s: cell (%d,%d) foreground = %d, want %d", sample, x, y, cell.Fg, wantFg)
+					problems = append(problems, fmt.Sprintf("%s: cell (%d,%d) foreground = %d, want %d", sample, x, y, cell.Fg, wantFg))
 				}
 				continue
 			}
 			if cell.Ch != ' ' {
-				t.Errorf("%s: non-line cell (%d,%d) rune = %q, want space", sample, x, y, cell.Ch)
+				problems = append(problems, fmt.Sprintf("%s: non-line cell (%d,%d) rune = %q, want space", sample, x, y, cell.Ch))
 			}
 			if cell.Fg != termbox.Attribute(theme.FooterText) {
-				t.Errorf("%s: non-line cell (%d,%d) foreground = %d, want footer foreground %d",
-					sample, x, y, cell.Fg, theme.FooterText)
+				problems = append(problems, fmt.Sprintf("%s: non-line cell (%d,%d) foreground = %d, want footer foreground %d",
+					sample, x, y, cell.Fg, theme.FooterText))
 			}
 		}
 	}
@@ -432,9 +927,59 @@ func assertRenderedLibraryLoadingColors(
 		}
 	}
 	if !reflect.DeepEqual(focus, wantFocus) {
-		t.Errorf("%s: accent label cells = %v, want %v", sample, focus, wantFocus)
+		problems = append(problems, fmt.Sprintf("%s: accent label cells = %v, want %v", sample, focus, wantFocus))
+	}
+	return focus, problems
+}
+
+func assertRenderedLibraryLoadingColors(
+	t *testing.T,
+	cells []termbox.Cell,
+	width, originX, originY, columns, rows int,
+	theme Theme,
+	glyph rune,
+	label string,
+	sweep uint64,
+	sample string,
+) []int {
+	t.Helper()
+	focus, problems := inspectRenderedLibraryLoadingColors(cells, width, originX, originY, columns, rows,
+		theme, glyph, label, sweep, sample)
+	for _, problem := range problems {
+		t.Errorf("%s", problem)
 	}
 	return focus
+}
+
+func libraryRenderedPaneShowsLoading(pane libraryRenderedPane, theme Theme) bool {
+	if !pane.ok {
+		return false
+	}
+	const loadingLabel = "Loading"
+	frames := []rune(libraryLoadingFrames)
+	for _, glyph := range frames {
+		for sweep := uint64(0); sweep <= uint64(len(loadingLabel)); sweep++ {
+			_, problems := inspectRenderedLibraryLoadingColors(pane.cells, pane.width, pane.originX, pane.originY,
+				pane.columns, pane.rows, theme, glyph, loadingLabel, sweep, "loading")
+			if len(problems) == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func assertRenderedLibraryLoadingIndicator(t *testing.T, label string, pane libraryRenderedPane, theme Theme) {
+	t.Helper()
+	if !pane.ok {
+		t.Fatalf("%s: painted results pane unavailable", label)
+	}
+	if libraryRenderedPaneShowsLoading(pane, theme) {
+		return
+	}
+	lines := libraryRenderedPaneLines(pane)
+	t.Fatalf("%s: painted results pane does not show a centered %q indicator: %q",
+		label, "Loading", strings.Join(lines, "\n"))
 }
 
 type libraryCacheScreenSnapshot struct {

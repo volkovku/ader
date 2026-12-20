@@ -450,72 +450,269 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	assertNoLibraryCallback(t, enqueued, "stale frame after index completion")
 }
 
-func TestTC03_LibraryLoadingBlankQuerySuccessLeavesPaneBlank(t *testing.T) {
-	for _, tc := range []struct {
+func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
+	queries := []struct {
 		name  string
 		query string
 	}{
 		{name: "empty", query: ""},
-		{name: "whitespace-only", query: "   "},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			log := &libraryScreenCallLog{}
-			screen := &libraryScreen{
-				source: libraryLoadingSource(log, []library.Entry{{ID: library.EntryID{Source: "stub", Key: "book.fb2"}}}),
-				query:  tc.query,
-			}
-			reindex, started, release, done := newBlockedLibraryIndex(t, nil)
-			enqueue, enqueued := libraryLoadingCallbacks(32)
-			screen.startIndex(reindex, enqueue)
-			t.Cleanup(screen.cancelIndex)
-			loading := screen.loading
-			if loading == nil {
-				t.Fatal("startIndex did not mark the screen loading")
-			}
-			ctx := receiveLibraryScreenEvent(t, started)
-			if ctx == nil || ctx.Err() != nil {
-				t.Fatalf("index operation context = %v", ctx.Err())
-			}
-			oldTick := receiveLibraryScreenEvent(t, enqueued)
-			if oldTick == nil {
-				t.Fatal("expected a captured frame callback")
-			}
-
-			release()
-			completion := receiveLibraryScreenEvent(t, enqueued)
-			completion()
-			select {
-			case <-done:
-			default:
-				t.Fatal("released blocker did not finish")
-			}
-			if !errors.Is(ctx.Err(), context.Canceled) {
-				t.Fatalf("success completion left index context err = %v, want context.Canceled", ctx.Err())
-			}
-			if screen.loading != nil || screen.indexErr != nil || screen.pending ||
-				screen.timer != nil || screen.cancel != nil ||
-				!reflect.DeepEqual(screen.results, librarySearchResult{}) {
-				t.Fatalf("blank success left loading=%+v indexErr=%v pending=%t timer=%v cancel=%v results=%+v",
-					screen.loading, screen.indexErr, screen.pending, screen.timer, screen.cancel, screen.results)
-			}
-			if got := log.list(); len(got) != 0 {
-				t.Fatalf("blank success searched %q", got)
-			}
-			assertNoLibraryCallback(t, enqueued, "blank success")
-
-			oldTick()
-			if loading.frame != 0 || screen.loading != nil || screen.pending || screen.timer != nil {
-				t.Fatalf("stale frame callback after blank success: loadingFrame=%d loading=%+v pending=%t timer=%v",
-					loading.frame, screen.loading, screen.pending, screen.timer)
-			}
-			if got := log.list(); len(got) != 0 {
-				t.Fatalf("stale callback searched %q", got)
-			}
-			assertNoLibraryCallback(t, enqueued, "stale frame after blank success")
-
-			assertBlankLibraryResultsPane(t, newLibraryScreenGUI(t), libraryLoadingTheme(), screen, 12, 4, tc.name)
-		})
+		{name: "whitespace-only", query: " \t "},
 	}
+	for _, tc := range queries {
+		for _, bookCount := range []int{0, 1, 1234} {
+			t.Run(fmt.Sprintf("%s/%d", tc.name, bookCount), func(t *testing.T) {
+				log := &libraryScreenCallLog{}
+				statusCalls := 0
+				published := library.IndexStatus{Indexed: true, BookCount: bookCount}
+				source := libraryLoadingSource(log, []library.Entry{{ID: library.EntryID{Source: "stub", Key: "book.fb2"}}})
+				source.status = func() library.IndexStatus {
+					statusCalls++
+					return published
+				}
+				screen := &libraryScreen{
+					source:      source,
+					query:       tc.query,
+					indexStatus: library.IndexStatus{Indexed: true, BookCount: 999},
+				}
+				reindex, started, release, done := newBlockedLibraryIndex(t, nil)
+				enqueue, enqueued := libraryLoadingCallbacks(64)
+				screen.startIndex(reindex, enqueue)
+				t.Cleanup(screen.cancelIndex)
+				loading := screen.loading
+				if loading == nil {
+					t.Fatal("startIndex did not mark the screen loading")
+				}
+				if screen.indexStatus != (library.IndexStatus{}) {
+					t.Errorf("startIndex did not reset saved index status: %+v", screen.indexStatus)
+				}
+				ctx := receiveLibraryScreenEvent(t, started)
+				if ctx == nil || ctx.Err() != nil {
+					t.Fatalf("index operation context = %v", ctx.Err())
+				}
+				oldTick := receiveLibraryScreenEvent(t, enqueued)
+				if oldTick == nil {
+					t.Fatal("expected a captured frame callback")
+				}
+				if statusCalls != 0 {
+					t.Errorf("source status queried before successful completion: %d calls", statusCalls)
+				}
+
+				release()
+				completion := receiveLibraryScreenEvent(t, enqueued)
+				if completion == nil {
+					t.Fatal("nil index completion callback")
+				}
+				completion()
+				select {
+				case <-done:
+				default:
+					t.Fatal("released blocker did not finish")
+				}
+				if !errors.Is(ctx.Err(), context.Canceled) {
+					t.Fatalf("success completion left index context err = %v, want context.Canceled", ctx.Err())
+				}
+				if screen.loading != nil || screen.indexErr != nil || screen.pending ||
+					screen.timer != nil || screen.cancel != nil ||
+					!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+					t.Fatalf("blank success left loading=%+v indexErr=%v pending=%t timer=%v cancel=%v results=%+v",
+						screen.loading, screen.indexErr, screen.pending, screen.timer, screen.cancel, screen.results)
+				}
+				if statusCalls != 1 {
+					t.Errorf("successful completion queried source status %d times, want 1", statusCalls)
+				}
+				if screen.indexStatus != published {
+					t.Errorf("saved index status = %+v, want %+v", screen.indexStatus, published)
+				}
+				if got := log.list(); len(got) != 0 {
+					t.Fatalf("blank success searched %q", got)
+				}
+				assertNoLibraryCallback(t, enqueued, "blank success")
+
+				g := newLibraryScreenGUI(t)
+				theme := libraryLoadingTheme()
+				beforeDrawCalls := statusCalls
+				lines := drawLibraryResultsLines(t, g, theme, screen, 60, 12)
+				if statusCalls != beforeDrawCalls {
+					t.Errorf("redraw queried source status %d -> %d", beforeDrawCalls, statusCalls)
+				}
+				if text := strings.Join(lines, "\n"); strings.Contains(text, "Loading") {
+					t.Errorf("results pane still shows loading: %q", text)
+				}
+				assertLibraryGuideRows(t, tc.name, lines, 60, 12, bookCount)
+
+				oldTick()
+				if loading.frame != 0 || screen.loading != nil || screen.pending || screen.timer != nil ||
+					screen.indexStatus != published {
+					t.Fatalf("stale frame callback after blank success: loadingFrame=%d loading=%+v pending=%t timer=%v status=%+v",
+						loading.frame, screen.loading, screen.pending, screen.timer, screen.indexStatus)
+				}
+				if statusCalls != beforeDrawCalls {
+					t.Errorf("stale frame callback queried source status %d -> %d", beforeDrawCalls, statusCalls)
+				}
+				if got := log.list(); len(got) != 0 {
+					t.Fatalf("stale callback searched %q", got)
+				}
+				if screen.query != tc.query {
+					t.Errorf("blank success changed query from %q to %q", tc.query, screen.query)
+				}
+				assertNoLibraryCallback(t, enqueued, "stale frame after blank success")
+				assertLibraryGuideRows(t, tc.name+" after stale tick",
+					drawLibraryResultsLines(t, g, theme, screen, 60, 12), 60, 12, bookCount)
+			})
+		}
+	}
+
+	t.Run("failed completion does not publish guide", func(t *testing.T) {
+		log := &libraryScreenCallLog{}
+		statusCalls := 0
+		source := libraryLoadingSource(log, nil)
+		source.status = func() library.IndexStatus {
+			statusCalls++
+			return library.IndexStatus{Indexed: true, BookCount: 124}
+		}
+		indexErr := errors.New("index failed")
+		screen := &libraryScreen{
+			source:      source,
+			indexStatus: library.IndexStatus{Indexed: true, BookCount: 7},
+		}
+		reindex, started, release, done := newBlockedLibraryIndex(t, indexErr)
+		enqueue, enqueued := libraryLoadingCallbacks(64)
+		screen.startIndex(reindex, enqueue)
+		t.Cleanup(screen.cancelIndex)
+		if screen.loading == nil {
+			t.Fatal("startIndex did not mark the screen loading")
+		}
+		ctx := receiveLibraryScreenEvent(t, started)
+		if ctx == nil || ctx.Err() != nil {
+			t.Fatalf("index operation context = %v", ctx.Err())
+		}
+		oldTick := receiveLibraryScreenEvent(t, enqueued)
+		if oldTick == nil {
+			t.Fatal("expected a captured frame callback")
+		}
+		release()
+		completion := receiveLibraryScreenEvent(t, enqueued)
+		if completion == nil {
+			t.Fatal("nil index completion callback")
+		}
+		completion()
+		select {
+		case <-done:
+		default:
+			t.Fatal("released blocker did not finish")
+		}
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			t.Fatalf("error completion left index context err = %v, want context.Canceled", ctx.Err())
+		}
+		if !errors.Is(screen.indexErr, indexErr) {
+			t.Fatalf("screen.indexErr = %v, want %v", screen.indexErr, indexErr)
+		}
+		if statusCalls != 0 {
+			t.Errorf("failed completion queried source status %d times, want 0", statusCalls)
+		}
+		if screen.indexStatus != (library.IndexStatus{}) {
+			t.Errorf("failed completion saved index status %+v, want zero", screen.indexStatus)
+		}
+		if screen.loading != nil || screen.pending || screen.timer != nil || screen.cancel != nil {
+			t.Fatalf("error completion left loading=%+v pending=%t timer=%v cancel=%v",
+				screen.loading, screen.pending, screen.timer, screen.cancel)
+		}
+		if got := log.list(); len(got) != 0 {
+			t.Fatalf("index failure searched %q", got)
+		}
+		g := newLibraryScreenGUI(t)
+		theme := libraryLoadingTheme()
+		text := strings.Join(drawLibraryResultsLines(t, g, theme, screen, 60, 12), "\n")
+		if !strings.Contains(text, indexErr.Error()) {
+			t.Errorf("failed index pane = %q, want error text", text)
+		}
+		for _, absent := range []string{"124 books", libraryGuidePromptFull, libraryGuidePromptCompact} {
+			if strings.Contains(text, absent) {
+				t.Errorf("failed index pane = %q, must not contain guide text %q", text, absent)
+			}
+		}
+		if statusCalls != 0 {
+			t.Errorf("failed index redraw queried source status %d times, want 0", statusCalls)
+		}
+		oldTick()
+		if screen.loading != nil || screen.indexStatus != (library.IndexStatus{}) || statusCalls != 0 {
+			t.Fatalf("stale tick after failure: loading=%+v status=%+v statusCalls=%d",
+				screen.loading, screen.indexStatus, statusCalls)
+		}
+		assertNoLibraryCallback(t, enqueued, "failed completion")
+	})
+
+	t.Run("stale canceled completion does not publish guide", func(t *testing.T) {
+		log := &libraryScreenCallLog{}
+		statusCalls := 0
+		source := libraryLoadingSource(log, nil)
+		source.status = func() library.IndexStatus {
+			statusCalls++
+			return library.IndexStatus{Indexed: true, BookCount: 124}
+		}
+		screen := &libraryScreen{
+			source:      source,
+			indexStatus: library.IndexStatus{Indexed: true, BookCount: 7},
+		}
+		reindex, started, release, done := newBlockedLibraryIndex(t, nil)
+		enqueue, enqueued := libraryLoadingCallbacks(64)
+		screen.startIndex(reindex, enqueue)
+		t.Cleanup(screen.cancelIndex)
+		loading := screen.loading
+		if loading == nil {
+			t.Fatal("startIndex did not mark the screen loading")
+		}
+		ctx := receiveLibraryScreenEvent(t, started)
+		if ctx == nil || ctx.Err() != nil {
+			t.Fatalf("index operation context = %v", ctx.Err())
+		}
+		oldTick := receiveLibraryScreenEvent(t, enqueued)
+		if oldTick == nil {
+			t.Fatal("expected a captured frame callback")
+		}
+		release()
+		completion := receiveLibraryScreenEvent(t, enqueued)
+		if completion == nil {
+			t.Fatal("nil index completion callback")
+		}
+		screen.cancelIndex()
+		if screen.loading != nil || screen.pending || screen.timer != nil || screen.cancel != nil {
+			t.Fatalf("cancel left loading=%+v pending=%t timer=%v cancel=%v",
+				screen.loading, screen.pending, screen.timer, screen.cancel)
+		}
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			t.Fatalf("cancel left index context err = %v, want context.Canceled", ctx.Err())
+		}
+		completion()
+		select {
+		case <-done:
+		default:
+			t.Fatal("released blocker did not finish")
+		}
+		if statusCalls != 0 {
+			t.Errorf("stale completion queried source status %d times, want 0", statusCalls)
+		}
+		if screen.indexStatus != (library.IndexStatus{}) {
+			t.Errorf("stale completion saved index status %+v, want zero", screen.indexStatus)
+		}
+		if got := log.list(); len(got) != 0 {
+			t.Fatalf("stale completion searched %q", got)
+		}
+		oldTick()
+		if loading.frame != 0 || screen.loading != nil || screen.pending || screen.timer != nil ||
+			statusCalls != 0 || screen.indexStatus != (library.IndexStatus{}) {
+			t.Fatalf("stale callbacks changed canceled screen: frame=%d loading=%+v pending=%t timer=%v statusCalls=%d status=%+v",
+				loading.frame, screen.loading, screen.pending, screen.timer, statusCalls, screen.indexStatus)
+		}
+		g := newLibraryScreenGUI(t)
+		text := strings.Join(drawLibraryResultsLines(t, g, libraryLoadingTheme(), screen, 60, 12), "\n")
+		for _, absent := range []string{"124 books", libraryGuidePromptFull, libraryGuidePromptCompact} {
+			if strings.Contains(text, absent) {
+				t.Errorf("stale canceled pane = %q, must not contain guide text %q", text, absent)
+			}
+		}
+		assertNoLibraryCallback(t, enqueued, "stale canceled completion")
+	})
 }
 
 func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {

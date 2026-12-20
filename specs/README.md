@@ -11,6 +11,7 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | Saved directory libraries | [Library registry](library-registry.md) |
 | Add Library input and library list in the book dialog | [Library registry UI](library-registry-ui.md) |
 | Library search, browsing author and series books, and opening books | [Library screen](library-screen.md) |
+| Indexed book count and navigation guidance for blank searches | [Library search empty state](library-search-empty-state.md) |
 | Book action menu and shortcuts to an author or series | [Library book actions](library-book-actions.md) |
 | Author, series, number and title in library book rows | [Library book result labels](library-result-label.md) |
 | Highlight matching text in library book rows | [Matched text in library book results](library-result-highlights.md) |

@@ -91,6 +91,7 @@ type libraryScreen struct {
 	timer          *time.Timer
 	cancel         context.CancelFunc
 	loading        *libraryLoading
+	indexStatus    library.IndexStatus
 	indexErr       error
 	order          library.BookOrder
 	resultsFocused bool
@@ -106,6 +107,7 @@ func (s *libraryScreen) startIndex(reindex func(context.Context, func(library.In
 	loading := &libraryLoading{cancel: cancel}
 	s.loading = loading
 	s.indexErr = nil
+	s.indexStatus = library.IndexStatus{}
 	s.scheduleLoadingFrame(ctx, loading, enqueue)
 	report := func(progress library.IndexProgress) {
 		loading.progress.Store(uint32(progress.Stage)<<8 | uint32(progress.Percent))
@@ -123,6 +125,9 @@ func (s *libraryScreen) startIndex(reindex func(context.Context, func(library.In
 			if err != nil {
 				s.indexErr = err
 				return
+			}
+			if s.source != nil {
+				s.indexStatus = s.source.Status()
 			}
 			s.scheduleSearch(enqueue)
 		})
@@ -247,6 +252,9 @@ func (s *libraryScreen) switchMode(step int) {
 
 func (s *libraryScreen) scheduleSearch(enqueue func(func())) {
 	if s.loading != nil || s.indexErr != nil {
+		return
+	}
+	if s.group == nil && strings.TrimSpace(s.query) == "" {
 		return
 	}
 	s.requestSearch(librarySearchDelay, library.EntryID{}, enqueue)
@@ -1150,9 +1158,99 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 		lines = append(lines, libraryDisplayRow(errorText, contentWidth, false, view.FgColor))
 	case s.group != nil || strings.TrimSpace(s.query) != "":
 		lines = append(lines, libraryDisplayRow("No results", contentWidth, false, view.FgColor))
+	case s.indexStatus.Indexed:
+		drawLibrarySearchGuide(view, columns, rows, s.indexStatus.BookCount)
+		return
 	}
 	for _, line := range lines {
 		fmt.Fprintln(view, line)
+	}
+}
+
+func drawLibrarySearchGuide(view *gocui.View, columns, rows, bookCount int) {
+	if columns <= 0 || rows <= 0 {
+		return
+	}
+	unit := "books"
+	if bookCount == 1 {
+		unit = "book"
+	}
+	var countLine string
+	for _, candidate := range [...]string{
+		fmt.Sprintf("%d %s in this library", bookCount, unit),
+		fmt.Sprintf("%d %s", bookCount, unit),
+		fmt.Sprintf("%d", bookCount),
+	} {
+		if len(candidate) <= columns {
+			countLine = candidate
+			break
+		}
+	}
+	const (
+		fullPrompt    = "Type in the field above to search."
+		compactPrompt = "Type above"
+	)
+	prompt := fullPrompt
+	if len(prompt) > columns {
+		prompt = compactPrompt
+		if len(prompt) > columns {
+			prompt = prompt[:columns]
+		}
+	}
+	var block [10]string
+	height := 0
+	if countLine != "" && rows > 1 {
+		block[height] = countLine
+		height++
+	}
+	block[height] = prompt
+	height++
+	remaining := rows - height
+
+	var fitting [6]string
+	fittingCount := 0
+	for _, hint := range [...]string{
+		"Tab / Shift+Tab: Switch search tabs",
+		"Up / Down: Move through results",
+		"Enter: Open a group or the book menu",
+		"Esc: Go back",
+		"/: Return to search from the book list",
+		"s: Sort books when the list is focused",
+	} {
+		if len(hint) <= columns {
+			fitting[fittingCount] = hint
+			fittingCount++
+		}
+	}
+	if fittingCount > 0 {
+		if fittingCount+1 <= remaining {
+			block[height] = ""
+			height++
+			for index := 0; index < fittingCount; index++ {
+				block[height] = fitting[index]
+				height++
+			}
+		} else if remaining > 0 {
+			take := min(remaining, fittingCount)
+			for index := 0; index < take; index++ {
+				block[height] = fitting[index]
+				height++
+			}
+		}
+	}
+
+	top := (rows - height) / 2
+	if top > 0 {
+		fmt.Fprint(view, strings.Repeat(" \n", top))
+	}
+	for index := 0; index < height; index++ {
+		line := block[index]
+		if line == "" {
+			fmt.Fprintln(view, " ")
+			continue
+		}
+		column := (columns - len(line)) / 2
+		fmt.Fprintln(view, strings.Repeat(" ", column)+line)
 	}
 }
 
