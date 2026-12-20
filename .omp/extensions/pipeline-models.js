@@ -16,6 +16,10 @@ function selector(model) {
   return model && `${model.provider}/${model.id}`;
 }
 
+function isDeepseek(model) {
+  return !!model && model.provider === "deepseek";
+}
+
 function availableSelectors(ctx) {
   return new Set(ctx.models.list().map(model => selector(model)).filter(Boolean));
 }
@@ -29,15 +33,11 @@ export default function pipelineModels(pi) {
   pi.on("input", (event, ctx) => {
     if (ctx.agent.kind !== "main" || event.text.trimStart().startsWith("/")) return;
     if (selector(ctx.model) === codex) return;
+    if (isDeepseek(ctx.model)) return;
 
-    // GPT is present but not selected → enforce the Analyst on codex.
-    if (availableSelectors(ctx).has(codex)) {
-      ctx.ui.notify(`The Analyst requires ${codex}. Run omp login openai-codex and select the model.`, "error");
-      return { handled: true };
-    }
-
-    // GPT absent → let the Analyst run on the DeepSeek fallback.
-    ctx.ui.notify(`${codex} is unavailable; the Analyst falls back to DeepSeek.`, "warning");
+    // Analyst must run on GPT or the DeepSeek fallback, nothing else.
+    ctx.ui.notify(`The Analyst must run on ${codex} or a DeepSeek model. Use /model to switch.`, "error");
+    return { handled: true };
   });
 
   pi.on("before_subagent_spawn", (event, ctx) => {
