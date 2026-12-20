@@ -48,9 +48,10 @@ type searchScore struct {
 }
 
 type searchAssignmentScratch struct {
-	costs  []uint8
-	values []int
-	used   []bool
+	costs      []uint8
+	values     []int
+	used       []bool
+	assignment []int
 }
 
 type searchFeasibilityScratch struct {
@@ -87,7 +88,7 @@ func parseSearchQuery(ctx context.Context, raw string) (searchQuery, error) {
 	overlong := false
 	lastAllLetters := false
 	lastEndsText := false
-	err := scanSearchTokensDetailed(ctx, raw, func(token string, endsText, allLetters, isOverlong bool, _ int) error {
+	err := scanSearchTokensDetailed(ctx, raw, func(token string, endsText, allLetters, isOverlong bool, _ int, _, _ int) error {
 		if isOverlong {
 			overlong = true
 			query.terms = nil
@@ -114,7 +115,7 @@ func parseSearchQuery(ctx context.Context, raw string) (searchQuery, error) {
 }
 
 func visitSearchTokens(ctx context.Context, text string, visit func(string) error) error {
-	return scanSearchTokensDetailed(ctx, text, func(token string, _, _, overlong bool, _ int) error {
+	return scanSearchTokensDetailed(ctx, text, func(token string, _, _, overlong bool, _ int, _, _ int) error {
 		if overlong {
 			return nil
 		}
@@ -122,7 +123,7 @@ func visitSearchTokens(ctx context.Context, text string, visit func(string) erro
 	})
 }
 
-func scanSearchTokensDetailed(ctx context.Context, text string, visit func(string, bool, bool, bool, int) error) error {
+func scanSearchTokensDetailed(ctx context.Context, text string, visit func(string, bool, bool, bool, int, int, int) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -143,7 +144,7 @@ func scanSearchTokensDetailed(ctx context.Context, text string, visit func(strin
 		}
 		overlong := runLength > maxSearchTokenLength
 		if overlong {
-			if err := visit("", endsText, false, true, runLength); err != nil {
+			if err := visit("", endsText, false, true, runLength, runStart, runEnd); err != nil {
 				return err
 			}
 		} else {
@@ -151,7 +152,7 @@ func scanSearchTokensDetailed(ctx context.Context, text string, visit func(strin
 			if err != nil {
 				return err
 			}
-			if err := visit(token, endsText, runAllLetters, false, runLength); err != nil {
+			if err := visit(token, endsText, runAllLetters, false, runLength, runStart, runEnd); err != nil {
 				return err
 			}
 		}
@@ -362,7 +363,7 @@ func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func
 		docTokens = docTokens[:0]
 		appendField := func(field string) error {
 			fieldStarted := false
-			return scanSearchTokensDetailed(ctx, field, func(token string, _, allLetters, overlong bool, runeCount int) error {
+			return scanSearchTokensDetailed(ctx, field, func(token string, _, allLetters, overlong bool, runeCount int, _, _ int) error {
 				if !fieldStarted {
 					if len(docTokens) > 0 {
 						docTokens = append(docTokens, -1)
@@ -1418,6 +1419,15 @@ func searchAssignmentCost(ctx context.Context, rows, columns int, costs []uint8,
 	if scratch == nil {
 		scratch = &searchAssignmentScratch{}
 	}
+	var witness []int
+	if scratch.assignment != nil {
+		if cap(scratch.assignment) < rows {
+			scratch.assignment = make([]int, rows)
+		} else {
+			scratch.assignment = scratch.assignment[:rows]
+		}
+		witness = scratch.assignment
+	}
 	n, m := rows, columns
 	neededValues := n + 4*m + 5
 	if cap(scratch.values) < neededValues {
@@ -1522,6 +1532,18 @@ func searchAssignmentCost(ctx context.Context, rows, columns int, costs []uint8,
 		}
 	}
 	if allMatched {
+		if witness != nil {
+			for column := 0; column < m; column++ {
+				if column&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return 0, false, err
+					}
+				}
+				if row := matchCol[column]; row >= 0 {
+					witness[row] = column
+				}
+			}
+		}
 		return lowerBound, true, nil
 	}
 
@@ -1649,6 +1671,16 @@ func searchAssignmentCost(ctx context.Context, rows, columns int, costs []uint8,
 	}
 	if err := ctx.Err(); err != nil {
 		return 0, false, err
+	}
+	if witness != nil {
+		for column := 1; column <= m; column++ {
+			if err := ctx.Err(); err != nil {
+				return 0, false, err
+			}
+			if row := p[column]; row != 0 {
+				witness[row-1] = column - 1
+			}
+		}
 	}
 	return total, true, nil
 }

@@ -48,10 +48,12 @@ type libraryScreenSource interface {
 }
 
 type librarySearchResult struct {
-	books  []library.Entry
-	names  []string
-	err    error
-	status library.IndexStatus
+	books             []library.Entry
+	names             []string
+	err               error
+	status            library.IndexStatus
+	bookLabels        []library.BookLabel
+	groupLabelMatcher *library.BookLabelMatcher
 }
 
 type libraryGroupView struct {
@@ -276,10 +278,32 @@ func (s *libraryScreen) requestSearch(delay time.Duration, keep library.EntryID,
 				result = librarySearchResult{books: books, err: err}
 				if err == nil && ctx.Err() == nil {
 					result.status = source.Status()
+					matcher, matcherErr := library.NewBookLabelMatcher(ctx, query, groupScope, groupName)
+					if matcherErr != nil {
+						result.err = matcherErr
+					} else {
+						result.groupLabelMatcher = matcher
+					}
 				}
 			}
 		} else {
 			result = searchLibrary(ctx, source, mode, query, order)
+			if result.err == nil && ctx.Err() == nil && (mode == librarySearchAll || mode == librarySearchTitles) {
+				scope := library.BookScopeAll
+				if mode == librarySearchTitles {
+					scope = library.BookScopeTitle
+				}
+				matcher, matcherErr := library.NewBookLabelMatcher(ctx, query, scope, "")
+				if matcherErr != nil {
+					result.err = matcherErr
+					result.bookLabels = nil
+				} else if labels, labelErr := matcher.Labels(ctx, result.books); labelErr != nil {
+					result.err = labelErr
+					result.bookLabels = nil
+				} else {
+					result.bookLabels = labels
+				}
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -381,47 +405,14 @@ func (s *libraryScreen) openGroup(enqueue func(func())) {
 	if enqueue == nil {
 		enqueue = func(func()) {}
 	}
-	s.cancelSearch()
 	s.group = &libraryGroupView{
 		name:            name,
 		parentResults:   s.results,
 		parentSelection: s.selection,
 	}
 	s.resultsFocused = true
-	s.results = librarySearchResult{}
 	s.openErr = nil
-	s.selection = openList{}
-	s.pending = true
-	ctx, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
-	scope := library.BookScopeAuthor
-	if s.mode == librarySearchSeries {
-		scope = library.BookScopeSeries
-	}
-	source, order := s.source, s.order
-	go func() {
-		result := librarySearchResult{}
-		if ctx.Err() == nil {
-			books, err := source.FindBooks(ctx, name, scope, order)
-			result = librarySearchResult{books: books, err: err}
-			if err == nil && ctx.Err() == nil {
-				result.status = source.Status()
-			}
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		enqueue(func() {
-			if ctx.Err() != nil {
-				return
-			}
-			s.results = result
-			s.pending = false
-			s.timer = nil
-			s.cancel = nil
-			cancel()
-		})
-	}()
+	s.requestSearch(0, library.EntryID{}, enqueue)
 }
 
 func (s *libraryScreen) closeGroup() bool {
@@ -951,13 +942,29 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 			s.selection.top = top
 			for row := 0; row < visible; row++ {
 				index := top + row
-				label := ""
+				selectedRow := index == s.selection.selected
 				if s.bookMode() {
-					label = libraryResultLabel(s.results.books[index])
+					entry := s.results.books[index]
+					if s.group != nil {
+						if s.results.groupLabelMatcher != nil {
+							if label, err := s.results.groupLabelMatcher.Label(context.Background(), entry); err == nil {
+								lines = append(lines, libraryMatchedBookRow(label, contentWidth, selectedRow, view.FgColor, accent))
+								continue
+							}
+						}
+						if len(s.results.bookLabels) == len(s.results.books) {
+							lines = append(lines, libraryMatchedBookRow(s.results.bookLabels[index], contentWidth, selectedRow, view.FgColor, accent))
+							continue
+						}
+					} else if len(s.results.bookLabels) == len(s.results.books) {
+						lines = append(lines, libraryMatchedBookRow(s.results.bookLabels[index], contentWidth, selectedRow, view.FgColor, accent))
+						continue
+					}
+					lines = append(lines, libraryDisplayRow(libraryResultLabel(entry), contentWidth, selectedRow, view.FgColor))
 				} else {
-					label = displayOpenText(s.results.names[index])
+					label := displayOpenText(s.results.names[index])
+					lines = append(lines, libraryDisplayRow(label, contentWidth, selectedRow, view.FgColor))
 				}
-				lines = append(lines, libraryDisplayRow(label, contentWidth, index == s.selection.selected, view.FgColor))
 			}
 		}
 		if errorText != "" {
