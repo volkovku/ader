@@ -255,7 +255,7 @@ func TestTC08_WordPostingsDensityAndCancellation(t *testing.T) {
 	if got, err := index.search(canceled, searchQuery{terms: []string{"common"}}); got != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled search = %v, %v, want nil, %v", got, err, context.Canceled)
 	}
-	if got, err := buildSearchIndex(canceled, entries); got != nil || !errors.Is(err, context.Canceled) {
+	if got, err := buildSearchIndex(canceled, entries, indexBuildSpan{}); got != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled build returned an index: %t, error: %v, want nil index and %v", got != nil, err, context.Canceled)
 	}
 	if _, err := index.wordMatches(canceled, "common", false); !errors.Is(err, context.Canceled) {
@@ -294,7 +294,7 @@ func searchEntry(key, title string) Entry {
 
 func buildTestSearchIndex(t testing.TB, entries []Entry) *searchIndex {
 	t.Helper()
-	index, err := buildSearchIndex(context.Background(), entries)
+	index, err := buildSearchIndex(context.Background(), entries, indexBuildSpan{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func BenchmarkLibrarySearchMillion(b *testing.B) {
 		var index *searchIndex
 		for i := 0; i < b.N; i++ {
 			var err error
-			index, err = buildSearchIndex(ctx, entries)
+			index, err = buildSearchIndex(ctx, entries, indexBuildSpan{})
 			if err != nil {
 				b.Fatal(err)
 			}

@@ -11,7 +11,6 @@ import (
 	"ader/internal/library"
 
 	"github.com/jroimartin/gocui"
-	"github.com/mattn/go-runewidth"
 )
 
 const testLoadingAccent = gocui.Attribute(42)
@@ -36,10 +35,15 @@ func wantLibraryLoadingLabel(columns int, progress library.IndexProgress) string
 		}
 		return fmt.Sprintf("Read%d%%", progress.Percent)
 	case library.IndexBuilding:
-		if fits("Indexing…") {
-			return "Indexing…"
+		full := fmt.Sprintf("Indexing %d%%", progress.Percent)
+		if fits(full) {
+			return full
 		}
-		return "Index…"
+		medium := fmt.Sprintf("Index %d%%", progress.Percent)
+		if fits(medium) {
+			return medium
+		}
+		return fmt.Sprintf("Idx %d%%", progress.Percent)
 	default:
 		return "Loading"
 	}
@@ -239,10 +243,23 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 		{name: "reading 99 minimum", columns: 10, frame: 3, progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 99}, want: "Read 99%"},
 		{name: "reading one digit full", columns: 17, frame: 0, progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 9}, want: "Reading INPX 9%"},
 		{name: "reading one digit fallback", columns: 16, frame: 1, progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 9}, want: "Read 9%"},
-		{name: "building spacious", columns: 40, frame: 0, progress: library.IndexProgress{Stage: library.IndexBuilding}, want: "Indexing…"},
-		{name: "building exact fit", columns: 11, frame: 1, progress: library.IndexProgress{Stage: library.IndexBuilding}, want: "Indexing…"},
-		{name: "building minimum fallback", columns: 10, frame: 2, progress: library.IndexProgress{Stage: library.IndexBuilding}, want: "Index…"},
-		{name: "building ignores percent", columns: 40, frame: 3, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 73}, want: "Indexing…"},
+		{name: "building spacious", columns: 40, frame: 0, progress: library.IndexProgress{Stage: library.IndexBuilding}, want: "Indexing 0%"},
+		{name: "building 0 full exact fit", columns: 13, frame: 1, progress: library.IndexProgress{Stage: library.IndexBuilding}, want: "Indexing 0%"},
+		{name: "building 0 medium fallback", columns: 12, frame: 2, progress: library.IndexProgress{Stage: library.IndexBuilding}, want: "Index 0%"},
+		{name: "building 0 minimum fit", columns: 10, frame: 3, progress: library.IndexProgress{Stage: library.IndexBuilding}, want: "Index 0%"},
+		{name: "building 42 full exact fit", columns: 14, frame: 0, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 42}, want: "Indexing 42%"},
+		{name: "building 42 medium fallback", columns: 13, frame: 1, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 42}, want: "Index 42%"},
+		{name: "building 42 medium exact fit", columns: 11, frame: 2, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 42}, want: "Index 42%"},
+		{name: "building 42 compact minimum", columns: 10, frame: 3, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 42}, want: "Idx 42%"},
+		{name: "building 99 full exact fit", columns: 14, frame: 0, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 99}, want: "Indexing 99%"},
+		{name: "building 99 medium fallback", columns: 13, frame: 1, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 99}, want: "Index 99%"},
+		{name: "building 99 medium exact fit", columns: 11, frame: 2, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 99}, want: "Index 99%"},
+		{name: "building 99 compact minimum", columns: 10, frame: 3, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 99}, want: "Idx 99%"},
+		{name: "building 100 full exact fit", columns: 15, frame: 0, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}, want: "Indexing 100%"},
+		{name: "building 100 medium fallback", columns: 14, frame: 1, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}, want: "Index 100%"},
+		{name: "building 100 medium exact fit", columns: 12, frame: 2, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}, want: "Index 100%"},
+		{name: "building 100 compact at 11", columns: 11, frame: 3, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}, want: "Idx 100%"},
+		{name: "building 100 minimum", columns: 10, frame: 0, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}, want: "Idx 100%"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -253,21 +270,6 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 			}
 		})
 	}
-	t.Run("building exact fit with east asian ambiguous ellipsis", func(t *testing.T) {
-		previous := runewidth.DefaultCondition.EastAsianWidth
-		runewidth.DefaultCondition.EastAsianWidth = true
-		t.Cleanup(func() { runewidth.DefaultCondition.EastAsianWidth = previous })
-		if got := runewidth.RuneWidth('…'); got != 2 {
-			t.Fatalf("East Asian ellipsis width = %d, want 2 to exercise ambiguous ellipsis handling", got)
-		}
-		progress := library.IndexProgress{Stage: library.IndexBuilding}
-		style := checkLibraryLoadingLine(t, 11, 0, 0, progress, testLoadingAccent)
-		const wantVisible = "| Indexing…"
-		if style.visible != wantVisible {
-			t.Errorf("width 11 East Asian building visible = %q, want exact fit %q", style.visible, wantVisible)
-		}
-	})
-
 	for percent := 0; percent <= 100; percent++ {
 		progress := library.IndexProgress{Stage: library.IndexReadingINPX, Percent: uint8(percent)}
 		style := checkLibraryLoadingLine(t, 10, 0, 0, progress, testLoadingAccent)
@@ -279,26 +281,37 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 			t.Errorf("minimum-width reading label for %d%% = %q, want %q", percent, label, wantLibraryLoadingLabel(10, progress))
 		}
 	}
-	buildingStyle := checkLibraryLoadingLine(t, 10, 0, 0, library.IndexProgress{Stage: library.IndexBuilding}, testLoadingAccent)
-	buildingLabel := strings.TrimPrefix(buildingStyle.visible, "| ")
-	if buildingLabel != "Index…" || !strings.Contains(buildingLabel, "…") || strings.Contains(buildingLabel, "...") || strings.Contains(buildingLabel, "%") {
-		t.Errorf("minimum-width building label = %q, want single-cell ellipsis fallback without percent", buildingLabel)
+	for percent := 0; percent <= 100; percent++ {
+		progress := library.IndexProgress{Stage: library.IndexBuilding, Percent: uint8(percent)}
+		style := checkLibraryLoadingLine(t, 10, 0, 0, progress, testLoadingAccent)
+		label := strings.TrimPrefix(style.visible, "| ")
+		if !strings.HasSuffix(label, fmt.Sprintf("%d%%", percent)) {
+			t.Errorf("minimum-width building label for %d%% = %q, want untruncated percent", percent, label)
+		}
+		if label != wantLibraryLoadingLabel(10, progress) {
+			t.Errorf("minimum-width building label for %d%% = %q, want %q", percent, label, wantLibraryLoadingLabel(10, progress))
+		}
 	}
 
 	for _, tc := range []struct {
 		name     string
+		columns  int
 		progress library.IndexProgress
 	}{
-		{name: "ordinary", progress: library.IndexProgress{}},
-		{name: "reading", progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 42}},
-		{name: "building", progress: library.IndexProgress{Stage: library.IndexBuilding}},
+		{name: "ordinary", columns: 40, progress: library.IndexProgress{}},
+		{name: "reading", columns: 40, progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 42}},
+		{name: "reading 100 minimum", columns: 10, progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 100}},
+		{name: "building zero", columns: 40, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 0}},
+		{name: "building middle", columns: 40, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 42}},
+		{name: "building 100", columns: 40, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}},
+		{name: "building 100 minimum", columns: 10, progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}},
 	} {
 		t.Run("sweep "+tc.name, func(t *testing.T) {
-			label := wantLibraryLoadingLabel(40, tc.progress)
+			label := wantLibraryLoadingLabel(tc.columns, tc.progress)
 			labelCells := libraryLoadingCells(label)
 			sweeps := []uint64{0, 1, 2, uint64(labelCells - 1), uint64(labelCells), uint64(labelCells + 1), uint64(labelCells + 2), uint64(2*(labelCells+1)) + 3}
 			for _, sweep := range sweeps {
-				style := checkLibraryLoadingLine(t, 40, 0, sweep, tc.progress, testLoadingAccent)
+				style := checkLibraryLoadingLine(t, tc.columns, 0, sweep, tc.progress, testLoadingAccent)
 				const prefixCells = 2 // spinner and single separating space
 				if len(style.fg) != prefixCells+labelCells {
 					t.Fatalf("sweep %d styled cells = %d, want %d for %q", sweep, len(style.fg), prefixCells+labelCells, style.visible)
@@ -347,24 +360,14 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 		{name: "reading zero", progress: library.IndexProgress{Stage: library.IndexReadingINPX}},
 		{name: "reading middle", progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 42}},
 		{name: "reading 100", progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 100}},
-		{name: "building", progress: library.IndexProgress{Stage: library.IndexBuilding}},
+		{name: "building zero", progress: library.IndexProgress{Stage: library.IndexBuilding}},
+		{name: "building middle", progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 42}},
+		{name: "building 100", progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}},
 	}
 	for _, state := range states {
 		driver.send(t, state.progress)
 		for _, interior := range interiors {
 			assertLibraryProgressFrame(t, g, theme, screen, interior.columns, interior.rows, state.progress, state.name+"/"+interior.name)
-		}
-		if state.progress.Stage == library.IndexBuilding {
-			for _, interior := range interiors {
-				lines := drawLibraryResultsLines(t, g, theme, screen, interior.columns, interior.rows)
-				text := strings.Join(lines, "\n")
-				if !strings.Contains(text, "Indexing…") && !strings.Contains(text, "Index…") {
-					t.Errorf("building %s pane = %q, want indexing label", interior.name, text)
-				}
-				if strings.Contains(text, "%") {
-					t.Errorf("building %s pane = %q, want no percentage", interior.name, text)
-				}
-			}
 		}
 	}
 	view, err := g.View(libraryResultsView)
@@ -416,7 +419,11 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 		{Stage: library.IndexReadingINPX, Percent: 67},
 		{Stage: library.IndexReadingINPX, Percent: 99},
 		{Stage: library.IndexReadingINPX, Percent: 100},
-		{Stage: library.IndexBuilding},
+		{Stage: library.IndexBuilding, Percent: 0},
+		{Stage: library.IndexBuilding, Percent: 7},
+		{Stage: library.IndexBuilding, Percent: 42},
+		{Stage: library.IndexBuilding, Percent: 99},
+		{Stage: library.IndexBuilding, Percent: 100},
 	}
 	for _, progress := range updates {
 		oldDriver.send(t, progress)
@@ -424,8 +431,8 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 		assertLibraryProgressFrame(t, g, theme, oldScreen, 40, 7, progress, fmt.Sprintf("active worker progress %+v", progress))
 	}
 	oldText := strings.Join(drawLibraryResultsLines(t, g, theme, oldScreen, 40, 7), "\n")
-	if strings.Contains(oldText, "%") || !strings.Contains(oldText, "Indexing…") {
-		t.Errorf("active building pane = %q, want Indexing… without percentage", oldText)
+	if !strings.Contains(oldText, "Indexing 100%") {
+		t.Errorf("active building pane = %q, want Indexing 100%%", oldText)
 	}
 	if oldScreen.loading == nil {
 		t.Fatal("active screen lost loading state")
@@ -481,7 +488,8 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 	assertLibraryProgressFrame(t, g, theme, fresh, 40, 7, freshProgress, "fresh screen before stale progress")
 
 	oldDriver.report(library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 88})
-	oldDriver.report(library.IndexProgress{Stage: library.IndexBuilding})
+	oldDriver.report(library.IndexProgress{Stage: library.IndexBuilding, Percent: 64})
+	oldDriver.report(library.IndexProgress{Stage: library.IndexBuilding, Percent: 100})
 	assertNoLibraryCallback(t, freshEnqueued, "stale old progress on fresh screen")
 	assertNoLibraryCallback(t, oldEnqueued, "stale old progress on old screen")
 	if fresh.loading != freshLoad || freshLoad.frame != 0 || freshLoad.sweep != 0 {

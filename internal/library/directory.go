@@ -333,6 +333,9 @@ func (directory *Directory) acquireIndex(ctx context.Context, refresh bool, repo
 		if err != nil {
 			return nil, err
 		}
+		if report != nil && index.status.INPX {
+			report(IndexProgress{Stage: IndexBuilding, Percent: 100})
+		}
 		return index, nil
 	}
 }
@@ -367,9 +370,14 @@ func (directory *Directory) scan(ctx context.Context, report func(IndexProgress)
 	}
 
 	index := &directoryIndex{keys: make(map[string]bool)}
+	span := indexBuildSpan{}
 	if len(inpxFiles) != 0 {
 		if err := directory.scanINPX(ctx, inpxFiles, index, report); err != nil {
 			return nil, err
+		}
+		if report != nil && len(index.entries) > 0 {
+			progress := &indexBuildProgress{ctx: ctx, report: report, last: 0}
+			span = indexBuildSpan{progress: progress, start: 0, end: 100}
 		}
 	} else {
 		err = fs.WalkDir(os.DirFS(directory.root), ".", func(key string, file fs.DirEntry, walkErr error) error {
@@ -401,18 +409,19 @@ func (directory *Directory) scan(ctx context.Context, report func(IndexProgress)
 			return nil, fmt.Errorf("walk library directory %q: %w", directory.root, err)
 		}
 	}
-	if err := finalizeDirectoryIndex(ctx, index); err != nil {
+	if err := finalizeDirectoryIndex(ctx, index, span); err != nil {
 		return nil, err
 	}
 	return index, nil
 }
 
-func finalizeDirectoryIndex(ctx context.Context, index *directoryIndex) error {
+func finalizeDirectoryIndex(ctx context.Context, index *directoryIndex, span indexBuildSpan) error {
 	type seriesStats struct {
 		count  int
 		digits int
 	}
 	series := make(map[string]seriesStats)
+	statsSpan := span.subspan(0, 5)
 	for offset := range index.entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -429,7 +438,14 @@ func finalizeDirectoryIndex(ctx context.Context, index *directoryIndex) error {
 			}
 			series[name] = stats
 		}
+		if err := statsSpan.advance(offset+1, len(index.entries)); err != nil {
+			return err
+		}
 	}
+	if err := statsSpan.finish(); err != nil {
+		return err
+	}
+	widthsSpan := span.subspan(5, 10)
 	for offset := range index.entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -438,17 +454,23 @@ func finalizeDirectoryIndex(ctx context.Context, index *directoryIndex) error {
 		if stats, ok := series[seriesKey(item.Metadata.Series)]; ok {
 			item.seriesWidth = max(stats.digits, len(strconv.Itoa(stats.count)))
 		}
+		if err := widthsSpan.advance(offset+1, len(index.entries)); err != nil {
+			return err
+		}
+	}
+	if err := widthsSpan.finish(); err != nil {
+		return err
 	}
 	var err error
-	index.search, err = buildSearchIndex(ctx, index.entries)
+	index.search, err = buildSearchIndex(ctx, index.entries, span.subspan(10, 45))
 	if err != nil {
 		return err
 	}
-	index.titles, err = buildTitleSearchIndex(ctx, index.entries)
+	index.titles, err = buildTitleSearchIndex(ctx, index.entries, span.subspan(45, 75))
 	if err != nil {
 		return err
 	}
-	index.authors, index.series, err = buildNameIndexes(ctx, index.entries)
+	index.authors, index.series, err = buildNameIndexes(ctx, index.entries, span.subspan(75, 99))
 	if err != nil {
 		return err
 	}

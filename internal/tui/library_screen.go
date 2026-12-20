@@ -939,11 +939,7 @@ func libraryLoadingLine(columns, frame int, sweep uint64, progress library.Index
 			label = fmt.Sprintf("Read%d%%", percent)
 		}
 	case library.IndexBuilding:
-		if fits("Indexing…") {
-			label = "Indexing…"
-		} else {
-			label = "Index…"
-		}
+		label = libraryIndexBuildingLabel(columns, progress.Percent)
 	}
 	labelRunes := []rune(label)
 	labelCells := len(labelRunes)
@@ -966,6 +962,19 @@ func libraryLoadingLine(columns, frame int, sweep uint64, progress library.Index
 	}
 	prefix := string(glyph) + " "
 	return prefix + styled.String(), utf8.RuneCountInString(prefix) + labelCells
+}
+
+func libraryIndexBuildingLabel(columns int, percent uint8) string {
+	fits := func(label string) bool {
+		return 2+utf8.RuneCountInString(label) <= columns
+	}
+	if label := fmt.Sprintf("Indexing %d%%", percent); fits(label) {
+		return label
+	}
+	if label := fmt.Sprintf("Index %d%%", percent); fits(label) {
+		return label
+	}
+	return fmt.Sprintf("Idx %d%%", percent)
 }
 
 func drawLibraryResultsScrollbar(rows, top, count int) []string {

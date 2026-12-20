@@ -64,42 +64,53 @@ func requireProgressStart(t *testing.T, events []IndexProgress) {
 	}
 }
 
-func validateProgressEvents(t *testing.T, events []IndexProgress) (reading []uint8, building bool) {
+func validateProgressEvents(t *testing.T, events []IndexProgress) (reading, building []uint8) {
 	t.Helper()
-	previous := -1
+	lastReading, lastBuilding := -1, -1
+	seenBuilding := false
 	for index, event := range events {
 		switch event.Stage {
 		case IndexReadingINPX:
-			if building {
+			if seenBuilding {
 				t.Errorf("event %d %+v reported reading after building", index, event)
 			}
 			if event.Percent > 100 {
 				t.Errorf("event %d reading percent = %d, want at most 100", index, event.Percent)
 			}
-			if int(event.Percent) <= previous {
-				t.Errorf("event %d reading percent = %d, want strictly greater than previous %d", index, event.Percent, previous)
+			if int(event.Percent) <= lastReading {
+				t.Errorf("event %d reading percent = %d, want strictly greater than previous %d", index, event.Percent, lastReading)
 			}
-			previous = int(event.Percent)
+			lastReading = int(event.Percent)
 			reading = append(reading, event.Percent)
 		case IndexBuilding:
-			if building {
-				t.Errorf("event %d %+v duplicated building stage", index, event)
+			seenBuilding = true
+			if event.Percent > 100 {
+				t.Errorf("event %d building percent = %d, want at most 100", index, event.Percent)
 			}
-			if index != len(events)-1 {
-				t.Errorf("event %d %+v building stage is not last in %+v", index, event, events)
+			if int(event.Percent) <= lastBuilding {
+				t.Errorf("event %d building percent = %d, want strictly greater than previous %d", index, event.Percent, lastBuilding)
 			}
-			if event.Percent != 0 {
-				t.Errorf("event %d building percent = %d, want 0", index, event.Percent)
-			}
-			building = true
+			lastBuilding = int(event.Percent)
+			building = append(building, event.Percent)
 		default:
 			t.Errorf("event %d has unknown stage %d", index, event.Stage)
+		}
+	}
+	if len(reading) > 0 && reading[0] != 0 {
+		t.Errorf("first reading percent = %d, want 0", reading[0])
+	}
+	if len(building) > 0 {
+		if len(reading) == 0 || reading[len(reading)-1] != 100 {
+			t.Errorf("building progress %v reported after reading percentages %v, want reading completion 100 first", building, reading)
+		}
+		if building[0] != 0 {
+			t.Errorf("first building percent = %d, want 0", building[0])
 		}
 	}
 	return reading, building
 }
 
-func requireProgressCompletion(t *testing.T, events []IndexProgress) (reading []uint8, building bool) {
+func requireProgressCompletion(t *testing.T, events []IndexProgress) (reading, building []uint8) {
 	t.Helper()
 	reading, building = validateProgressEvents(t, events)
 	if len(reading) == 0 || reading[len(reading)-1] != 100 {
@@ -117,6 +128,41 @@ func requireProgressCompletion(t *testing.T, events []IndexProgress) (reading []
 	return reading, building
 }
 
+func requireBuildingCompletion(t *testing.T, building []uint8, wantIntermediate bool) {
+	t.Helper()
+	if len(building) == 0 || building[len(building)-1] != 100 {
+		t.Fatalf("building percentages = %v, want completion 100", building)
+	}
+	completions := 0
+	intermediate := false
+	for _, percent := range building {
+		if percent == 100 {
+			completions++
+		}
+		if percent > 0 && percent < 100 {
+			intermediate = true
+		}
+	}
+	if completions != 1 {
+		t.Errorf("building percentages = %v, want exactly one completion 100", building)
+	}
+	if wantIntermediate && !intermediate {
+		t.Errorf("building percentages = %v, want at least one intermediate percentage", building)
+	}
+	if !wantIntermediate && len(building) != 2 {
+		t.Errorf("building percentages = %v, want exactly [0 100]", building)
+	}
+}
+
+func hasBuildingBetween(building []uint8, low, high uint8) bool {
+	for _, percent := range building {
+		if percent > low && percent < high {
+			return true
+		}
+	}
+	return false
+}
+
 func TestTC06_INPXProgressUsesByteWeightingAndPublishesAfterBuilding(t *testing.T) {
 	root := t.TempDir()
 	// Seed a prior INPX snapshot so the building callback can observe that the
@@ -126,8 +172,7 @@ func TestTC06_INPXProgressUsesByteWeightingAndPublishesAfterBuilding(t *testing.
 		zipTestEntry{name: "a.inp", data: []byte(inpxRow("Old Author", "Old Snapshot", "old", "fb2") + "\n")},
 	)
 	dir := newTestDirectory(t, root)
-	ctx := context.Background()
-	if err := dir.Reindex(ctx); err != nil {
+	if err := dir.Reindex(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	oldStatus := dir.Status()
@@ -141,8 +186,9 @@ func TestTC06_INPXProgressUsesByteWeightingAndPublishesAfterBuilding(t *testing.
 
 	// Put ignored bytes ahead of accepted rows so the first scanner read is
 	// larger than its buffer and consists of data the importer still counts.
-	tableA := append(progressIgnoredTable(192), progressTable("Alpha", 300)...)
-	tableB := progressTable("Beta", 100)
+	tableA := append(progressIgnoredTable(192), progressTable("Alpha", 800)...)
+	tableB := progressTable("Beta", 300)
+	const acceptedBooks = 800 + 300
 	if len(tableA) <= progressScannerBytes || len(tableB) == 0 {
 		t.Fatalf("fixture table sizes = (%d, %d), want first archive larger than the %d-byte scanner buffer and non-empty second archive", len(tableA), len(tableB), progressScannerBytes)
 	}
@@ -163,29 +209,39 @@ func TestTC06_INPXProgressUsesByteWeightingAndPublishesAfterBuilding(t *testing.
 		zipTestEntry{name: "extra.inp", data: progressExtraTable()},
 	)
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	var events []IndexProgress
-	var buildingObserved bool
-	var buildingStatus IndexStatus
-	var buildingOld, buildingNew searchOutcome
+	var buildingZeroSeen bool
+	var finalBuildingCount int
+	var buildingZeroStatus, finalStatus IndexStatus
+	var buildingZeroOld, buildingZeroNew, finalOld, finalNew searchOutcome
 	report := func(progress IndexProgress) {
 		events = append(events, progress)
-		if progress.Stage != IndexBuilding || buildingObserved {
+		if progress.Stage != IndexBuilding {
 			return
 		}
-		buildingObserved = true
-		buildingStatus = awaitLibraryCall(t, startLibraryCall(dir.Status))
-		buildingOld = awaitLibraryCall(t, startSearch(dir, context.Background(), "Old Snapshot"))
-		buildingNew = awaitLibraryCall(t, startSearch(dir, context.Background(), "Alpha 0000"))
+		switch progress.Percent {
+		case 0:
+			buildingZeroSeen = true
+			buildingZeroStatus = awaitLibraryCall(t, startLibraryCall(dir.Status))
+			buildingZeroOld = awaitLibraryCall(t, startSearch(dir, context.Background(), "Old Snapshot"))
+			buildingZeroNew = awaitLibraryCall(t, startSearch(dir, context.Background(), progressTitle("Alpha", 0)))
+		case 100:
+			finalBuildingCount++
+			cancel()
+			finalStatus = awaitLibraryCall(t, startLibraryCall(dir.Status))
+			finalOld = awaitLibraryCall(t, startSearch(dir, context.Background(), "Old Snapshot"))
+			finalNew = awaitLibraryCall(t, startSearch(dir, context.Background(), progressTitle("Alpha", 0)))
+		}
 	}
 	if err := dir.ReindexWithProgress(ctx, report); err != nil {
-		t.Fatal(err)
+		t.Fatalf("ReindexWithProgress canceled from final building callback returned %v, want nil", err)
 	}
 
 	requireProgressStart(t, events)
 	reading, building := requireProgressCompletion(t, events)
-	if !building || !buildingObserved || events[len(events)-1] != (IndexProgress{Stage: IndexBuilding}) {
-		t.Fatalf("events = %+v, want reading completion followed by building", events)
-	}
+	requireBuildingCompletion(t, building, true)
 	if len(reading) < 3 {
 		t.Fatalf("reading percentages = %v, want start, intermediate boundary and completion", reading)
 	}
@@ -210,28 +266,63 @@ func TestTC06_INPXProgressUsesByteWeightingAndPublishesAfterBuilding(t *testing.
 	if !beforeBoundary {
 		t.Errorf("reading percentages = %v, want a streaming event strictly before first archive boundary %d%%", reading, boundary)
 	}
-	if buildingStatus != oldStatus {
-		t.Errorf("status during building = %+v, want prior snapshot %+v", buildingStatus, oldStatus)
+	if !hasBuildingBetween(building, 0, 5) {
+		t.Errorf("building percentages = %v, want a partial first pass strictly between 0%% and 5%%", building)
 	}
-	if buildingOld.err != nil || len(buildingOld.entries) != 1 {
-		t.Errorf("old snapshot search during building = %+v, %v, want prior book", buildingOld.entries, buildingOld.err)
+	// With 1,100 inputs, input preparation occupies 10%-17% of the first
+	// search pass while tokenization occupies 19%-31%; the first sample after
+	// 256 tokens is 21%. Requiring that exact sampled point proves document
+	// building advanced rather than only input preparation.
+	const tokenizationSample uint8 = 21
+	tokenizationSeen := false
+	for _, percent := range building {
+		if percent == tokenizationSample {
+			tokenizationSeen = true
+			break
+		}
 	}
-	if buildingNew.err != nil || len(buildingNew.entries) != 0 {
-		t.Errorf("new snapshot search during building = %+v, %v, want no new book before publication", buildingNew.entries, buildingNew.err)
+	if !tokenizationSeen {
+		t.Errorf("building percentages = %v, want sampled tokenization percent %d inside the 19%%-31%% tokenization span for 1,100 inputs", building, tokenizationSample)
+	}
+	if !buildingZeroSeen {
+		t.Error("building start callback was never observed")
+	}
+	if finalBuildingCount != 1 {
+		t.Errorf("building 100 callback count = %d, want exactly 1", finalBuildingCount)
+	}
+	if buildingZeroStatus != oldStatus {
+		t.Errorf("status during building 0 = %+v, want prior snapshot %+v", buildingZeroStatus, oldStatus)
+	}
+	if buildingZeroOld.err != nil || len(buildingZeroOld.entries) != 1 {
+		t.Errorf("old snapshot search during building 0 = %+v, %v, want prior book", buildingZeroOld.entries, buildingZeroOld.err)
+	}
+	if buildingZeroNew.err != nil || len(buildingZeroNew.entries) != 0 {
+		t.Errorf("new snapshot search during building 0 = %+v, %v, want no new book before publication", buildingZeroNew.entries, buildingZeroNew.err)
+	}
+	if !finalStatus.Indexed || !finalStatus.INPX || finalStatus.BookCount != acceptedBooks ||
+		finalStatus.SkippedINPXFiles != 0 || finalStatus.SkippedINPXRows != 0 {
+		t.Errorf("status at building 100 = %+v, want published %d-book INPX snapshot without warnings", finalStatus, acceptedBooks)
+	}
+	if finalOld.err != nil || len(finalOld.entries) != 0 {
+		t.Errorf("old snapshot search at building 100 = %+v, %v, want old book replaced", finalOld.entries, finalOld.err)
+	}
+	if finalNew.err != nil || len(finalNew.entries) != 1 ||
+		finalNew.entries[0].Metadata.Title != progressTitle("Alpha", 0) {
+		t.Errorf("new snapshot search at building 100 = %+v, %v, want published Alpha title", finalNew.entries, finalNew.err)
 	}
 
-	finalStatus := dir.Status()
-	if !finalStatus.Indexed || !finalStatus.INPX || finalStatus.BookCount != 400 ||
-		finalStatus.SkippedINPXFiles != 0 || finalStatus.SkippedINPXRows != 0 {
-		t.Fatalf("final status = %+v, want indexed 400-book INPX snapshot without warnings", finalStatus)
+	finalFinalStatus := dir.Status()
+	if !finalFinalStatus.Indexed || !finalFinalStatus.INPX || finalFinalStatus.BookCount != acceptedBooks ||
+		finalFinalStatus.SkippedINPXFiles != 0 || finalFinalStatus.SkippedINPXRows != 0 {
+		t.Fatalf("final status = %+v, want indexed %d-book INPX snapshot without warnings", finalFinalStatus, acceptedBooks)
 	}
-	if !finalStatus.IndexedAt.After(oldStatus.IndexedAt) {
-		t.Errorf("final IndexedAt = %v, want after prior %v", finalStatus.IndexedAt, oldStatus.IndexedAt)
+	if !finalFinalStatus.IndexedAt.After(oldStatus.IndexedAt) {
+		t.Errorf("final IndexedAt = %v, want after prior %v", finalFinalStatus.IndexedAt, oldStatus.IndexedAt)
 	}
 	if entries := searchCatalog(t, dir, "Old Snapshot"); len(entries) != 0 {
 		t.Errorf("final snapshot still contains old book: %+v", entries)
 	}
-	for _, wantTitle := range []string{progressTitle("Alpha", 0), progressTitle("Beta", 99)} {
+	for _, wantTitle := range []string{progressTitle("Alpha", 0), progressTitle("Beta", 299)} {
 		entries := searchCatalog(t, dir, wantTitle)
 		if len(entries) != 1 || entries[0].Metadata.Title != wantTitle {
 			t.Errorf("Search(%q) = %+v, want one entry titled %q", wantTitle, entries, wantTitle)
@@ -257,11 +348,12 @@ func TestTC07_INPXProgressSuccessFailureAndOrdinaryOutcomes(t *testing.T) {
 		}
 		requireProgressStart(t, events)
 		reading, building := requireProgressCompletion(t, events)
-		if !building {
-			t.Fatalf("events = %+v, want building stage after empty INPX import", events)
-		}
+		requireBuildingCompletion(t, building, false)
 		if len(reading) != 2 || reading[0] != 0 || reading[1] != 100 {
 			t.Errorf("reading percentages = %v, want [0 100] for a zero-byte INPX table", reading)
+		}
+		if len(building) != 2 || building[0] != 0 || building[1] != 100 {
+			t.Errorf("building percentages = %v, want exactly [0 100] for an empty INPX", building)
 		}
 		status := dir.Status()
 		if !status.Indexed || !status.INPX || status.BookCount != 0 || status.SkippedINPXFiles != 0 || status.SkippedINPXRows != 0 {
@@ -274,12 +366,10 @@ func TestTC07_INPXProgressSuccessFailureAndOrdinaryOutcomes(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "broken.inpx"), []byte("not a zip catalog"), 0600); err != nil {
 			t.Fatal(err)
 		}
+		goodTable := append(progressTable("Good", 300), []byte(inpxRow("Bad Author", "Missing Locator", "", "fb2")+"\n")...)
 		writeZipMembers(t, filepath.Join(root, "good.inpx"),
 			zipTestEntry{name: "structure.info", data: schema},
-			zipTestEntry{name: "a.inp", data: tableText(
-				inpxRow("Good Author", "Good Mixed", "good", "fb2"),
-				inpxRow("Bad Author", "Missing Locator", "", "fb2"),
-			)},
+			zipTestEntry{name: "a.inp", data: goodTable},
 		)
 		dir := newTestDirectory(t, root)
 		var events []IndexProgress
@@ -289,20 +379,15 @@ func TestTC07_INPXProgressSuccessFailureAndOrdinaryOutcomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireProgressStart(t, events)
-		reading, building := requireProgressCompletion(t, events)
-		if !building {
-			t.Fatalf("events = %+v, want building stage for mixed archives", events)
-		}
-		if len(reading) < 2 {
-			t.Fatalf("reading percentages = %v, want at least completion", reading)
-		}
+		_, building := requireProgressCompletion(t, events)
+		requireBuildingCompletion(t, building, true)
 		status := dir.Status()
-		if !status.Indexed || !status.INPX || status.BookCount != 1 ||
+		if !status.Indexed || !status.INPX || status.BookCount != 300 ||
 			status.SkippedINPXFiles != 1 || status.SkippedINPXRows != 1 {
-			t.Fatalf("mixed status = %+v, want one good book with one skipped file and one skipped row", status)
+			t.Fatalf("mixed status = %+v, want 300 good books with one skipped file and one skipped row", status)
 		}
-		if entries := searchCatalog(t, dir, "Good Mixed"); len(entries) != 1 {
-			t.Errorf("Search(Good Mixed) = %+v, want the readable archive entry", entries)
+		if entries := searchCatalog(t, dir, progressTitle("Good", 0)); len(entries) != 1 || entries[0].Metadata.Title != progressTitle("Good", 0) {
+			t.Errorf("Search(Good 0000) = %+v, want the readable archive entry", entries)
 		}
 		if entries := searchCatalog(t, dir, "Missing Locator"); len(entries) != 0 {
 			t.Errorf("Search(Missing Locator) = %+v, want malformed row omitted", entries)
@@ -327,7 +412,7 @@ func TestTC07_INPXProgressSuccessFailureAndOrdinaryOutcomes(t *testing.T) {
 		}
 		requireProgressStart(t, events)
 		reading, building := validateProgressEvents(t, events)
-		if building {
+		if len(building) != 0 {
 			t.Errorf("events = %+v, want no building stage for all-invalid INPX", events)
 		}
 		for _, percent := range reading {
@@ -420,7 +505,7 @@ func TestTC08_INPXProgressCancellationKeepsPriorSnapshot(t *testing.T) {
 	}
 	requireProgressStart(t, events)
 	reading, building := validateProgressEvents(t, events)
-	if building {
+	if len(building) != 0 {
 		t.Errorf("events = %+v, want no building stage after cancellation", events)
 	}
 	for _, percent := range reading {
@@ -463,4 +548,125 @@ func TestTC08_INPXProgressCancellationKeepsPriorSnapshot(t *testing.T) {
 	if entries := searchCatalog(t, dir, "New 0000"); len(entries) != 0 {
 		t.Errorf("pre-canceled attempt published new entries: %+v", entries)
 	}
+}
+
+func TestTC11_INPXBuildingCancellationKeepsPriorSnapshot(t *testing.T) {
+	root := t.TempDir()
+	catalogPath := filepath.Join(root, "catalog.inpx")
+	writeZipMembers(t, catalogPath,
+		zipTestEntry{name: "structure.info", data: []byte(progressSchema)},
+		zipTestEntry{name: "a.inp", data: tableText(
+			inpxRow("Old Author", "Old Snapshot", "old", "fb2"),
+			inpxRow("Old Warning", "Missing Locator", "", "fb2"),
+		)},
+	)
+	dir := newTestDirectory(t, root)
+	if err := dir.Reindex(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before := dir.Status()
+	if !before.Indexed || !before.INPX || before.BookCount != 1 || before.SkippedINPXRows != 1 {
+		t.Fatalf("prior status = %+v, want one-book INPX snapshot with retained row warning", before)
+	}
+	oldEntries := searchCatalog(t, dir, "Old Snapshot")
+	if len(oldEntries) != 1 {
+		t.Fatalf("prior search entries = %+v, want old snapshot book", oldEntries)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeZipMembers(t, catalogPath,
+		zipTestEntry{name: "structure.info", data: []byte(progressSchema)},
+		zipTestEntry{name: "a.inp", data: progressTable("New", 400)},
+	)
+
+	assertPrior := func(label string) {
+		t.Helper()
+		if got := dir.Status(); got != before {
+			t.Errorf("%s: status = %+v, want unchanged prior %+v", label, got, before)
+		}
+		afterOld := searchCatalog(t, dir, "Old Snapshot")
+		if len(afterOld) != 1 || afterOld[0].ID.Key != oldEntries[0].ID.Key || afterOld[0].Metadata.Title != oldEntries[0].Metadata.Title {
+			t.Errorf("%s: old snapshot search = %+v, want unchanged %+v", label, afterOld, oldEntries)
+		}
+		if entries := searchCatalog(t, dir, progressTitle("New", 0)); len(entries) != 0 {
+			t.Errorf("%s: canceled refresh published new entries: %+v", label, entries)
+		}
+	}
+
+	t.Run("cancel at building 0", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var events []IndexProgress
+		canceled := false
+		err := dir.ReindexWithProgress(ctx, func(progress IndexProgress) {
+			events = append(events, progress)
+			if !canceled && progress.Stage == IndexBuilding && progress.Percent == 0 {
+				canceled = true
+				cancel()
+			}
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("ReindexWithProgress error = %v, want context.Canceled", err)
+		}
+		if !canceled {
+			t.Fatalf("events = %+v, want a building 0 callback to cancel from", events)
+		}
+		requireProgressStart(t, events)
+		reading, building := requireProgressCompletion(t, events)
+		if len(reading) == 0 || reading[len(reading)-1] != 100 {
+			t.Errorf("reading percentages = %v, want completion 100 before building", reading)
+		}
+		if len(building) != 1 || building[0] != 0 {
+			t.Errorf("building percentages = %v, want exactly [0] after canceling at building 0", building)
+		}
+		if len(events) == 0 || events[len(events)-1] != (IndexProgress{Stage: IndexBuilding}) {
+			t.Errorf("events after canceling at building 0 = %+v, want no subsequent construction progress", events)
+		}
+		assertPrior("cancel at building 0")
+	})
+
+	t.Run("cancel from strictly intermediate building progress", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var events []IndexProgress
+		canceledAt := -1
+		err := dir.ReindexWithProgress(ctx, func(progress IndexProgress) {
+			events = append(events, progress)
+			if canceledAt < 0 && progress.Stage == IndexBuilding && progress.Percent > 0 && progress.Percent < 100 {
+				canceledAt = len(events) - 1
+				cancel()
+			}
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("ReindexWithProgress error = %v, want context.Canceled", err)
+		}
+		if canceledAt < 0 {
+			t.Fatalf("events = %+v, want a strictly intermediate building percentage to cancel from", events)
+		}
+		if len(events) != canceledAt+1 {
+			t.Errorf("events after canceling at index %d = %+v, want no subsequent construction progress", canceledAt, events[canceledAt+1:])
+		}
+		requireProgressStart(t, events)
+		reading, building := requireProgressCompletion(t, events)
+		if len(reading) == 0 || reading[len(reading)-1] != 100 {
+			t.Errorf("reading percentages = %v, want completion 100 before building", reading)
+		}
+		if len(building) == 0 {
+			t.Fatal("no building percentages reported before intermediate cancellation")
+		}
+		last := building[len(building)-1]
+		if last == 0 || last >= 100 {
+			t.Errorf("last building percent before cancellation = %d, want strictly intermediate", last)
+		}
+		for _, percent := range building {
+			if percent == 100 {
+				t.Errorf("building percentages = %v, want no completion 100 after canceled construction", building)
+			}
+		}
+		assertPrior("intermediate building cancellation")
+	})
 }

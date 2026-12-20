@@ -17,7 +17,7 @@ type nameIndex struct {
 	search *searchIndex
 }
 
-func buildNameIndexes(ctx context.Context, entries []Entry) (authors, series *nameIndex, err error) {
+func buildNameIndexes(ctx context.Context, entries []Entry, span indexBuildSpan) (authors, series *nameIndex, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -25,6 +25,7 @@ func buildNameIndexes(ctx context.Context, entries []Entry) (authors, series *na
 	series = &nameIndex{byKey: make(map[string]int)}
 	titles := make([]string, len(entries))
 	seenAuthors := make(map[string]struct{})
+	groupSpan := span.subspan(0, 34)
 	for offset, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -49,6 +50,12 @@ func buildNameIndexes(ctx context.Context, entries []Entry) (authors, series *na
 		if name := normalizeWhitespace(entry.Metadata.Series); name != "" {
 			series.add(name, strings.ToLower(name), offset, entries)
 		}
+		if err := groupSpan.advance(offset+1, len(entries)); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := groupSpan.finish(); err != nil {
+		return nil, nil, err
 	}
 
 	compareTitles := func(left, right int) int {
@@ -57,7 +64,7 @@ func buildNameIndexes(ctx context.Context, entries []Entry) (authors, series *na
 		}
 		return strings.Compare(entries[left].ID.Key, entries[right].ID.Key)
 	}
-	if err := authors.finish(ctx, compareTitles); err != nil {
+	if err := authors.finish(ctx, compareTitles, span.subspan(34, 67)); err != nil {
 		return nil, nil, err
 	}
 	if err := series.finish(ctx, func(left, right int) int {
@@ -65,7 +72,7 @@ func buildNameIndexes(ctx context.Context, entries []Entry) (authors, series *na
 			return order
 		}
 		return compareTitles(left, right)
-	}); err != nil {
+	}, span.subspan(67, 100)); err != nil {
 		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -90,8 +97,11 @@ func (index *nameIndex) add(name, key string, offset int, entries []Entry) {
 	}
 }
 
-func (index *nameIndex) finish(ctx context.Context, compare func(int, int) int) error {
+func (index *nameIndex) finish(ctx context.Context, compare func(int, int) int, span indexBuildSpan) error {
 	inputs := make([]searchInput, len(index.groups))
+	sortSpan := span.subspan(0, 40)
+	total := len(index.byKey)
+	completed := 0
 	for key, offset := range index.byKey {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -101,9 +111,16 @@ func (index *nameIndex) finish(ctx context.Context, compare func(int, int) int) 
 			return err
 		}
 		inputs[offset] = searchInput{entryIndex: offset, text: key, key: key}
+		completed++
+		if err := sortSpan.advance(completed, total); err != nil {
+			return err
+		}
+	}
+	if err := sortSpan.finish(); err != nil {
+		return err
 	}
 	var err error
-	index.search, err = buildSearchDocuments(ctx, inputs, nil)
+	index.search, err = buildSearchDocuments(ctx, inputs, nil, span.subspan(40, 100))
 	return err
 }
 

@@ -4,7 +4,7 @@
 
 Opening a registered directory library starts building its index immediately, without a query and without blocking the GUI. Display an animated `Loading` line in the center of the results pane until indexing finishes. This supersedes the lazy-first-query behavior of [Library screen](library-screen.md) for the TUI only. Directory and INPX libraries use the same flow.
 
-[INPX reading progress](library-loading-progress.md) extends the spinner with a theme-accent sweep, a reading percentage for INPX, and a separate `Indexing…` stage. Its progress and rendering rules supersede the loading indicator details below.
+[INPX loading progress](library-loading-progress.md) extends the spinner with a theme-accent sweep and separate percentages for reading the INPX catalog and building its search index. Its progress and rendering rules supersede the loading indicator details below.
 
 ## 2. Go package layout and contracts
 

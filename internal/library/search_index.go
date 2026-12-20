@@ -259,10 +259,11 @@ func scanTokenProperties(ctx context.Context, text string) (int, bool, error) {
 	return runeCount, allLetters, ctx.Err()
 }
 
-func buildSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error) {
+func buildSearchIndex(ctx context.Context, entries []Entry, span indexBuildSpan) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	prepareSpan := span.subspan(0, 20)
 	inputs := make([]searchInput, 0, len(entries))
 	for offset, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -271,6 +272,12 @@ func buildSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error
 		if text := strings.ToLower(entry.SearchText()); text != "" {
 			inputs = append(inputs, searchInput{entryIndex: offset, text: text, key: entry.ID.Key})
 		}
+		if err := prepareSpan.advance(offset+1, len(entries)); err != nil {
+			return nil, err
+		}
+	}
+	if err := prepareSpan.finish(); err != nil {
+		return nil, err
 	}
 	fields := func(offset int, yield func(string) error) error {
 		if offset < 0 || offset >= len(entries) {
@@ -317,13 +324,14 @@ func buildSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error
 		}
 		return nil
 	}
-	return buildSearchDocuments(ctx, inputs, fields)
+	return buildSearchDocuments(ctx, inputs, fields, span.subspan(20, 100))
 }
 
-func buildTitleSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error) {
+func buildTitleSearchIndex(ctx context.Context, entries []Entry, span indexBuildSpan) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	prepareSpan := span.subspan(0, 20)
 	inputs := make([]searchInput, 0, len(entries))
 	for offset, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -332,15 +340,22 @@ func buildTitleSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, 
 		if text := strings.ToLower(normalizeWhitespace(entry.Metadata.Title)); text != "" {
 			inputs = append(inputs, searchInput{entryIndex: offset, text: text, key: entry.ID.Key})
 		}
+		if err := prepareSpan.advance(offset+1, len(entries)); err != nil {
+			return nil, err
+		}
 	}
-	return buildSearchDocuments(ctx, inputs, nil)
+	if err := prepareSpan.finish(); err != nil {
+		return nil, err
+	}
+	return buildSearchDocuments(ctx, inputs, nil, span.subspan(20, 100))
 }
 
 // buildSearchDocuments may sort inputs in place.
-func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func(int, func(string) error) error) (*searchIndex, error) {
+func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func(int, func(string) error) error, span indexBuildSpan) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	sortSpan := span.subspan(0, 10)
 	if len(inputs) > 1 {
 		slices.SortStableFunc(inputs, func(left, right searchInput) int {
 			if order := strings.Compare(left.text, right.text); order != 0 {
@@ -349,6 +364,9 @@ func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func
 			return strings.Compare(left.key, right.key)
 		})
 	}
+	if err := sortSpan.finish(); err != nil {
+		return nil, err
+	}
 	index := &searchIndex{
 		wordIDs:     make(map[string]int),
 		wordRunes:   make(map[rune][]int),
@@ -356,7 +374,8 @@ func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func
 	}
 	wordAllLetters := make([]bool, 0)
 	var docTokens []int
-	for _, input := range inputs {
+	tokenSpan := span.subspan(10, 50)
+	for inputIndex, input := range inputs {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -395,18 +414,24 @@ func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func
 		} else if err := appendField(input.text); err != nil {
 			return nil, err
 		}
-		if len(docTokens) == 0 {
-			continue
+		if len(docTokens) > 0 {
+			start := len(index.tokens)
+			index.tokens = append(index.tokens, docTokens...)
+			index.documents = append(index.documents, searchDocument{
+				entryIndex: input.entryIndex,
+				tokenStart: start,
+				tokenEnd:   len(index.tokens),
+			})
 		}
-		start := len(index.tokens)
-		index.tokens = append(index.tokens, docTokens...)
-		index.documents = append(index.documents, searchDocument{
-			entryIndex: input.entryIndex,
-			tokenStart: start,
-			tokenEnd:   len(index.tokens),
-		})
+		if err := tokenSpan.advance(inputIndex+1, len(inputs)); err != nil {
+			return nil, err
+		}
+	}
+	if err := tokenSpan.finish(); err != nil {
+		return nil, err
 	}
 
+	wordOrderSpan := span.subspan(50, 60)
 	index.wordOrder = make([]int, len(index.words))
 	for wordID := range index.wordOrder {
 		if wordID&255 == 0 {
@@ -422,7 +447,11 @@ func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := wordOrderSpan.finish(); err != nil {
+		return nil, err
+	}
 
+	runeSpan := span.subspan(60, 80)
 	// Visit word IDs in ascending order so appendUniqueID drops repeated
 	// runes and bigrams within each word in one pass.
 	for wordID := range index.words {
@@ -432,27 +461,33 @@ func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func
 			}
 		}
 		word := index.words[wordID]
-		if !wordAllLetters[wordID] {
-			continue
-		}
-		offset := 0
-		var previous rune
-		for _, char := range word.text {
-			if offset&255 == 0 {
-				if err := ctx.Err(); err != nil {
-					return nil, err
+		if wordAllLetters[wordID] {
+			offset := 0
+			var previous rune
+			for _, char := range word.text {
+				if offset&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return nil, err
+					}
 				}
+				index.wordRunes[char] = appendUniqueID(index.wordRunes[char], wordID)
+				if offset != 0 {
+					bigram := searchBigram{first: previous, second: char}
+					index.wordBigrams[bigram] = appendUniqueID(index.wordBigrams[bigram], wordID)
+				}
+				previous = char
+				offset++
 			}
-			index.wordRunes[char] = appendUniqueID(index.wordRunes[char], wordID)
-			if offset != 0 {
-				bigram := searchBigram{first: previous, second: char}
-				index.wordBigrams[bigram] = appendUniqueID(index.wordBigrams[bigram], wordID)
-			}
-			previous = char
-			offset++
+		}
+		if err := runeSpan.advance(wordID+1, len(index.words)); err != nil {
+			return nil, err
 		}
 	}
+	if err := runeSpan.finish(); err != nil {
+		return nil, err
+	}
 
+	docSpan := span.subspan(80, 100)
 	bitmapWords := (len(index.documents) + 63) / 64
 	seen := make([]int, len(index.words))
 	for documentID := range index.documents {
@@ -477,6 +512,12 @@ func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func
 				return nil, err
 			}
 		}
+		if err := docSpan.advance(documentID+1, len(index.documents)); err != nil {
+			return nil, err
+		}
+	}
+	if err := docSpan.finish(); err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

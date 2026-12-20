@@ -43,7 +43,7 @@ const (
 
 type IndexProgress struct {
 	Stage   IndexStage
-	Percent uint8 // Only meaningful for IndexReadingINPX; zero for IndexBuilding.
+	Percent uint8 // Stage-local percentage, from 0 to 100 inclusive.
 }
 
 type BookOrder uint8

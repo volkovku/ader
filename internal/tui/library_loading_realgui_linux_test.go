@@ -259,8 +259,14 @@ func testLibraryLoadingRealGUISweepColors(t *testing.T) {
 	screen := &libraryScreen{source: libraryLoadingSource(log, nil)}
 	enqueue, enqueued := libraryLoadingCallbacks(32)
 	driver := startProgressDriver(t, screen, enqueue)
-	progress := library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 42}
-	driver.send(t, progress)
+	phases := []struct {
+		name     string
+		progress library.IndexProgress
+	}{
+		{name: "reading", progress: library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 42}},
+		{name: "indexing", progress: library.IndexProgress{Stage: library.IndexBuilding, Percent: 100}},
+	}
+	driver.send(t, phases[0].progress)
 	r.libraryScreen = screen
 	t.Cleanup(func() {
 		screen.cancelSearch()
@@ -285,14 +291,15 @@ func testLibraryLoadingRealGUISweepColors(t *testing.T) {
 
 	stop := errors.New("sweep sampled")
 	var previousFocus []int
-	var step int
+	var sweep uint64
+	var step, phase int
 	pendingSample := true
 	sample := func(*gocui.Gui) error {
 		if screen.loading == nil {
 			t.Fatal("screen has no active loading state")
 		}
-		if screen.loading.sweep != uint64(step) {
-			t.Fatalf("loading sweep = %d, want %d", screen.loading.sweep, step)
+		if screen.loading.sweep != sweep {
+			t.Fatalf("loading sweep = %d, want %d", screen.loading.sweep, sweep)
 		}
 		width, height := termbox.Size()
 		if width <= 0 || height <= 0 {
@@ -312,24 +319,36 @@ func testLibraryLoadingRealGUISweepColors(t *testing.T) {
 			t.Fatalf("results interior = %dx%d, want %dx%d for terminal %dx%d",
 				columns, rows, wantColumns, wantRows, terminalWidth, terminalHeight)
 		}
-		label := wantLibraryLoadingLabel(columns, progress)
+		current := phases[phase]
+		label := wantLibraryLoadingLabel(columns, current.progress)
 		frames := []rune(libraryLoadingFrames)
 		glyph := frames[screen.loading.frame%len(frames)]
 		focus := assertRenderedLibraryLoadingColors(t, cells, width, x0+1, y0+1,
-			columns, rows, theme, glyph, label, screen.loading.sweep, "tick")
-		if step > 0 && reflect.DeepEqual(focus, previousFocus) {
-			t.Errorf("tick %d accent cells %v did not move from previous %v", step, focus, previousFocus)
+			columns, rows, theme, glyph, label, screen.loading.sweep,
+			current.name+" tick "+strconv.Itoa(step))
+		if previousFocus != nil && reflect.DeepEqual(focus, previousFocus) {
+			t.Errorf("%s tick %d accent cells %v did not move from previous %v",
+				current.name, step, focus, previousFocus)
 		}
 		previousFocus = focus
-		if step == len(libraryLoadingFrames)-1 {
-			return stop
+		step++
+		if step == len(libraryLoadingFrames) {
+			step = 0
+			phase++
+			previousFocus = nil
+			if phase == len(phases) {
+				return stop
+			}
+			driver.send(t, phases[phase].progress)
+			pendingSample = true
+			return nil
 		}
 		tick := receiveLibraryScreenEvent(t, enqueued)
 		if tick == nil {
 			t.Fatal("missing loading tick")
 		}
 		tick()
-		step++
+		sweep++
 		pendingSample = true
 		return nil
 	}
