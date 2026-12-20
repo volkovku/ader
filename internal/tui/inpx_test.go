@@ -119,8 +119,8 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	const warningTitle = "[!] [Книги] INPX: файлов 1, строк 1"
-	screen := &libraryScreen{source: dir, mode: librarySearchAll, query: "книга"}
+	const warningTitle = "[!] [Books] INPX: 1 files, 1 rows skipped"
+	screen := &libraryScreen{source: dir, mode: librarySearchAll, order: libraryDefaultOrder, query: "книга"}
 	t.Cleanup(screen.cancelSearch)
 	result := queuedLibrarySearchResult(t, screen)
 	gotTitle := libraryResultsTitle(screen)
@@ -129,6 +129,15 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	}
 	if len(result.books) != 3 {
 		t.Fatalf("search results = %+v, want three usable catalog entries", result.books)
+	}
+	for _, want := range []struct{ title, label string }{
+		{"Книга Каталожная Первая", "Автор Один. Книга Каталожная Первая"},
+		{"Книга Каталожная Вторая", "Автор Два. Книга Каталожная Вторая"},
+	} {
+		index := tuiEntryIndex(t, result.books, want.title)
+		if got := libraryResultLabel(result.books[index]); got != want.label {
+			t.Errorf("rendered Unicode metadata label = %q, want %q", got, want.label)
+		}
 	}
 	status := dir.Status()
 	if !status.Indexed || !status.INPX || status.BookCount != 3 || status.SkippedINPXFiles != 1 || status.SkippedINPXRows != 1 {
@@ -140,8 +149,8 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	if gotTitle != warningTitle {
 		t.Fatalf("results title = %q, want %q", gotTitle, warningTitle)
 	}
-	if got := libraryResultsTitle(&libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: result.books}}); got != "[Книги]" {
-		t.Errorf("results title without warnings = %q, want [Книги]", got)
+	if got := libraryResultsTitle(&libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: result.books}}); got != "[Books]" {
+		t.Errorf("results title without warnings = %q, want [Books]", got)
 	}
 	if screen.resultCount() != len(result.books) || screen.results.err != nil {
 		t.Fatalf("warning changed selectable result count: count=%d err=%v", screen.resultCount(), screen.results.err)
@@ -154,7 +163,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		}
 	}
 
-	emptyScreen := &libraryScreen{source: dir, mode: librarySearchAll, query: "нет такого слова"}
+	emptyScreen := &libraryScreen{source: dir, mode: librarySearchAll, order: libraryDefaultOrder, query: "нет такого слова"}
 	t.Cleanup(emptyScreen.cancelSearch)
 	emptyResult := queuedLibrarySearchResult(t, emptyScreen)
 	if emptyResult.err != nil || len(emptyResult.books) != 0 {
@@ -186,7 +195,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		staleScreen := &libraryScreen{source: staleDir, mode: librarySearchAll, query: "Книга"}
+		staleScreen := &libraryScreen{source: staleDir, mode: librarySearchAll, order: libraryDefaultOrder, query: "Книга"}
 		t.Cleanup(staleScreen.cancelSearch)
 		oldCallbacks := make(chan func(), 1)
 		staleScreen.scheduleSearch(func(apply func()) { oldCallbacks <- apply })
@@ -202,7 +211,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		if currentStatus.SkippedINPXFiles != 2 || currentStatus.SkippedINPXRows != 1 {
 			t.Fatalf("current directory status = %+v, want two skipped files and one skipped row", currentStatus)
 		}
-		const currentWarningTitle = "[!] [Книги] INPX: файлов 2, строк 1"
+		const currentWarningTitle = "[!] [Books] INPX: 2 files, 1 rows skipped"
 		newCallbacks := make(chan func(), 1)
 		staleScreen.scheduleSearch(func(apply func()) { newCallbacks <- apply })
 		newApply := receiveLibraryScreenEvent(t, newCallbacks)
@@ -236,7 +245,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	firstIndex := tuiEntryIndex(t, result.books, "Книга Каталожная Первая")
 	screen = &libraryScreen{
 		source: dir, entry: library.RegistryEntry{Name: "Lib", Path: root},
-		mode: librarySearchAll, query: "книга", results: result,
+		mode: librarySearchAll, order: libraryDefaultOrder, query: "книга", results: result,
 		selection: openList{selected: firstIndex},
 	}
 	r.libraryScreen = screen
@@ -257,7 +266,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	secondIndex := tuiEntryIndex(t, result.books, "Книга Каталожная Вторая")
 	screen = &libraryScreen{
 		source: dir, entry: library.RegistryEntry{Name: "Lib", Path: root},
-		mode: librarySearchAll, query: "книга", results: result,
+		mode: librarySearchAll, order: libraryDefaultOrder, query: "книга", results: result,
 		selection: openList{selected: secondIndex},
 	}
 	r.libraryScreen = screen
@@ -364,7 +373,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	missingIndex := tuiEntryIndex(t, result.books, "Книга Пропавшая")
 	missingScreen := &libraryScreen{
 		source: dir, entry: library.RegistryEntry{Name: "Lib", Path: root},
-		mode: librarySearchAll, query: "книга", results: result,
+		mode: librarySearchAll, order: libraryDefaultOrder, query: "книга", results: result,
 		selection: openList{selected: missingIndex},
 	}
 	r.libraryScreen = missingScreen
@@ -396,7 +405,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	}
 
 	t.Run("group lookup carries and restores warning", func(t *testing.T) {
-		authorResult := searchLibrary(ctx, dir, librarySearchAuthors, "Автор")
+		authorResult := searchLibrary(ctx, dir, librarySearchAuthors, "Автор", library.BookOrderAuthor)
 		if authorResult.err != nil || len(authorResult.names) != 3 {
 			t.Fatalf("author search = %+v, %v, want three matching names", authorResult.names, authorResult.err)
 		}
@@ -414,10 +423,10 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 			t.Fatalf("author search missing Автор Один: %v", authorResult.names)
 		}
 		groupScreen := &libraryScreen{
-			source: dir, mode: librarySearchAuthors, query: "Автор",
+			source: dir, mode: librarySearchAuthors, order: libraryDefaultOrder, query: "Автор",
 			results: authorResult, selection: openList{selected: authorIndex},
 		}
-		if got := libraryResultsTitle(groupScreen); got != "[!] [Авторы] INPX: файлов 1, строк 1" {
+		if got := libraryResultsTitle(groupScreen); got != "[!] [Authors] INPX: 1 files, 1 rows skipped" {
 			t.Fatalf("author results title = %q", got)
 		}
 		callbacks := make(chan func(), 1)
@@ -426,7 +435,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		if groupScreen.group == nil || groupScreen.results.err != nil || groupScreen.results.status != status {
 			t.Fatalf("group result = %+v group=%+v, want group with warning status", groupScreen.results, groupScreen.group)
 		}
-		if got := libraryResultsTitle(groupScreen); got != "[!] [Книги: Автор Один] INPX: файлов 1, строк 1" {
+		if got := libraryResultsTitle(groupScreen); got != "[!] [Books: Автор Один] INPX: 1 files, 1 rows skipped" {
 			t.Errorf("group results title = %q", got)
 		}
 		if !groupScreen.closeGroup() {
@@ -436,7 +445,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 			!slicesEqualStrings(groupScreen.results.names, authorResult.names) {
 			t.Fatalf("closing group left group=%+v results=%+v, want restored author result and warning", groupScreen.group, groupScreen.results)
 		}
-		if got := libraryResultsTitle(groupScreen); got != "[!] [Авторы] INPX: файлов 1, строк 1" {
+		if got := libraryResultsTitle(groupScreen); got != "[!] [Authors] INPX: 1 files, 1 rows skipped" {
 			t.Errorf("restored author title = %q", got)
 		}
 	})

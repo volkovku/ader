@@ -119,12 +119,12 @@ func (directory *Directory) SearchSeries(ctx context.Context, query string) ([]s
 
 // BooksByAuthor returns the author's books in title order.
 func (directory *Directory) BooksByAuthor(ctx context.Context, name string) ([]Entry, error) {
-	return directory.booksByName(ctx, name, false)
+	return directory.FindBooks(ctx, name, BookScopeAuthor, BookOrderSource)
 }
 
 // BooksBySeries returns the series' books in series number order.
 func (directory *Directory) BooksBySeries(ctx context.Context, name string) ([]Entry, error) {
-	return directory.booksByName(ctx, name, true)
+	return directory.FindBooks(ctx, name, BookScopeSeries, BookOrderSource)
 }
 
 func (directory *Directory) searchNames(ctx context.Context, query string, series bool) ([]string, error) {
@@ -155,31 +155,6 @@ func (directory *Directory) searchNames(ctx context.Context, query string, serie
 		return nil, err
 	}
 	return results, nil
-}
-
-func (directory *Directory) booksByName(ctx context.Context, name string, series bool) ([]Entry, error) {
-	index, key, err := directory.acquireIndexForName(ctx, name)
-	if err != nil || key == "" {
-		return nil, err
-	}
-	names := index.names(series)
-	offset, found := names.byKey[key]
-	if !found {
-		return nil, ctx.Err()
-	}
-	return index.cloneEntries(ctx, names.groups[offset].offsets)
-}
-
-func (directory *Directory) acquireIndexForName(ctx context.Context, name string) (*directoryIndex, string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, "", err
-	}
-	key := strings.ToLower(normalizeWhitespace(name))
-	if key == "" {
-		return nil, "", ctx.Err()
-	}
-	index, err := directory.acquireIndex(ctx, false, nil)
-	return index, key, err
 }
 
 func (index *directoryIndex) names(series bool) *nameIndex {

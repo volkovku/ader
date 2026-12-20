@@ -53,6 +53,13 @@ type searchAssignmentScratch struct {
 	used   []bool
 }
 
+type searchFeasibilityScratch struct {
+	edges    []int
+	rowStart []int
+	matchRow []int
+	seenCols []bool
+}
+
 type searchWord struct {
 	text      string
 	runeCount int
@@ -556,7 +563,18 @@ func (postings searchPostings) visitBitmap(ctx context.Context, visit func(int) 
 	return ctx.Err()
 }
 
+func (index *searchIndex) searchOrdered(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, error) {
+	if order == BookOrderSource {
+		return index.search(ctx, query)
+	}
+	return index.searchWithOrder(ctx, query, entries, order)
+}
+
 func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int, error) {
+	return index.searchWithOrder(ctx, query, nil, BookOrderSource)
+}
+
+func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -564,6 +582,7 @@ func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int,
 	if termCount == 0 {
 		return nil, nil
 	}
+	sourceOrder := order == BookOrderSource
 	termMatches := make([]map[int]uint8, termCount)
 	lowerBound := 0
 	selectedTerm := -1
@@ -586,36 +605,46 @@ func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int,
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if int(cost) < minCost {
+			if sourceOrder && int(cost) < minCost {
 				minCost = int(cost)
 			}
 			postingsTotal += index.words[wordID].documents.count
 		}
-		if minCost == int(unmatchedSearchCost) {
-			return nil, nil
+		if sourceOrder {
+			if minCost == int(unmatchedSearchCost) {
+				return nil, nil
+			}
+			lowerBound += minCost
 		}
-		lowerBound += minCost
 		if selectedTerm < 0 || postingsTotal < smallestPostings {
 			selectedTerm = termIndex
 			smallestPostings = postingsTotal
 		}
 	}
-	exactIDs := make([]int, termCount)
-	for i, term := range query.terms {
-		if i&255 == 0 {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+	var exactIDs []int
+	if sourceOrder {
+		exactIDs = make([]int, termCount)
+		for i, term := range query.terms {
+			if i&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 			}
-		}
-		if wordID, found := index.wordIDs[term]; found {
-			exactIDs[i] = wordID
-		} else {
-			exactIDs[i] = -1
+			if wordID, found := index.wordIDs[term]; found {
+				exactIDs[i] = wordID
+			} else {
+				exactIDs[i] = -1
+			}
 		}
 	}
 
 	scratch := &searchAssignmentScratch{}
-	best := make([]searchScore, 0, SearchResultLimit)
+	feasibility := &searchFeasibilityScratch{}
+	var best []searchScore
+	if sourceOrder {
+		best = make([]searchScore, 0, SearchResultLimit)
+	}
+	var ordered []orderedBookCandidate
 	columns := make([]searchColumn, 0)
 	termSeen := make([]bool, termCount)
 	var searchErr error
@@ -684,53 +713,71 @@ func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int,
 		if len(columns) < termCount {
 			return true
 		}
-		columnCount := len(columns)
-		needed := termCount * columnCount
-		if err := ctx.Err(); err != nil {
-			searchErr = err
-			return false
-		}
-		if cap(scratch.costs) < needed {
-			scratch.costs = make([]uint8, needed)
-		} else {
-			scratch.costs = scratch.costs[:needed]
-		}
-		for termIndex, matches := range termMatches {
-			row := termIndex * columnCount
-			for column, candidate := range columns {
-				if column&255 == 0 {
-					if err := ctx.Err(); err != nil {
-						searchErr = err
-						return false
-					}
-				}
-				if cost, found := matches[candidate.wordID]; found {
-					scratch.costs[row+column] = cost
-				} else {
-					scratch.costs[row+column] = unmatchedSearchCost
-				}
-			}
-		}
-		cost, ok, err := searchAssignmentCost(ctx, termCount, columnCount, scratch.costs, scratch)
-		if err != nil {
-			searchErr = err
-			return false
-		}
-		if !ok {
-			return true
-		}
-		phrase, err := index.phraseRank(ctx, document, exactIDs, termMatches, cost)
-		if err != nil {
-			searchErr = err
-			return false
-		}
-		best = insertSearchScore(best, searchScore{documentID: documentID, cost: cost, phrase: phrase})
-		if len(best) == SearchResultLimit {
-			worst := best[len(best)-1]
-			if worst.cost == lowerBound && worst.phrase == 0 {
+		if sourceOrder {
+			columnCount := len(columns)
+			needed := termCount * columnCount
+			if err := ctx.Err(); err != nil {
+				searchErr = err
 				return false
 			}
+			if cap(scratch.costs) < needed {
+				scratch.costs = make([]uint8, needed)
+			} else {
+				scratch.costs = scratch.costs[:needed]
+			}
+			for termIndex, matches := range termMatches {
+				row := termIndex * columnCount
+				for column, candidate := range columns {
+					if column&255 == 0 {
+						if err := ctx.Err(); err != nil {
+							searchErr = err
+							return false
+						}
+					}
+					if cost, found := matches[candidate.wordID]; found {
+						scratch.costs[row+column] = cost
+					} else {
+						scratch.costs[row+column] = unmatchedSearchCost
+					}
+				}
+			}
+			cost, ok, err := searchAssignmentCost(ctx, termCount, columnCount, scratch.costs, scratch)
+			if err != nil {
+				searchErr = err
+				return false
+			}
+			if !ok {
+				return true
+			}
+			phrase, err := index.phraseRank(ctx, document, exactIDs, termMatches, cost)
+			if err != nil {
+				searchErr = err
+				return false
+			}
+			best = insertSearchScore(best, searchScore{documentID: documentID, cost: cost, phrase: phrase})
+			if len(best) == SearchResultLimit {
+				worst := best[len(best)-1]
+				if worst.cost == lowerBound && worst.phrase == 0 {
+					return false
+				}
+			}
+			return true
 		}
+		feasible, err := searchAssignmentFeasible(ctx, termMatches, columns, feasibility)
+		if err != nil {
+			searchErr = err
+			return false
+		}
+		if !feasible {
+			return true
+		}
+		entry := entries[document.entryIndex]
+		entryKey, err := buildBookOrderKey(ctx, entry, order)
+		if err != nil {
+			searchErr = err
+			return false
+		}
+		ordered = insertOrderedBookCandidate(ordered, orderedBookCandidate{offset: document.entryIndex, key: entryKey})
 		return true
 	})
 	if searchErr != nil {
@@ -741,6 +788,18 @@ func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int,
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if !sourceOrder {
+		offsets := make([]int, len(ordered))
+		for i, candidate := range ordered {
+			if i&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
+			offsets[i] = candidate.offset
+		}
+		return offsets, nil
 	}
 	offsets := make([]int, len(best))
 	for i, score := range best {
@@ -1235,6 +1294,115 @@ func (index *searchIndex) findCorrections(ctx context.Context, query []rune, lim
 		return nil, err
 	}
 	return corrections, nil
+}
+
+// searchAssignmentFeasible reports whether every term can be assigned to a
+// distinct matching column. It uses an exact augmenting-path matcher over
+// allowed edges only and reuses query-local scratch.
+func searchAssignmentFeasible(ctx context.Context, termMatches []map[int]uint8, columns []searchColumn, scratch *searchFeasibilityScratch) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	rows := len(termMatches)
+	if rows == 0 {
+		return true, nil
+	}
+	columnCount := len(columns)
+	if columnCount < rows {
+		return false, nil
+	}
+	if scratch == nil {
+		scratch = &searchFeasibilityScratch{}
+	}
+	starts := scratch.rowStart
+	if cap(starts) < rows+1 {
+		starts = make([]int, rows+1)
+	} else {
+		starts = starts[:rows+1]
+	}
+	scratch.rowStart = starts
+	edges := scratch.edges[:0]
+	for row, matches := range termMatches {
+		if row&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+		}
+		starts[row] = len(edges)
+		for column, candidate := range columns {
+			if column&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return false, err
+				}
+			}
+			if _, found := matches[candidate.wordID]; found {
+				edges = append(edges, column)
+			}
+		}
+	}
+	starts[rows] = len(edges)
+	scratch.edges = edges
+	for row := 0; row < rows; row++ {
+		if starts[row] == starts[row+1] {
+			return false, nil
+		}
+	}
+	matchRow := scratch.matchRow
+	if cap(matchRow) < columnCount {
+		matchRow = make([]int, columnCount)
+	} else {
+		matchRow = matchRow[:columnCount]
+	}
+	scratch.matchRow = matchRow
+	for column := range matchRow {
+		matchRow[column] = -1
+	}
+	seen := scratch.seenCols
+	if cap(seen) < columnCount {
+		seen = make([]bool, columnCount)
+	} else {
+		seen = seen[:columnCount]
+	}
+	scratch.seenCols = seen
+	var matchErr error
+	var augment func(row int) bool
+	augment = func(row int) bool {
+		for edge := starts[row]; edge < starts[row+1]; edge++ {
+			if edge&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					matchErr = err
+					return false
+				}
+			}
+			column := edges[edge]
+			if seen[column] {
+				continue
+			}
+			seen[column] = true
+			previous := matchRow[column]
+			if previous < 0 || augment(previous) {
+				matchRow[column] = row
+				return true
+			}
+			if matchErr != nil {
+				return false
+			}
+		}
+		return false
+	}
+	for row := 0; row < rows; row++ {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		clear(seen)
+		if !augment(row) {
+			if matchErr != nil {
+				return false, matchErr
+			}
+			return false, nil
+		}
+	}
+	return true, ctx.Err()
 }
 
 func searchAssignmentCost(ctx context.Context, rows, columns int, costs []uint8, scratch *searchAssignmentScratch) (int, bool, error) {

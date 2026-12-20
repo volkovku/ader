@@ -55,19 +55,24 @@ func TestLibraryLoadingRealGUISweepColors(t *testing.T) {
 
 func runLibraryLoadingRealGUITest(t *testing.T, testName string, columns, rows int) {
 	t.Helper()
+	runRealGUITest(t, testName, columns, rows, []string{libraryLoadingRealGUIEnv + "=1"}, false)
+}
+
+func runRealGUITest(t *testing.T, testName string, columns, rows int, extraEnv []string, passMaster bool) {
+	t.Helper()
 	master, slave, err := openTestPTY(columns, rows)
 	if err != nil {
 		t.Fatalf("open test pty: %v", err)
 	}
 	defer master.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var output bytes.Buffer
 	cmd := exec.CommandContext(ctx, os.Args[0],
 		"-test.run=^"+testName+"$", "-test.count=1")
 	terminfoDir := t.TempDir()
-	env := make([]string, 0, len(os.Environ())+3)
+	env := make([]string, 0, len(os.Environ())+len(extraEnv)+3)
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
@@ -76,11 +81,15 @@ func runLibraryLoadingRealGUITest(t *testing.T, testName string, columns, rows i
 		}
 		env = append(env, entry)
 	}
-	cmd.Env = append(env, libraryLoadingRealGUIEnv+"=1", "TERM=xterm-256color", "TERMINFO="+terminfoDir)
+	cmd.Env = append(env, extraEnv...)
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "TERMINFO="+terminfoDir)
 	cmd.Stdin = slave
 	cmd.Stdout = &output
 	cmd.Stderr = &output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	if passMaster {
+		cmd.ExtraFiles = []*os.File{master}
+	}
 	if err := cmd.Start(); err != nil {
 		slave.Close()
 		t.Fatalf("start real GUI helper: %v", err)

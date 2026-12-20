@@ -326,7 +326,7 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 	}
 
 	log := &libraryScreenCallLog{}
-	screen := &libraryScreen{source: libraryLoadingSource(log, nil)}
+	screen := &libraryScreen{order: libraryDefaultOrder, source: libraryLoadingSource(log, nil)}
 	enqueue, enqueued := libraryLoadingCallbacks(32)
 	driver := startProgressDriver(t, screen, enqueue)
 	g := newLibraryScreenGUI(t)
@@ -400,7 +400,7 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 
 func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 	log := &libraryScreenCallLog{}
-	oldScreen := &libraryScreen{source: libraryLoadingSource(log, nil)}
+	oldScreen := &libraryScreen{order: libraryDefaultOrder, source: libraryLoadingSource(log, nil)}
 	oldEnqueue, oldEnqueued := libraryLoadingCallbacks(32)
 	oldDriver := startProgressDriver(t, oldScreen, oldEnqueue)
 	// Hold the initial tick so no frame callback can be confused with progress.
@@ -460,8 +460,8 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := r.libraryScreen
-	if fresh == nil || fresh == oldScreen || fresh.entry != libraries[position.selected] {
-		t.Fatalf("reopened screen = %+v, want fresh screen for %+v", fresh, libraries[position.selected])
+	if fresh == nil || fresh == oldScreen || fresh.entry != libraries[position.selected] || fresh.order != library.BookOrderAuthor {
+		t.Fatalf("reopened screen = %+v, want fresh author-order screen for %+v", fresh, libraries[position.selected])
 	}
 	freshLog := &libraryScreenCallLog{}
 	fresh.source = libraryLoadingSource(freshLog, nil)

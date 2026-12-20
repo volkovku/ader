@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -16,31 +17,31 @@ import (
 )
 
 func libraryLoadingSource(log *libraryScreenCallLog, books []library.Entry) libraryScreenSourceStub {
-	bookSearch := func(label string) func(context.Context, string) ([]library.Entry, error) {
-		return func(_ context.Context, query string) ([]library.Entry, error) {
-			log.add(label + ":" + query)
-			return books, nil
-		}
-	}
 	nameSearch := func(label string) func(context.Context, string) ([]string, error) {
 		return func(_ context.Context, query string) ([]string, error) {
 			log.add(label + ":" + query)
 			return []string{query}, nil
 		}
 	}
-	lookup := func(label string) func(context.Context, string) ([]library.Entry, error) {
-		return func(_ context.Context, name string) ([]library.Entry, error) {
-			log.add(label + ":" + name)
-			return books, nil
+	findBooks := func(_ context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+		switch scope {
+		case library.BookScopeAll:
+			log.add("all:" + text)
+		case library.BookScopeTitle:
+			log.add("titles:" + text)
+		case library.BookScopeAuthor:
+			log.add("author:" + text)
+		case library.BookScopeSeries:
+			log.add("series:" + text)
+		default:
+			log.add(fmt.Sprintf("unknown-scope-%d:%s", scope, text))
 		}
+		return books, nil
 	}
 	return libraryScreenSourceStub{
-		all:      bookSearch("all"),
-		author:   nameSearch("authors"),
-		series:   nameSearch("series"),
-		title:    bookSearch("titles"),
-		byAuthor: lookup("author"),
-		bySeries: lookup("series"),
+		findBooks: findBooks,
+		author:    nameSearch("authors"),
+		series:    nameSearch("series"),
 		open: func(context.Context, library.EntryID) (*book.Book, book.Location, error) {
 			log.add("open")
 			return nil, book.Location{}, errors.New("unexpected OpenWithLocation")
@@ -198,18 +199,18 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row := strings.TrimRight(libraryFormRow(input, 0), " "); row != " Поиск:" {
-		t.Errorf("search input row while loading = %q, want %q", row, " Поиск:")
+	if row := strings.TrimRight(libraryFormRow(input, 0), " "); row != " Search:" {
+		t.Errorf("search input row while loading = %q, want %q", row, " Search:")
 	}
-	if x, y := input.Cursor(); x != 8 || y != 0 {
-		t.Errorf("search cursor while loading = (%d, %d), want (8, 0)", x, y)
+	if x, y := input.Cursor(); x != 9 || y != 0 {
+		t.Errorf("search cursor while loading = (%d, %d), want (9, 0)", x, y)
 	}
 	searchFrame, err := g.View(librarySearchView + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
 	searchBorder := libraryFormRow(searchFrame, 0)
-	for _, label := range []string{"[Общий]", "[Авторы]", "[Серии]", "[Название]"} {
+	for _, label := range []string{"[All]", "[Authors]", "[Series]", "[Title]"} {
 		if !strings.Contains(searchBorder, label) {
 			t.Errorf("search border while loading = %q, missing tab %q", searchBorder, label)
 		}
@@ -220,7 +221,7 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if top := libraryFormRow(resultsFrame, 0); !strings.HasPrefix(top, "╭[Книги]") {
+	if top := libraryFormRow(resultsFrame, 0); !strings.HasPrefix(top, "╭[Books]") {
 		t.Errorf("results frame border while loading = %q, want section title prefix", top)
 	}
 
@@ -305,7 +306,7 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	source.status = func() library.IndexStatus {
 		return library.IndexStatus{SkippedINPXFiles: 1, SkippedINPXRows: 2}
 	}
-	screen := &libraryScreen{source: source}
+	screen := &libraryScreen{source: source, order: libraryDefaultOrder}
 	reindex, started, release, _ := newBlockedLibraryIndex(t, nil)
 	enqueue, enqueued := libraryLoadingCallbacks(32)
 	screen.startIndex(reindex, enqueue)
@@ -373,17 +374,17 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row := strings.TrimRight(libraryFormRow(input, 0), " "); row != " Поиск: Ветер" {
-		t.Errorf("search input row while loading = %q, want %q", row, " Поиск: Ветер")
+	if row := strings.TrimRight(libraryFormRow(input, 0), " "); row != " Search: Ветер" {
+		t.Errorf("search input row while loading = %q, want %q", row, " Search: Ветер")
 	}
-	if x, y := input.Cursor(); x != 13 || y != 0 {
-		t.Errorf("search cursor after edits while loading = (%d, %d), want (13, 0)", x, y)
+	if x, y := input.Cursor(); x != 14 || y != 0 {
+		t.Errorf("search cursor after edits while loading = (%d, %d), want (14, 0)", x, y)
 	}
 	searchFrame, err := g.View(librarySearchView + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if top := libraryFormRow(searchFrame, 0); !strings.Contains(top, "[Название]") {
+	if top := libraryFormRow(searchFrame, 0); !strings.Contains(top, "[Title]") {
 		t.Errorf("search border after mode edits = %q, missing active section label", top)
 	}
 	assertLibraryLoadingFrame(t, g, theme, screen, 30, 6, '|', "edited screen while loading")
@@ -409,8 +410,8 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 		t.Fatalf("search ran immediately on completion instead of debouncing: %q", got)
 	}
 	pendingText := strings.Join(drawLibraryResultsLines(t, g, theme, screen, 40, 6), "\n")
-	if !strings.Contains(pendingText, "Поиск…") {
-		t.Errorf("pending results pane = %q, want Поиск…", pendingText)
+	if !strings.Contains(pendingText, "Searching…") {
+		t.Errorf("pending results pane = %q, want Searching…", pendingText)
 	}
 	if strings.Contains(pendingText, "Loading") {
 		t.Errorf("pending results pane still shows loading: %q", pendingText)
@@ -437,8 +438,8 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if top := libraryFormRow(resultsFrame, 0); !strings.Contains(top, "INPX") {
-		t.Errorf("results frame after successful search = %q, want INPX warning", top)
+	if top := libraryFormRow(resultsFrame, 0); !strings.Contains(top, "[!] [Books] INPX: 1 files, 2 rows skipped") {
+		t.Errorf("results frame after successful search = %q, want English INPX warning", top)
 	}
 
 	oldTick()
@@ -578,7 +579,7 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 		if strings.Contains(text, "Loading") {
 			t.Errorf("%s: results pane shows Loading: %q", label, text)
 		}
-		if strings.Contains(text, "Поиск…") || strings.Contains(text, "Ничего не найдено") {
+		if strings.Contains(text, "Searching…") || strings.Contains(text, "No results") {
 			t.Errorf("%s: results pane masks index error: %q", label, text)
 		}
 	}
@@ -670,9 +671,10 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 		t.Fatalf("reopened library screen = %+v, want a fresh screen", fresh)
 	}
 	if fresh.entry != libraries[position.selected] || fresh.query != "" ||
-		fresh.mode != librarySearchAll || fresh.indexErr != nil || fresh.loading != nil ||
+		fresh.mode != librarySearchAll || fresh.order != library.BookOrderAuthor ||
+		fresh.indexErr != nil || fresh.loading != nil ||
 		!reflect.DeepEqual(fresh.results, librarySearchResult{}) {
-		t.Fatalf("fresh screen = %+v, want selected registry entry with empty all-mode state", fresh)
+		t.Fatalf("fresh screen = %+v, want selected registry entry with empty all-mode author-order state", fresh)
 	}
 	freshLog := &libraryScreenCallLog{}
 	fresh.source = libraryLoadingSource(freshLog, nil)
@@ -706,6 +708,7 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			oldLog := &libraryScreenCallLog{}
 			oldScreen := &libraryScreen{
+				order: libraryDefaultOrder,
 				source: libraryLoadingSource(oldLog, []library.Entry{{
 					ID: library.EntryID{Source: "old", Key: "old.fb2"},
 				}}),
@@ -797,9 +800,9 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 				t.Fatalf("reopened library screen = %+v, want a fresh screen", fresh)
 			}
 			if fresh.entry != libraries[position.selected] || fresh.query != "" ||
-				fresh.mode != librarySearchAll || fresh.indexErr != nil ||
+				fresh.mode != librarySearchAll || fresh.order != library.BookOrderAuthor || fresh.indexErr != nil ||
 				!reflect.DeepEqual(fresh.results, librarySearchResult{}) {
-				t.Fatalf("reopened screen = %+v, want selected registry entry with empty all-mode state", fresh)
+				t.Fatalf("reopened screen = %+v, want selected registry entry with empty all-mode author-order state", fresh)
 			}
 
 			freshLog := &libraryScreenCallLog{}

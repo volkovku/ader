@@ -117,6 +117,16 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 			r.libraryScreen.cancelIndex()
 		}
 	}()
+	if err := r.bindKeys(g); err != nil {
+		return err
+	}
+	if err := g.MainLoop(); err != gocui.ErrQuit {
+		return err
+	}
+	return nil
+}
+
+func (r *reader) bindKeys(g *gocui.Gui) error {
 	g.InputEsc = true
 
 	g.SetManagerFunc(r.layout)
@@ -135,8 +145,13 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 	if err := r.bindHelp(g); err != nil {
 		return err
 	}
-	if engine.Available() {
-		if err := g.SetKeybinding("", 's', gocui.ModNone, r.withoutNarrationModal(r.readerKey('s', r.toggleNarration))); err != nil {
+	if r.narration.engine.Available() {
+		if err := g.SetKeybinding("", 's', gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error {
+			if r.libraryScreen != nil {
+				return nil
+			}
+			return r.withoutNarrationModal(r.readerKey('s', r.toggleNarration))(g, v)
+		}); err != nil {
 			return err
 		}
 		if err := r.bindNarrationDialog(g); err != nil {
@@ -146,11 +161,17 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 			return err
 		}
 		if err := g.SetKeybinding("", gocui.KeyTab, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+			if r.libraryScreen != nil {
+				return nil
+			}
 			return r.seekNarration(g, 1)
 		}); err != nil {
 			return err
 		}
 		if err := g.SetKeybinding("", gocui.KeyBacktab, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+			if r.libraryScreen != nil {
+				return nil
+			}
 			return r.seekNarration(g, -1)
 		}); err != nil {
 			return err
@@ -177,7 +198,7 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 			step = -1
 		}
 		turn := func(*gocui.Gui, *gocui.View) error {
-			if !r.opener.active && r.themePicker == nil && !r.helpOpen && r.currentPage > 0 {
+			if r.libraryScreen == nil && !r.opener.active && r.themePicker == nil && !r.helpOpen && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
 				if next <= r.totalPages && next != r.currentPage {
 					return r.goToPage(next, r.pagePosition(next))
@@ -191,9 +212,6 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 		if err := g.SetKeybinding("", key, gocui.ModNone, r.withoutNarrationModal(turn)); err != nil {
 			return err
 		}
-	}
-	if err := g.MainLoop(); err != gocui.ErrQuit {
-		return err
 	}
 	return nil
 }
@@ -415,6 +433,9 @@ func (r *reader) layout(g *gocui.Gui) error {
 		return err
 	}
 	if err := r.drawLibraryScreen(g, theme); err != nil {
+		return err
+	}
+	if err := r.drawLibrarySort(g, theme); err != nil {
 		return err
 	}
 	if r.graphics != nil {

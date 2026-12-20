@@ -21,18 +21,15 @@ import (
 )
 
 type libraryScreenSourceStub struct {
-	all      func(context.Context, string) ([]library.Entry, error)
-	author   func(context.Context, string) ([]string, error)
-	series   func(context.Context, string) ([]string, error)
-	title    func(context.Context, string) ([]library.Entry, error)
-	byAuthor func(context.Context, string) ([]library.Entry, error)
-	bySeries func(context.Context, string) ([]library.Entry, error)
-	open     func(context.Context, library.EntryID) (*book.Book, book.Location, error)
-	status   func() library.IndexStatus
+	findBooks func(context.Context, string, library.BookScope, library.BookOrder) ([]library.Entry, error)
+	author    func(context.Context, string) ([]string, error)
+	series    func(context.Context, string) ([]string, error)
+	open      func(context.Context, library.EntryID) (*book.Book, book.Location, error)
+	status    func() library.IndexStatus
 }
 
-func (s libraryScreenSourceStub) Search(ctx context.Context, query string) ([]library.Entry, error) {
-	return s.all(ctx, query)
+func (s libraryScreenSourceStub) FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+	return s.findBooks(ctx, text, scope, order)
 }
 
 func (s libraryScreenSourceStub) SearchAuthors(ctx context.Context, query string) ([]string, error) {
@@ -41,18 +38,6 @@ func (s libraryScreenSourceStub) SearchAuthors(ctx context.Context, query string
 
 func (s libraryScreenSourceStub) SearchSeries(ctx context.Context, query string) ([]string, error) {
 	return s.series(ctx, query)
-}
-
-func (s libraryScreenSourceStub) SearchTitles(ctx context.Context, query string) ([]library.Entry, error) {
-	return s.title(ctx, query)
-}
-
-func (s libraryScreenSourceStub) BooksByAuthor(ctx context.Context, name string) ([]library.Entry, error) {
-	return s.byAuthor(ctx, name)
-}
-
-func (s libraryScreenSourceStub) BooksBySeries(ctx context.Context, name string) ([]library.Entry, error) {
-	return s.bySeries(ctx, name)
 }
 
 func (s libraryScreenSourceStub) OpenWithLocation(ctx context.Context, id library.EntryID) (*book.Book, book.Location, error) {
@@ -71,11 +56,19 @@ func TestTC04_LibraryScreenSearchModes(t *testing.T) {
 	general := []library.Entry{{ID: library.EntryID{Key: "b.fb2"}}, {ID: library.EntryID{Key: "a.fb2"}}}
 	titles := []library.Entry{{ID: library.EntryID{Key: "a.fb2"}}}
 	authors, series := []string{"Lem"}, []string{"Terra"}
+	const order = library.BookOrderSeries
 	var calls []string
 	source := libraryScreenSourceStub{
-		all: func(_ context.Context, q string) ([]library.Entry, error) {
-			calls = append(calls, "all:"+q)
-			return general, nil
+		findBooks: func(_ context.Context, q string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+			calls = append(calls, fmt.Sprintf("books:%s:%d:%d", q, scope, order))
+			switch scope {
+			case library.BookScopeAll:
+				return general, nil
+			case library.BookScopeTitle:
+				return titles, nil
+			default:
+				return nil, fmt.Errorf("unexpected book scope %d", scope)
+			}
 		},
 		author: func(_ context.Context, q string) ([]string, error) {
 			calls = append(calls, "authors:"+q)
@@ -85,29 +78,25 @@ func TestTC04_LibraryScreenSearchModes(t *testing.T) {
 			calls = append(calls, "series:"+q)
 			return series, nil
 		},
-		title: func(_ context.Context, q string) ([]library.Entry, error) {
-			calls = append(calls, "titles:"+q)
-			return titles, nil
-		},
 	}
 
-	screen := libraryScreen{source: source, query: query}
+	screen := libraryScreen{source: source, order: libraryDefaultOrder, query: query}
 	for _, tc := range []struct {
 		step    int
 		mode    librarySearchMode
 		section string
-		method  string
+		call    string
 		result  librarySearchResult
 	}{
-		{0, librarySearchAll, "Книги", "all", librarySearchResult{books: general}},
-		{1, librarySearchAuthors, "Авторы", "authors", librarySearchResult{names: authors}},
-		{1, librarySearchSeries, "Серии", "series", librarySearchResult{names: series}},
-		{1, librarySearchTitles, "Книги", "titles", librarySearchResult{books: titles}},
-		{1, librarySearchAll, "Книги", "all", librarySearchResult{books: general}},
-		{-1, librarySearchTitles, "Книги", "titles", librarySearchResult{books: titles}},
-		{-1, librarySearchSeries, "Серии", "series", librarySearchResult{names: series}},
-		{-1, librarySearchAuthors, "Авторы", "authors", librarySearchResult{names: authors}},
-		{-1, librarySearchAll, "Книги", "all", librarySearchResult{books: general}},
+		{0, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general}},
+		{1, librarySearchAuthors, "Authors", "authors:" + query, librarySearchResult{names: authors}},
+		{1, librarySearchSeries, "Series", "series:" + query, librarySearchResult{names: series}},
+		{1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles}},
+		{1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general}},
+		{-1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles}},
+		{-1, librarySearchSeries, "Series", "series:" + query, librarySearchResult{names: series}},
+		{-1, librarySearchAuthors, "Authors", "authors:" + query, librarySearchResult{names: authors}},
+		{-1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general}},
 	} {
 		if tc.step != 0 {
 			screen.switchMode(tc.step)
@@ -117,9 +106,9 @@ func TestTC04_LibraryScreenSearchModes(t *testing.T) {
 				tc.step, screen.mode, screen.mode.sectionTitle(), screen.query, tc.mode, tc.section, query)
 		}
 		calls = nil
-		got := searchLibrary(context.Background(), screen.source, screen.mode, screen.query)
-		if !reflect.DeepEqual(got, tc.result) || !slices.Equal(calls, []string{tc.method + ":" + query}) {
-			t.Errorf("mode %v returned %+v from calls %q, want %+v from %s", tc.mode, got, calls, tc.result, tc.method)
+		got := searchLibrary(context.Background(), screen.source, screen.mode, screen.query, order)
+		if !reflect.DeepEqual(got, tc.result) || !slices.Equal(calls, []string{tc.call}) {
+			t.Errorf("mode %v returned %+v from calls %q, want %+v from %s", tc.mode, got, calls, tc.result, tc.call)
 		}
 	}
 }
@@ -150,6 +139,7 @@ func TestTC05_LibraryScreenDiscardsStaleSearches(t *testing.T) {
 	searchErr := errors.New("old search error")
 	oldBook := library.Entry{ID: library.EntryID{Key: "old.fb2"}}
 	screen := libraryScreen{
+		order: libraryDefaultOrder,
 		query: "С",
 		results: librarySearchResult{
 			books: []library.Entry{oldBook},
@@ -157,8 +147,11 @@ func TestTC05_LibraryScreenDiscardsStaleSearches(t *testing.T) {
 		},
 		selection: openList{selected: 3, top: 2},
 		source: libraryScreenSourceStub{
-			all: func(ctx context.Context, query string) ([]library.Entry, error) {
-				started <- request{ctx: ctx, query: query}
+			findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+				if scope != library.BookScopeAll || order != library.BookOrderAuthor {
+					t.Errorf("book search scope=%d order=%d, want all and author default", scope, order)
+				}
+				started <- request{ctx: ctx, query: text}
 				select {
 				case <-ctx.Done():
 				case <-release:
@@ -266,7 +259,7 @@ func TestTC06_LibraryScreenSelectionAndLabels(t *testing.T) {
 			Title: "Книга\nдва", Authors: []string{"A\tB", "C"},
 		}},
 	}
-	screen := libraryScreen{results: librarySearchResult{books: entries}}
+	screen := libraryScreen{order: libraryDefaultOrder, results: librarySearchResult{books: entries}}
 	for _, tc := range []struct {
 		step  int
 		index int
@@ -344,8 +337,9 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 	}
 	first := r.libraryScreen
 	if first == nil || first.entry != selected || first.mode != librarySearchAll ||
+		first.order != library.BookOrderAuthor ||
 		first.query != "" || first.pending || !reflect.DeepEqual(first.results, librarySearchResult{}) {
-		t.Fatalf("new screen = %+v, want the selected library with empty all-mode search", first)
+		t.Fatalf("new screen = %+v, want the selected library with empty all-mode author-order search", first)
 	}
 	if dir, ok := first.source.(*library.Directory); !ok || dir.Status() != (library.IndexStatus{}) {
 		t.Fatalf("opening screen initialized its snapshot or used unexpected source %T", first.source)
@@ -387,15 +381,15 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if top := libraryFormRow(searchFrame, 0); !strings.HasPrefix(top, "╭[Общий] [Авторы] [Серии] [Название]") ||
+	if top := libraryFormRow(searchFrame, 0); !strings.HasPrefix(top, "╭[All] [Authors] [Series] [Title]") ||
 		!strings.HasSuffix(top, "[Домашняя 漢 界 ]╮") || len([]rune(top)) != width {
-		t.Errorf("search frame border = %q, want four tabs and right-aligned full-width registry label in %d buffer cells", top, width)
+		t.Errorf("search frame border = %q, want four English tabs and right-aligned full-width registry label in %d buffer cells", top, width)
 	}
 	resultsFrame, err := g.View(libraryResultsView + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if top := libraryFormRow(resultsFrame, 0); !strings.HasPrefix(top, "╭[Авторы]") {
+	if top := libraryFormRow(resultsFrame, 0); !strings.HasPrefix(top, "╭[Authors]") {
 		t.Errorf("results frame border = %q, want author section title", top)
 	}
 	input, err := g.SetCurrentView(librarySearchView)
@@ -403,11 +397,11 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.Cursor = true
-	if row := strings.TrimRight(libraryFormRow(input, 0), " "); row != " Поиск: o? 界" {
+	if row := strings.TrimRight(libraryFormRow(input, 0), " "); row != " Search: o? 界" {
 		t.Errorf("search input row = %q, want query field", row)
 	}
-	if cx, cy := input.Cursor(); cx != 13 || cy != 0 {
-		t.Errorf("search cursor = (%d, %d), want (13, 0)", cx, cy)
+	if cx, cy := input.Cursor(); cx != 14 || cy != 0 {
+		t.Errorf("search cursor = (%d, %d), want (14, 0)", cx, cy)
 	}
 	if err := r.closeLibraryScreen(g); err != nil {
 		t.Fatal(err)
@@ -427,8 +421,9 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := r.libraryScreen
-	if reopened == nil || reopened == first || reopened.entry != selected || reopened.mode != librarySearchAll || reopened.query != "" {
-		t.Fatalf("reopened search = %+v, want fresh state for %v", reopened, selected)
+	if reopened == nil || reopened == first || reopened.entry != selected || reopened.mode != librarySearchAll ||
+		reopened.order != library.BookOrderAuthor || reopened.query != "" {
+		t.Fatalf("reopened search = %+v, want fresh author-order state for %v", reopened, selected)
 	}
 	defer reopened.cancelSearch()
 	for _, ch := range "Ветер" {
@@ -494,19 +489,19 @@ func TestLibraryScreenWideGroupTitleAlignsResultsBorder(t *testing.T) {
 		{
 			name:       "preserves both glyphs",
 			width:      24,
-			titleCells: "[Книги: 漢 字 ]",
+			titleCells: "[Books: 漢 字 ]",
 			gap:        9,
 		},
 		{
 			name:       "clips at wide glyph boundary",
 			width:      12,
-			titleCells: "[Книги: 漢 ",
+			titleCells: "[Books: 漢 ",
 			gap:        0,
 		},
 		{
 			name:       "leaves gap where next wide glyph cannot fit",
 			width:      13,
-			titleCells: "[Книги: 漢 ",
+			titleCells: "[Books: 漢 ",
 			gap:        1,
 		},
 	} {
@@ -528,6 +523,117 @@ func TestLibraryScreenWideGroupTitleAlignsResultsBorder(t *testing.T) {
 			if len(got) != tc.width || !slices.Equal(got, want) {
 				t.Errorf("results frame top row cells = %q (%d cells), want %q (%d cells)",
 					string(got), len(got), string(want), tc.width)
+			}
+		})
+	}
+}
+
+func TestLibraryScreenSmallTerminalShowsEnglishMessage(t *testing.T) {
+	r := reader{opener: bookDialog{
+		active: true,
+		tab:    librariesTab,
+		libraries: []library.RegistryEntry{{
+			Name: "Fixture",
+			Path: t.TempDir(),
+		}},
+		librariesList: openList{},
+	}}
+	if err := r.openLibraryScreen(&gocui.Gui{}); err != nil {
+		t.Fatalf("openLibraryScreen in too-small terminal: %v", err)
+	}
+	if r.libraryScreen != nil {
+		t.Fatalf("too-small terminal opened library screen %+v", r.libraryScreen)
+	}
+	if r.opener.message != "Enlarge the terminal" {
+		t.Fatalf("too-small terminal message = %q, want %q", r.opener.message, "Enlarge the terminal")
+	}
+	if !r.opener.active || r.opener.tab != librariesTab {
+		t.Fatalf("too-small terminal changed dialog: %+v", r.opener)
+	}
+}
+
+func TestLibraryScreenCompactSearchPrefixUsesFind(t *testing.T) {
+	r := reader{}
+	theme := r.activeTheme()
+	g := newLibraryScreenGUI(t)
+	screen := &libraryScreen{mode: librarySearchAll, order: libraryDefaultOrder, query: "x"}
+	if err := r.drawLibrarySearchPane(g, theme, screen, 0, 0, libraryScreenMinWidth); err != nil {
+		t.Fatalf("draw compact search pane: %v", err)
+	}
+	input, err := g.View(librarySearchView)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := strings.TrimRight(libraryFormRow(input, 0), " ")
+	if row != " Find: x" {
+		t.Errorf("compact search input row = %q, want %q", row, " Find: x")
+	}
+	if strings.Contains(row, "Search:") {
+		t.Errorf("compact search input row = %q, want Find: instead of Search:", row)
+	}
+}
+
+func TestLibraryScreenStatusMessagesAreEnglish(t *testing.T) {
+	r := reader{}
+	theme := r.activeTheme()
+	for _, tc := range []struct {
+		name           string
+		screen         *libraryScreen
+		want           string
+		absent         []string
+		wantFrameTitle string
+	}{
+		{
+			name:           "pending",
+			screen:         &libraryScreen{mode: librarySearchAll, order: libraryDefaultOrder, query: "x", pending: true},
+			want:           "Searching…",
+			absent:         []string{"Поиск…", "Loading"},
+			wantFrameTitle: "[Books]",
+		},
+		{
+			name:           "no results",
+			screen:         &libraryScreen{mode: librarySearchAll, order: libraryDefaultOrder, query: "x"},
+			want:           "No results",
+			absent:         []string{"Ничего не найдено"},
+			wantFrameTitle: "[Books]",
+		},
+		{
+			name: "group no results",
+			screen: &libraryScreen{
+				mode:  librarySearchAuthors,
+				order: libraryDefaultOrder,
+				query: "x",
+				group: &libraryGroupView{name: "Автор"},
+			},
+			want:           "No results",
+			absent:         []string{"Ничего не найдено"},
+			wantFrameTitle: "[Books: Автор]",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newLibraryScreenGUI(t)
+			if err := drawLibraryResultsPane(g, theme, tc.screen, 2, 4, 40, 6); err != nil {
+				t.Fatalf("draw results pane: %v", err)
+			}
+			view, err := g.View(libraryResultsView)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rendered := strings.Join(view.BufferLines(), "\n")
+			if !strings.Contains(rendered, tc.want) {
+				t.Errorf("results pane = %q, want %q", rendered, tc.want)
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(rendered, absent) {
+					t.Errorf("results pane = %q, must not contain %q", rendered, absent)
+				}
+			}
+			frame, err := g.View(libraryResultsView + "-frame")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if top := libraryFormRow(frame, 0); !strings.Contains(top, tc.wantFrameTitle) {
+				t.Errorf("results frame = %q, want title %q", top, tc.wantFrameTitle)
 			}
 		})
 	}
@@ -574,25 +680,33 @@ func libraryScreenTestSource(
 			return lookup(ctx, kind, name)
 		}
 	}
-	searchBooks := func(label string) func(context.Context, string) ([]library.Entry, error) {
-		return func(_ context.Context, query string) ([]library.Entry, error) {
-			log.add(label + ":" + query)
-			return nil, nil
-		}
-	}
 	searchNames := func(label string) func(context.Context, string) ([]string, error) {
 		return func(_ context.Context, query string) ([]string, error) {
 			log.add(label + ":" + query)
 			return nil, nil
 		}
 	}
+	findBooks := func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error) {
+		switch scope {
+		case library.BookScopeAll:
+			log.add("search-all:" + text)
+			return nil, nil
+		case library.BookScopeTitle:
+			log.add("search-titles:" + text)
+			return nil, nil
+		case library.BookScopeAuthor:
+			return lookupMethod("author")(ctx, text)
+		case library.BookScopeSeries:
+			return lookupMethod("series")(ctx, text)
+		default:
+			log.add(fmt.Sprintf("unknown-scope-%d:%s", scope, text))
+			return nil, nil
+		}
+	}
 	return libraryScreenSourceStub{
-		all:      searchBooks("search-all"),
-		author:   searchNames("search-authors"),
-		series:   searchNames("search-series"),
-		title:    searchBooks("search-titles"),
-		byAuthor: lookupMethod("author"),
-		bySeries: lookupMethod("series"),
+		findBooks: findBooks,
+		author:    searchNames("search-authors"),
+		series:    searchNames("search-series"),
 		open: func(ctx context.Context, id library.EntryID) (*book.Book, book.Location, error) {
 			log.add("open:" + string(id.Source) + ":" + id.Key)
 			if open == nil {
@@ -670,6 +784,7 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 			screen := &libraryScreen{
 				source:    source,
 				mode:      tc.mode,
+				order:     libraryDefaultOrder,
 				query:     query,
 				results:   librarySearchResult{names: names},
 				selection: parentSelection,
@@ -794,6 +909,7 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 				screen := &libraryScreen{
 					source:    source,
 					mode:      tc.mode,
+					order:     libraryDefaultOrder,
 					query:     "з",
 					results:   librarySearchResult{names: names},
 					selection: openList{selected: 1},
@@ -843,6 +959,7 @@ func TestTC09_LibraryScreenGroupEscapeRestoresParentState(t *testing.T) {
 			screen := &libraryScreen{
 				source:    source,
 				mode:      tc.mode,
+				order:     libraryDefaultOrder,
 				query:     query,
 				results:   parent,
 				selection: parentSelection,
@@ -970,6 +1087,7 @@ func TestTC10_LibraryScreenDiscardsStaleGroupCallback(t *testing.T) {
 	screen := &libraryScreen{
 		source:    source,
 		mode:      librarySearchAuthors,
+		order:     libraryDefaultOrder,
 		query:     "имя",
 		results:   librarySearchResult{names: names},
 		selection: openList{},
@@ -1073,6 +1191,7 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 				screen := &libraryScreen{
 					source:    source,
 					mode:      tc.mode,
+					order:     libraryDefaultOrder,
 					query:     "запрос",
 					results:   tc.results,
 					selection: tc.selection,
@@ -1173,6 +1292,7 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 				screen := &libraryScreen{
 					source:    source,
 					mode:      tc.mode,
+					order:     libraryDefaultOrder,
 					query:     query,
 					results:   librarySearchResult{names: names},
 					selection: parentSelection,

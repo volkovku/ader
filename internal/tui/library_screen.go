@@ -40,12 +40,9 @@ const (
 )
 
 type libraryScreenSource interface {
-	Search(ctx context.Context, query string) ([]library.Entry, error)
+	FindBooks(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, error)
 	SearchAuthors(ctx context.Context, query string) ([]string, error)
 	SearchSeries(ctx context.Context, query string) ([]string, error)
-	SearchTitles(ctx context.Context, query string) ([]library.Entry, error)
-	BooksByAuthor(ctx context.Context, name string) ([]library.Entry, error)
-	BooksBySeries(ctx context.Context, name string) ([]library.Entry, error)
 	OpenWithLocation(ctx context.Context, id library.EntryID) (*book.Book, book.Location, error)
 	Status() library.IndexStatus
 }
@@ -72,19 +69,22 @@ type libraryLoading struct {
 }
 
 type libraryScreen struct {
-	source    libraryScreenSource
-	entry     library.RegistryEntry
-	mode      librarySearchMode
-	query     string
-	results   librarySearchResult
-	openErr   error
-	selection openList
-	group     *libraryGroupView
-	pending   bool
-	timer     *time.Timer
-	cancel    context.CancelFunc
-	loading   *libraryLoading
-	indexErr  error
+	source         libraryScreenSource
+	entry          library.RegistryEntry
+	mode           librarySearchMode
+	query          string
+	results        librarySearchResult
+	openErr        error
+	selection      openList
+	group          *libraryGroupView
+	pending        bool
+	timer          *time.Timer
+	cancel         context.CancelFunc
+	loading        *libraryLoading
+	indexErr       error
+	order          library.BookOrder
+	resultsFocused bool
+	sortMenu       *librarySortMenu
 }
 
 func (s *libraryScreen) startIndex(reindex func(context.Context, func(library.IndexProgress)) error, enqueue func(func())) {
@@ -153,7 +153,7 @@ func (s *libraryScreen) cancelIndex() {
 	s.loading = nil
 }
 
-func searchLibrary(ctx context.Context, source libraryScreenSource, mode librarySearchMode, query string) librarySearchResult {
+func searchLibrary(ctx context.Context, source libraryScreenSource, mode librarySearchMode, query string, order library.BookOrder) librarySearchResult {
 	if source == nil {
 		return librarySearchResult{}
 	}
@@ -166,10 +166,10 @@ func searchLibrary(ctx context.Context, source libraryScreenSource, mode library
 		names, err := source.SearchSeries(ctx, query)
 		result = librarySearchResult{names: names, err: err}
 	case librarySearchTitles:
-		books, err := source.SearchTitles(ctx, query)
+		books, err := source.FindBooks(ctx, query, library.BookScopeTitle, order)
 		result = librarySearchResult{books: books, err: err}
 	default:
-		books, err := source.Search(ctx, query)
+		books, err := source.FindBooks(ctx, query, library.BookScopeAll, order)
 		result = librarySearchResult{books: books, err: err}
 	}
 	if result.err == nil && ctx.Err() == nil {
@@ -181,26 +181,26 @@ func searchLibrary(ctx context.Context, source libraryScreenSource, mode library
 func (mode librarySearchMode) sectionTitle() string {
 	switch mode {
 	case librarySearchAuthors:
-		return "Авторы"
+		return "Authors"
 	case librarySearchSeries:
-		return "Серии"
+		return "Series"
 	case librarySearchTitles:
-		return "Книги"
+		return "Books"
 	default:
-		return "Книги"
+		return "Books"
 	}
 }
 
 func librarySearchModeName(mode librarySearchMode) string {
 	switch mode {
 	case librarySearchAuthors:
-		return "Авторы"
+		return "Authors"
 	case librarySearchSeries:
-		return "Серии"
+		return "Series"
 	case librarySearchTitles:
-		return "Название"
+		return "Title"
 	default:
-		return "Общий"
+		return "All"
 	}
 }
 
@@ -233,6 +233,7 @@ func (s *libraryScreen) switchMode(step int) {
 	count := int(librarySearchModeCount)
 	mode := ((int(s.mode)+step)%count + count) % count
 	s.mode = librarySearchMode(mode)
+	s.resultsFocused = false
 	s.clearResults()
 }
 
@@ -240,19 +241,46 @@ func (s *libraryScreen) scheduleSearch(enqueue func(func())) {
 	if s.group != nil || s.loading != nil || s.indexErr != nil {
 		return
 	}
-	s.clearResults()
-	if strings.TrimSpace(s.query) == "" {
+	s.requestSearch(librarySearchDelay, library.EntryID{}, enqueue)
+}
+
+func (s *libraryScreen) requestSearch(delay time.Duration, keep library.EntryID, enqueue func(func())) {
+	if s == nil || s.loading != nil || s.indexErr != nil {
 		return
+	}
+	s.clearResults()
+	group := s.group
+	if group == nil && strings.TrimSpace(s.query) == "" {
+		return
+	}
+	if enqueue == nil {
+		enqueue = func(func()) {}
+	}
+	mode, query, source, order := s.mode, s.query, s.source, s.order
+	var groupName string
+	groupScope := library.BookScopeAuthor
+	if group != nil {
+		groupName = group.name
+		if mode == librarySearchSeries {
+			groupScope = library.BookScopeSeries
+		}
 	}
 	s.pending = true
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	mode, query, source := s.mode, s.query, s.source
-	if enqueue == nil {
-		enqueue = func(func()) {}
-	}
-	s.timer = time.AfterFunc(librarySearchDelay, func() {
-		result := searchLibrary(ctx, source, mode, query)
+	run := func() {
+		var result librarySearchResult
+		if group != nil {
+			if source != nil && ctx.Err() == nil {
+				books, err := source.FindBooks(ctx, groupName, groupScope, order)
+				result = librarySearchResult{books: books, err: err}
+				if err == nil && ctx.Err() == nil {
+					result.status = source.Status()
+				}
+			}
+		} else {
+			result = searchLibrary(ctx, source, mode, query, order)
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -265,8 +293,27 @@ func (s *libraryScreen) scheduleSearch(enqueue func(func())) {
 			s.timer = nil
 			s.cancel = nil
 			cancel()
+			if keep.Key != "" {
+				found := -1
+				for index, entry := range result.books {
+					if entry.ID == keep {
+						found = index
+						break
+					}
+				}
+				if found >= 0 {
+					s.selection = openList{selected: found}
+				} else {
+					s.selection = openList{}
+				}
+			}
 		})
-	})
+	}
+	if delay > 0 {
+		s.timer = time.AfterFunc(delay, run)
+	} else {
+		go run()
+	}
 }
 
 func (s *libraryScreen) cancelSearch() {
@@ -340,23 +387,22 @@ func (s *libraryScreen) openGroup(enqueue func(func())) {
 		parentResults:   s.results,
 		parentSelection: s.selection,
 	}
+	s.resultsFocused = true
 	s.results = librarySearchResult{}
 	s.openErr = nil
 	s.selection = openList{}
 	s.pending = true
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	mode, source := s.mode, s.source
+	scope := library.BookScopeAuthor
+	if s.mode == librarySearchSeries {
+		scope = library.BookScopeSeries
+	}
+	source, order := s.source, s.order
 	go func() {
 		result := librarySearchResult{}
 		if ctx.Err() == nil {
-			var books []library.Entry
-			var err error
-			if mode == librarySearchSeries {
-				books, err = source.BooksBySeries(ctx, name)
-			} else {
-				books, err = source.BooksByAuthor(ctx, name)
-			}
+			books, err := source.FindBooks(ctx, name, scope, order)
 			result = librarySearchResult{books: books, err: err}
 			if err == nil && ctx.Err() == nil {
 				result.status = source.Status()
@@ -387,6 +433,7 @@ func (s *libraryScreen) closeGroup() bool {
 	s.selection = s.group.parentSelection
 	s.openErr = nil
 	s.group = nil
+	s.resultsFocused = false
 	return true
 }
 
@@ -413,12 +460,12 @@ func (r *reader) openLibraryScreen(g *gocui.Gui) error {
 	if g != nil {
 		w, h := g.Size()
 		if w < libraryScreenMinWidth || h < libraryScreenMinHeight {
-			d.message = "Увеличьте размер терминала"
+			d.message = "Enlarge the terminal"
 			return nil
 		}
 	}
 	d.message = ""
-	s := &libraryScreen{source: directory, entry: entry}
+	s := &libraryScreen{source: directory, entry: entry, order: libraryDefaultOrder}
 	r.libraryScreen = s
 	if g == nil {
 		return nil
@@ -439,6 +486,7 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 	}
 	s.cancelSearch()
 	s.cancelIndex()
+	s.sortMenu = nil
 	r.libraryScreen = nil
 	if g == nil {
 		return nil
@@ -448,6 +496,9 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 		return err
 	}
 	if err := deleteDialogPane(g, libraryResultsView); err != nil {
+		return err
+	}
+	if err := deleteDialogPane(g, librarySortView); err != nil {
 		return err
 	}
 	target := "status"
@@ -472,40 +523,69 @@ func (r *reader) escapeLibraryScreen(g *gocui.Gui) error {
 	if s == nil {
 		return nil
 	}
+	if s.sortMenu != nil {
+		return r.closeLibrarySort(g, false)
+	}
 	if s.closeGroup() {
+		if g != nil {
+			g.Cursor = true
+		}
 		return nil
 	}
 	return r.closeLibraryScreen(g)
 }
 
 func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
+	if err := r.bindLibrarySort(g); err != nil {
+		return err
+	}
 	for _, binding := range []struct {
 		key     gocui.Key
 		handler func(*gocui.Gui) error
 	}{
 		{gocui.KeyTab, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil && s.group == nil {
+			if s := r.libraryScreen; s != nil && s.group == nil && s.sortMenu == nil {
 				s.switchMode(1)
+				if g != nil {
+					g.Cursor = true
+				}
 				s.scheduleSearch(libraryEnqueue(g))
 			}
 			return nil
 		}},
 		{gocui.KeyBacktab, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil && s.group == nil {
+			if s := r.libraryScreen; s != nil && s.group == nil && s.sortMenu == nil {
 				s.switchMode(-1)
+				if g != nil {
+					g.Cursor = true
+				}
 				s.scheduleSearch(libraryEnqueue(g))
 			}
 			return nil
 		}},
-		{gocui.KeyArrowUp, func(*gocui.Gui) error {
-			if s := r.libraryScreen; s != nil {
-				s.move(-1)
+		{gocui.KeyArrowUp, func(g *gocui.Gui) error {
+			if s := r.libraryScreen; s != nil && s.sortMenu == nil {
+				if !(s.group == nil && s.bookMode() && !s.resultsFocused) {
+					s.move(-1)
+				}
+				if g != nil {
+					g.Cursor = s.group == nil && !s.resultsFocused
+				}
 			}
 			return nil
 		}},
-		{gocui.KeyArrowDown, func(*gocui.Gui) error {
-			if s := r.libraryScreen; s != nil {
-				s.move(1)
+		{gocui.KeyArrowDown, func(g *gocui.Gui) error {
+			if s := r.libraryScreen; s != nil && s.sortMenu == nil {
+				if s.group == nil && s.bookMode() && !s.resultsFocused {
+					if s.resultCount() > 0 {
+						s.resultsFocused = true
+					}
+				} else {
+					s.move(1)
+				}
+				if g != nil {
+					g.Cursor = s.group == nil && !s.resultsFocused
+				}
 			}
 			return nil
 		}},
@@ -548,7 +628,23 @@ func libraryEnqueue(g *gocui.Gui) func(func()) {
 
 func (r *reader) editLibraryScreen(key gocui.Key, ch rune, g *gocui.Gui) {
 	s := r.libraryScreen
-	if s == nil || !s.edit(key, ch) {
+	if s == nil || s.sortMenu != nil {
+		return
+	}
+	editing := key == gocui.KeyBackspace || key == gocui.KeyBackspace2 || key == gocui.KeySpace || unicode.IsPrint(ch)
+	if !editing {
+		return
+	}
+	if s.resultsFocused {
+		if s.group != nil || !s.bookMode() {
+			return
+		}
+		s.resultsFocused = false
+		if g != nil {
+			g.Cursor = true
+		}
+	}
+	if !s.edit(key, ch) {
 		return
 	}
 	if g == nil {
@@ -582,10 +678,14 @@ func (r *reader) drawLibraryScreen(g *gocui.Gui, theme Theme) error {
 	if err := drawLibraryResultsPane(g, theme, s, x, y+3, width, height-3); err != nil {
 		return err
 	}
-	if _, err := g.SetCurrentView(librarySearchView); err != nil {
-		return err
+	if s.sortMenu == nil {
+		if _, err := g.SetCurrentView(librarySearchView); err != nil {
+			return err
+		}
+		g.Cursor = s.group == nil && !s.resultsFocused
+	} else {
+		g.Cursor = false
 	}
-	g.Cursor = s.group == nil
 	return nil
 }
 
@@ -671,13 +771,13 @@ func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
 	if columns <= 0 || rows <= 0 {
 		return
 	}
-	const fullPrefix = " Поиск: "
+	const fullPrefix = " Search: "
 	prefix := fullPrefix
 	if columns-runewidth.StringWidth(prefix) < 3 {
 		room := columns - 5
 		label := ""
 		if room > 0 {
-			label = runewidth.Truncate("Поиск:", room, "")
+			label = runewidth.Truncate("Find:", room, "")
 		}
 		if label != "" {
 			prefix = " " + label + " "
@@ -696,7 +796,7 @@ func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
 	fmt.Fprintf(view, "%s\x1b[48;5;%dm%s\x1b[0m", prefix, background, field)
 	x := prefixWidth + cells
 	x = max(0, min(x, columns-1))
-	if s.group == nil {
+	if s.group == nil && !s.resultsFocused && s.sortMenu == nil {
 		_ = view.SetCursor(x, 0)
 	}
 }
@@ -704,21 +804,40 @@ func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
 func libraryResultsTitle(s *libraryScreen) string {
 	title := "[" + s.mode.sectionTitle() + "]"
 	if s.group != nil {
-		title = "[Книги: " + libraryDisplayText(displayOpenText(s.group.name)) + "]"
+		title = "[Books: " + libraryDisplayText(displayOpenText(s.group.name)) + "]"
 	}
 	status := s.results.status
 	if status.SkippedINPXFiles > 0 || status.SkippedINPXRows > 0 {
-		title = fmt.Sprintf("[!] %s INPX: файлов %d, строк %d", title, status.SkippedINPXFiles, status.SkippedINPXRows)
+		title = fmt.Sprintf("[!] %s INPX: %d files, %d rows skipped", title, status.SkippedINPXFiles, status.SkippedINPXRows)
 	}
 	return title
 }
 
+func libraryResultsFooter(s *libraryScreen) string {
+	if s.group != nil {
+		if s.resultsFocused && s.resultCount() > 0 {
+			return " s Sort  Up/Down  Esc  Enter "
+		}
+		return " Up/Down  Esc  Enter "
+	}
+	if s.mode == librarySearchAuthors || s.mode == librarySearchSeries {
+		return " Tab/Shift+Tab  Up/Down  Esc  Enter "
+	}
+	if s.resultsFocused {
+		if s.resultCount() > 0 {
+			return " s Sort  Up/Down  Tab/Shift+Tab  Esc  Enter "
+		}
+		return " Up/Down  Tab/Shift+Tab  Esc  Enter "
+	}
+	if s.resultCount() > 0 {
+		return " Down List  Up/Down  Tab/Shift+Tab  Esc  Enter "
+	}
+	return " Tab/Shift+Tab  Esc  Enter "
+}
+
 func drawLibraryResultsPane(g *gocui.Gui, theme Theme, s *libraryScreen, x, y, width, height int) error {
 	title := libraryResultsTitle(s)
-	footer := " Tab/Shift+Tab  Up/Down  Esc  Enter "
-	if s.group != nil {
-		footer = " Up/Down  Esc  Enter "
-	}
+	footer := libraryResultsFooter(s)
 	view, err := dialogPane(g, libraryResultsView, title, footer, x, y, width, height,
 		theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
@@ -816,7 +935,7 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 	count := s.resultCount()
 	switch {
 	case s.pending:
-		lines = append(lines, libraryDisplayRow("Поиск…", contentWidth, false, view.FgColor))
+		lines = append(lines, libraryDisplayRow("Searching…", contentWidth, false, view.FgColor))
 	case count > 0:
 		listRows := rows
 		if errorText != "" && listRows > 0 {
@@ -847,7 +966,7 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 	case errorText != "":
 		lines = append(lines, libraryDisplayRow(errorText, contentWidth, false, view.FgColor))
 	case s.group != nil || strings.TrimSpace(s.query) != "":
-		lines = append(lines, libraryDisplayRow("Ничего не найдено", contentWidth, false, view.FgColor))
+		lines = append(lines, libraryDisplayRow("No results", contentWidth, false, view.FgColor))
 	}
 	for _, line := range lines {
 		fmt.Fprintln(view, line)
@@ -864,7 +983,7 @@ func libraryDisplayRow(text string, width int, selected bool, highlight gocui.At
 
 func (r *reader) openLibraryResult(g *gocui.Gui) error {
 	s := r.libraryScreen
-	if s == nil {
+	if s == nil || s.sortMenu != nil {
 		return nil
 	}
 	if s.group == nil && (s.mode == librarySearchAuthors || s.mode == librarySearchSeries) {

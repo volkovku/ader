@@ -82,7 +82,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 			t.Errorf("file browser listed standalone 7z as a book: %+v", entry)
 		}
 	}
-	screen := &libraryScreen{source: dir, mode: librarySearchAll, query: "Каталожная"}
+	screen := &libraryScreen{source: dir, mode: librarySearchAll, order: libraryDefaultOrder, query: "Каталожная"}
 	t.Cleanup(screen.cancelSearch)
 	result := queuedLibrarySearchResult(t, screen)
 	if result.err != nil || len(result.books) != 3 {
@@ -111,7 +111,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		t.Helper()
 		s := &libraryScreen{
 			source: dir, entry: library.RegistryEntry{Name: "Lib", Path: root},
-			mode: librarySearchAll, query: "Каталожная", results: result,
+			mode: librarySearchAll, order: libraryDefaultOrder, query: "Каталожная", results: result,
 			selection: openList{selected: index},
 		}
 		r.libraryScreen = s
@@ -238,7 +238,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 
 	missingScreen := &libraryScreen{
 		source: dir, entry: library.RegistryEntry{Name: "Lib", Path: root},
-		mode: librarySearchAll, query: "Каталожная", results: result,
+		mode: librarySearchAll, order: libraryDefaultOrder, query: "Каталожная", results: result,
 		selection: openList{selected: missingIndex},
 	}
 	r.libraryScreen = missingScreen
@@ -365,7 +365,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		brokenScreen := &libraryScreen{source: brokenDir, mode: librarySearchAll, query: "Вложенная"}
+		brokenScreen := &libraryScreen{source: brokenDir, mode: librarySearchAll, order: libraryDefaultOrder, query: "Вложенная"}
 		t.Cleanup(brokenScreen.cancelSearch)
 		brokenResult := queuedLibrarySearchResult(t, brokenScreen)
 		if brokenResult.err != nil || len(brokenResult.books) != 1 {

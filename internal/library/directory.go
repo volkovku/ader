@@ -70,42 +70,85 @@ func (directory *Directory) ID() SourceID {
 
 // Search returns the most relevant matches for query.
 func (directory *Directory) Search(ctx context.Context, query string) ([]Entry, error) {
-	parsed, err := parseSearchQuery(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	if len(parsed.terms) == 0 {
-		return nil, ctx.Err()
-	}
-	index, err := directory.acquireIndex(ctx, false, nil)
-	if err != nil {
-		return nil, err
-	}
-	offsets, err := index.search.search(ctx, parsed)
-	if err != nil {
-		return nil, err
-	}
-	return index.cloneEntries(ctx, offsets)
+	return directory.FindBooks(ctx, query, BookScopeAll, BookOrderSource)
 }
 
 // SearchTitles returns the most relevant matches for query among metadata titles.
 func (directory *Directory) SearchTitles(ctx context.Context, query string) ([]Entry, error) {
-	parsed, err := parseSearchQuery(ctx, query)
-	if err != nil {
+	return directory.FindBooks(ctx, query, BookScopeTitle, BookOrderSource)
+}
+
+// FindBooks returns matching books in the requested order.
+func (directory *Directory) FindBooks(ctx context.Context, text string, scope BookScope, order BookOrder) ([]Entry, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(parsed.terms) == 0 {
-		return nil, ctx.Err()
+	switch scope {
+	case BookScopeAuthor, BookScopeSeries:
+		key := strings.ToLower(normalizeWhitespace(text))
+		if key == "" {
+			return nil, ctx.Err()
+		}
+		index, err := directory.acquireIndex(ctx, false, nil)
+		if err != nil {
+			return nil, err
+		}
+		names := index.names(scope == BookScopeSeries)
+		groupOffset, found := names.byKey[key]
+		if !found {
+			return nil, ctx.Err()
+		}
+		offsets := names.groups[groupOffset].offsets
+		if order == BookOrderSource {
+			return index.cloneEntries(ctx, offsets)
+		}
+		candidates := make([]orderedBookCandidate, 0, len(offsets))
+		for _, entryOffset := range offsets {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			entry := index.entries[entryOffset]
+			entryKey, err := buildBookOrderKey(ctx, entry, order)
+			if err != nil {
+				return nil, err
+			}
+			candidates = append(candidates, orderedBookCandidate{offset: entryOffset, key: entryKey})
+		}
+		if err := sortOrderedBookCandidates(ctx, candidates); err != nil {
+			return nil, err
+		}
+		sortedOffsets := make([]int, len(candidates))
+		for i, candidate := range candidates {
+			if i&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
+			sortedOffsets[i] = candidate.offset
+		}
+		return index.cloneEntries(ctx, sortedOffsets)
+	default:
+		parsed, err := parseSearchQuery(ctx, text)
+		if err != nil {
+			return nil, err
+		}
+		if len(parsed.terms) == 0 {
+			return nil, ctx.Err()
+		}
+		index, err := directory.acquireIndex(ctx, false, nil)
+		if err != nil {
+			return nil, err
+		}
+		search := index.search
+		if scope == BookScopeTitle {
+			search = index.titles
+		}
+		offsets, err := search.searchOrdered(ctx, parsed, index.entries, order)
+		if err != nil {
+			return nil, err
+		}
+		return index.cloneEntries(ctx, offsets)
 	}
-	index, err := directory.acquireIndex(ctx, false, nil)
-	if err != nil {
-		return nil, err
-	}
-	offsets, err := index.titles.search(ctx, parsed)
-	if err != nil {
-		return nil, err
-	}
-	return index.cloneEntries(ctx, offsets)
 }
 
 func (index *directoryIndex) cloneEntries(ctx context.Context, offsets []int) ([]Entry, error) {

@@ -46,6 +46,24 @@ type IndexProgress struct {
 	Percent uint8 // Only meaningful for IndexReadingINPX; zero for IndexBuilding.
 }
 
+type BookOrder uint8
+
+const (
+	BookOrderSource BookOrder = iota
+	BookOrderAuthor
+	BookOrderSeries
+	BookOrderTitle
+)
+
+type BookScope uint8
+
+const (
+	BookScopeAll BookScope = iota
+	BookScopeTitle
+	BookScopeAuthor
+	BookScopeSeries
+)
+
 // Library searches and opens books from one catalog source and manages its index.
 type Library interface {
 	// ID returns the source's non-empty, stable identity.
