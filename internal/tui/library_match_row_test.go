@@ -427,14 +427,23 @@ type matchWorkflowCall struct {
 	kind  string
 	ctx   context.Context
 	text  string
+	name  string
 	scope library.BookScope
 	order library.BookOrder
 }
 
 type matchWorkflowReply struct {
 	books []library.Entry
+	total int
 	names []string
 	err   error
+}
+
+func matchWorkflowTotal(reply matchWorkflowReply) int {
+	if reply.total != 0 {
+		return reply.total
+	}
+	return len(reply.books)
 }
 
 type matchWorkflowSource struct {
@@ -462,7 +471,11 @@ func newMatchWorkflowSource() (*matchWorkflowSource, libraryScreenSourceStub) {
 	stub := libraryScreenSourceStub{
 		findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 			reply := request(matchWorkflowCall{kind: "books", ctx: ctx, text: text, scope: scope, order: order})
-			return reply.books, len(reply.books), reply.err
+			return reply.books, matchWorkflowTotal(reply), reply.err
+		},
+		findGroupBooks: func(ctx context.Context, query, name string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
+			reply := request(matchWorkflowCall{kind: "group-books", ctx: ctx, text: query, name: name, scope: scope, order: order})
+			return reply.books, matchWorkflowTotal(reply), reply.err
 		},
 		author: func(ctx context.Context, query string) ([]string, error) {
 			reply := request(matchWorkflowCall{kind: "authors", ctx: ctx, text: query})
@@ -490,6 +503,22 @@ func (source *matchWorkflowSource) expectCall(
 	if call.kind != kind || call.text != text || call.scope != scope || call.order != order || call.ctx == nil {
 		t.Fatalf("source call = %s text=%q scope=%d order=%d ctx nil=%t, want %s text=%q scope=%d order=%d with context",
 			call.kind, call.text, call.scope, call.order, call.ctx == nil, kind, text, scope, order)
+	}
+	return call
+}
+
+func (source *matchWorkflowSource) expectGroupCall(
+	t *testing.T,
+	query, name string,
+	scope library.BookScope,
+	order library.BookOrder,
+) matchWorkflowCall {
+	t.Helper()
+	call := receiveLibraryScreenEvent(t, source.calls)
+	if call.kind != "group-books" || call.text != query || call.name != name ||
+		call.scope != scope || call.order != order || call.ctx == nil {
+		t.Fatalf("group source call = %s query=%q name=%q scope=%d order=%d ctx nil=%t, want group-books query=%q name=%q scope=%d order=%d with context",
+			call.kind, call.text, call.name, call.scope, call.order, call.ctx == nil, query, name, scope, order)
 	}
 	return call
 }
@@ -529,23 +558,6 @@ func expectedBookLabels(t *testing.T, query string, scope library.BookScope, ent
 	return labels
 }
 
-func expectedGroupBookLabels(t *testing.T, query string, scope library.BookScope, group string, entries []library.Entry) []library.BookLabel {
-	t.Helper()
-	matcher, err := library.NewBookLabelMatcher(context.Background(), query, scope, group)
-	if err != nil {
-		t.Fatalf("NewBookLabelMatcher(%q, %d, %q): %v", query, scope, group, err)
-	}
-	labels := make([]library.BookLabel, len(entries))
-	for index, entry := range entries {
-		label, err := matcher.Label(context.Background(), entry)
-		if err != nil {
-			t.Fatalf("Label(%q): %v", entry.ID.Key, err)
-		}
-		labels[index] = label
-	}
-	return labels
-}
-
 func requireWorkflowLabels(t *testing.T, got, want []library.BookLabel, label string) {
 	t.Helper()
 	if len(got) != len(want) {
@@ -574,25 +586,6 @@ func requireWorkflowHighlightTexts(t *testing.T, label library.BookLabel, want .
 	if !slices.Equal(got, want) {
 		t.Errorf("label %q highlights = %q, want %q", label.Text, got, want)
 	}
-}
-
-func workflowGroupLabels(t *testing.T, result librarySearchResult, entries []library.Entry) []library.BookLabel {
-	t.Helper()
-	if result.groupLabelMatcher == nil {
-		t.Fatalf("group result missing groupLabelMatcher (bookLabels=%d)", len(result.bookLabels))
-	}
-	if len(result.bookLabels) != 0 {
-		t.Fatalf("group result carries %d batch book labels, want none", len(result.bookLabels))
-	}
-	labels := make([]library.BookLabel, len(entries))
-	for index, entry := range entries {
-		label, err := result.groupLabelMatcher.Label(context.Background(), entry)
-		if err != nil {
-			t.Fatalf("group Label(%q): %v", entry.ID.Key, err)
-		}
-		labels[index] = label
-	}
-	return labels
 }
 
 func requireWorkflowBooks(t *testing.T, got, want []library.Entry, label string) {
@@ -779,12 +772,12 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 
 		applyBook()
 		if !screen.pending || len(screen.results.names) != 0 || len(screen.results.books) != 0 ||
-			len(screen.results.bookLabels) != 0 || screen.results.groupLabelMatcher != nil {
+			len(screen.results.bookLabels) != 0 {
 			t.Fatalf("stale book callback colored name results: pending=%t results=%+v", screen.pending, screen.results)
 		}
 		applyNames()
 		if screen.pending || !slices.Equal(screen.results.names, []string{"Atlas Writer", "Other Author"}) ||
-			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 || screen.results.groupLabelMatcher != nil {
+			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
 			t.Fatalf("author names result = %+v pending=%t, want plain names and no annotations", screen.results, screen.pending)
 		}
 
@@ -816,12 +809,12 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 		applySeriesNames := receiveLibraryScreenEvent(t, callbacks)
 		applySeriesNames()
 		if !slices.Equal(screen.results.names, []string{"Atlas Series"}) ||
-			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 || screen.results.groupLabelMatcher != nil {
+			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
 			t.Fatalf("series names result = %+v, want plain names and no annotations", screen.results)
 		}
 	})
 
-	t.Run("group drill-down and resorts keep group-only highlights", func(t *testing.T) {
+	t.Run("group drill-down filters with All-field highlights and preserves them across resorts", func(t *testing.T) {
 		source, stub := newMatchWorkflowSource()
 		enqueue, callbacks := librarySortCallbacks()
 		groupEntries := []library.Entry{
@@ -855,38 +848,48 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 		source.expectCall(t, "books", "Atlas Writer", library.BookScopeAuthor, libraryDefaultOrder)
 		source.reply(t, matchWorkflowReply{books: groupEntries})
 		applyGroup := receiveLibraryScreenEvent(t, callbacks)
-		if screen.group == nil || screen.group.name != "Atlas Writer" || !screen.pending ||
-			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 || screen.results.groupLabelMatcher != nil {
-			t.Fatalf("group request state: group=%+v pending=%t results=%+v", screen.group, screen.pending, screen.results)
+		if screen.group == nil || screen.group.name != "Atlas Writer" || screen.group.scope != library.BookScopeAuthor ||
+			screen.mode != librarySearchAll || screen.query != "" || screen.resultsFocused || !screen.pending ||
+			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
+			t.Fatalf("group request state: group=%+v mode=%v query=%q focused=%t pending=%t results=%+v",
+				screen.group, screen.mode, screen.query, screen.resultsFocused, screen.pending, screen.results)
 		}
 		applyGroup()
 		if screen.pending || screen.results.err != nil {
 			t.Fatalf("group applied pending=%t err=%v", screen.pending, screen.results.err)
 		}
 		requireWorkflowBooks(t, screen.results.books, groupEntries, "group")
-		wantGroup := expectedGroupBookLabels(t, "atlas", library.BookScopeAuthor, "Atlas Writer", groupEntries)
-		requireWorkflowLabels(t, workflowGroupLabels(t, screen.results, groupEntries), wantGroup, "group")
-		for index, label := range wantGroup {
-			if len(label.Matches) != 1 {
-				t.Fatalf("group label %d matches = %v, want one author highlight", index, label.Matches)
+		if len(screen.results.bookLabels) != 0 {
+			t.Fatalf("unfiltered group carries %d match labels, want plain rows", len(screen.results.bookLabels))
+		}
+
+		replaceWorkflowQuery(t, screen, "title")
+		screen.requestSearch(0, library.EntryID{}, enqueue)
+		source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, libraryDefaultOrder)
+		source.reply(t, matchWorkflowReply{books: groupEntries})
+		applyFilter := receiveLibraryScreenEvent(t, callbacks)
+		applyFilter()
+		requireWorkflowBooks(t, screen.results.books, groupEntries, "group filter")
+		wantGroup := expectedBookLabels(t, "title", library.BookScopeAll, groupEntries)
+		requireWorkflowLabels(t, screen.results.bookLabels, wantGroup, "group filter")
+		for index, label := range screen.results.bookLabels {
+			if len(label.Matches) == 0 {
+				t.Errorf("group all-field label %d = %+v, want title match across searchable fields", index, label)
 			}
-			wantStart := strings.Index(label.Text, "Atlas")
-			if wantStart < 0 {
-				t.Fatalf("group label %d = %q missing expected author text", index, label.Text)
-			}
-			if want := (library.MatchSpan{Start: wantStart, End: wantStart + len("Atlas")}); label.Matches[0] != want {
-				t.Errorf("group label %d match = %+v, want author span %+v in %q",
-					index, label.Matches[0], want, label.Text)
+			for _, text := range bookLabelHighlightTexts(label) {
+				if text != "Title" {
+					t.Errorf("group label %q highlight = %q, want Title", label.Text, text)
+				}
 			}
 		}
 
 		screen.applySortOrder(library.BookOrderTitle, enqueue)
-		source.expectCall(t, "books", "Atlas Writer", library.BookScopeAuthor, library.BookOrderTitle)
+		source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, library.BookOrderTitle)
 		source.reply(t, matchWorkflowReply{books: groupEntries})
 		applyTitleOrder := receiveLibraryScreenEvent(t, callbacks)
 
 		screen.applySortOrder(library.BookOrderSeries, enqueue)
-		source.expectCall(t, "books", "Atlas Writer", library.BookScopeAuthor, library.BookOrderSeries)
+		source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, library.BookOrderSeries)
 		source.reply(t, matchWorkflowReply{books: []library.Entry{groupEntries[1], groupEntries[0]}})
 		applySeriesOrder := receiveLibraryScreenEvent(t, callbacks)
 
@@ -897,25 +900,26 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 		applySeriesOrder()
 		finalEntries := []library.Entry{groupEntries[1], groupEntries[0]}
 		requireWorkflowBooks(t, screen.results.books, finalEntries, "group resort")
-		wantFinal := expectedGroupBookLabels(t, "atlas", library.BookScopeAuthor, "Atlas Writer", finalEntries)
-		requireWorkflowLabels(t, workflowGroupLabels(t, screen.results, finalEntries), wantFinal, "group resort")
-		for _, label := range wantFinal {
-			requireWorkflowHighlightTexts(t, label, "Atlas")
-			if len(label.Matches) != 1 {
-				t.Fatalf("resorted group label %q matches = %v, want one author highlight", label.Text, label.Matches)
+		wantFinal := expectedBookLabels(t, "title", library.BookScopeAll, finalEntries)
+		requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group resort")
+		for index, label := range wantFinal {
+			if len(label.Matches) == 0 {
+				t.Errorf("resorted group label %d = %+v, want match highlights", index, label)
 			}
-			wantStart := strings.Index(label.Text, "Atlas")
-			if want := (library.MatchSpan{Start: wantStart, End: wantStart + len("Atlas")}); wantStart < 0 || label.Matches[0] != want {
-				t.Errorf("resorted group label %q match = %+v, want author span start %d", label.Text, label.Matches[0], wantStart)
+			for _, text := range bookLabelHighlightTexts(label) {
+				if text != "Title" {
+					t.Errorf("resorted group label %q highlight = %q, want Title", label.Text, text)
+				}
 			}
 		}
 
 		applyTitleOrder()
 		requireWorkflowBooks(t, screen.results.books, finalEntries, "group after stale title callback")
-		if screen.group == nil || screen.group.name != "Atlas Writer" || screen.mode != librarySearchAuthors {
-			t.Fatalf("group state after resort: group=%+v mode=%v", screen.group, screen.mode)
+		if screen.group == nil || screen.group.name != "Atlas Writer" ||
+			screen.group.scope != library.BookScopeAuthor || screen.mode != librarySearchAll || screen.query != "title" {
+			t.Fatalf("group state after resort: group=%+v mode=%v query=%q", screen.group, screen.mode, screen.query)
 		}
-		requireWorkflowLabels(t, workflowGroupLabels(t, screen.results, finalEntries), wantFinal, "group after stale title callback")
+		requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group after stale title callback")
 
 		if !reflect.DeepEqual(finalEntries, screen.results.books) {
 			t.Errorf("final group books = %+v, want %+v", screen.results.books, finalEntries)

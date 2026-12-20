@@ -4,6 +4,8 @@
 
 Provide a centered sort menu on the [library search screen](library-screen.md). The sort choice affects book rows in All, Title, and book lists opened from Authors or Series. It does not sort the author/series name lists or change [word matching](library-word-search.md), book labels, registry behavior, or catalog import. In All and Title, each available sort ranks **all matching books before the 500-result limit**. Authors and Series also return up to 500 names, still in relevance order. In groups the chosen order applies to the whole group without a limit. A newly opened library screen always starts with Author order; a different choice lasts only until that screen closes. There is no source-order choice in the UI.
 
+[Author and series group search](library-group-search.md) replaces the group-only focus shortcuts below with the `All` search shortcuts and restores the parent sort order on return.
+
 ## 2. Package layout and contracts
 
 Module `ader`, package `ader/internal/library`. Add these declarations to `internal/library/contracts.go` and the implementation in `directory.go`, `name_index.go`, `search_index.go`, and `book_order.go` as appropriate:

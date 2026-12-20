@@ -54,11 +54,11 @@ func (r *reader) librarySortShortcut(g *gocui.Gui) error {
 	if s == nil || s.sortMenu != nil {
 		return nil
 	}
-	if s.group == nil && (!s.resultsFocused || !s.bookMode()) {
+	if !s.resultsFocused || !s.bookMode() {
 		r.editLibraryScreen(0, 's', g)
 		return nil
 	}
-	if !s.bookMode() || s.resultCount() == 0 {
+	if s.resultCount() == 0 {
 		return nil
 	}
 	selected := s.order
@@ -81,13 +81,6 @@ func (r *reader) librarySortShortcut(g *gocui.Gui) error {
 func (r *reader) librarySearchShortcut(g *gocui.Gui) error {
 	s := r.libraryScreen
 	if s == nil || s.sortMenu != nil {
-		return nil
-	}
-	if s.group != nil {
-		s.closeGroup()
-		if g != nil {
-			g.Cursor = s.group == nil && !s.resultsFocused && s.sortMenu == nil
-		}
 		return nil
 	}
 	if s.resultsFocused && s.bookMode() {
@@ -168,7 +161,7 @@ func (r *reader) closeLibrarySort(g *gocui.Gui, apply bool) error {
 		s.applySortOrder(menu.selected, libraryEnqueue(g))
 	}
 	if g != nil {
-		g.Cursor = s.group == nil && !s.resultsFocused && s.sortMenu == nil
+		g.Cursor = !s.resultsFocused && s.sortMenu == nil
 	}
 	return nil
 }

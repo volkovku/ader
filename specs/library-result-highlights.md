@@ -4,6 +4,8 @@
 
 Use the active theme's accent to identify the matching text in the existing [book result label](library-result-label.md). Show exact and typo hits as whole words; show only the typed part of a prefix hit. In All annotate whichever searched metadata fields explain the result; in Title annotate only the title. In an author or series drill-down annotate only the part of the selected author's or series' name that matched the query used to enter that group. Do not highlight the name-only search lists. The plain label, search results, relevance, sorting, selection, and navigation do not change.
 
+[Author and series group search](library-group-search.md) replaces the inherited group highlights below: a blank group query has no highlights, and a nonblank one highlights matches as in `All`.
+
 ## 2. Package layout and contracts
 
 Module `ader`, package `ader/internal/library`. Add `internal/library/book_label_match.go` and share the formatting and matching primitives in `search_text.go` and `search_index.go`:

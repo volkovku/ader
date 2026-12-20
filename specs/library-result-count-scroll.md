@@ -4,6 +4,8 @@
 
 Extend the [library search screen](library-screen.md): show the total number of matching books in the results title and a vertical scroll indicator in the results list. Book totals replace the `Limit: 500` notice for `All`, `Title`, and group book lists. `Authors` and `Series` name lists keep the existing `Limit: 500` notice and no total, because name relevance search stops early and counting would remove that bound on the largest catalogs. Scroll indicators apply to every list. Sorting, matching, labels, highlights, selection, navigation, and INPX warnings are unchanged.
 
+[Author and series group search](library-group-search.md) uses the same book limit and `shown` indicator as `All` for a nonblank group query; the unfiltered group list remains uncapped.
+
 ## 2. Go package layout and contracts
 
 Module `ader`, package `ader/internal/library`. In `internal/library/search_index.go` and `directory.go`:

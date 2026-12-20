@@ -565,15 +565,15 @@ func (postings searchPostings) visitBitmap(ctx context.Context, visit func(int) 
 }
 
 func (index *searchIndex) searchOrdered(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, int, error) {
-	return index.searchWithOrder(ctx, query, entries, order)
+	return index.searchWithOrder(ctx, query, entries, order, nil)
 }
 
 func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int, error) {
-	offsets, _, err := index.searchWithOrder(ctx, query, nil, BookOrderSource)
+	offsets, _, err := index.searchWithOrder(ctx, query, nil, BookOrderSource, nil)
 	return offsets, err
 }
 
-func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery, entries []Entry, order BookOrder) ([]int, int, error) {
+func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery, entries []Entry, order BookOrder, members map[int]struct{}) ([]int, int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
@@ -651,6 +651,11 @@ func (index *searchIndex) searchWithOrder(ctx context.Context, query searchQuery
 			return false
 		}
 		document := index.documents[documentID]
+		if members != nil {
+			if _, ok := members[document.entryIndex]; !ok {
+				return true
+			}
+		}
 		span := document.tokenEnd - document.tokenStart
 		if span < termCount {
 			return true

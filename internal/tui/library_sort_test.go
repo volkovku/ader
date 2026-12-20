@@ -904,8 +904,10 @@ func TestTC05_LibrarySortGroupsCancelAndReopen(t *testing.T) {
 			t.Fatalf("opened group = %+v pending=%t books=%v", screen.group, screen.pending,
 				librarySortKeys(screen.results.books))
 		}
-		if !screen.resultsFocused {
-			t.Error("open group did not give the book list logical focus")
+		if screen.resultsFocused || screen.query != "" || screen.mode != librarySearchAll ||
+			screen.group.scope != library.BookScopeAuthor {
+			t.Fatalf("open group state focused=%t query=%q mode=%v group=%+v, want field focus with empty query",
+				screen.resultsFocused, screen.query, screen.mode, screen.group)
 		}
 		screen.move(1)
 		if screen.selection.selected != 1 {
@@ -932,8 +934,9 @@ func TestTC05_LibrarySortGroupsCancelAndReopen(t *testing.T) {
 		}
 
 		// A queued sorted completion cannot overwrite the restored name list
-		// after closing the group.
-		screen.applySortOrder(library.BookOrderAuthor, enqueue)
+		// after closing the group, and the group's local sort order does not
+		// overwrite the saved parent order.
+		screen.applySortOrder(library.BookOrderTitle, enqueue)
 		staleCall := receiveLibraryScreenEvent(t, source.calls)
 		source.replies <- librarySortReply{books: []library.Entry{selectedBook}}
 		staleApply := receiveLibraryScreenEvent(t, callbacks)
@@ -961,7 +964,8 @@ func TestTC05_LibrarySortGroupsCancelAndReopen(t *testing.T) {
 				screen.group, screen.selection, screen.results.names, librarySortKeys(screen.results.books), screen.order)
 		}
 
-		// Reopening a group uses the screen-wide order chosen earlier.
+		// Reopening a group inherits the restored parent order, not the group's
+		// discarded local sort.
 		enqueue, callbacks = librarySortCallbacks()
 		screen.openGroup(enqueue)
 		reopenCall := receiveLibraryScreenEvent(t, source.calls)

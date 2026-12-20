@@ -10,6 +10,8 @@ Enter on a registered directory library opens a centered modal occupying three q
 
 [Sorting library book results](library-result-sort.md) adds explicit result-list focus and a three-choice sort menu. Library book lists start in Author order.
 
+[Author and series group search](library-group-search.md) supersedes the read-only group input, tab, and navigation rules below.
+
 ## 2. Go contracts
 
 In module `ader`, package `ader/internal/library`, extend `Library` and implement the new search on `*Directory`. Add a directory-specific operation to support opening a result with its original path for the reading journal.

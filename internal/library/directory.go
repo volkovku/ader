@@ -159,6 +159,53 @@ func (directory *Directory) FindBooks(ctx context.Context, text string, scope Bo
 	}
 }
 
+// FindGroupBooks searches for books within the exact author or series group.
+func (directory *Directory) FindGroupBooks(ctx context.Context, query, name string, scope BookScope, order BookOrder) ([]Entry, int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	if scope != BookScopeAuthor && scope != BookScopeSeries {
+		return nil, 0, ctx.Err()
+	}
+	parsed, err := parseSearchQuery(ctx, query)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(parsed.terms) == 0 {
+		return nil, 0, ctx.Err()
+	}
+	key := strings.ToLower(normalizeWhitespace(name))
+	if key == "" {
+		return nil, 0, ctx.Err()
+	}
+	index, err := directory.acquireIndex(ctx, false, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	names := index.names(scope == BookScopeSeries)
+	groupOffset, found := names.byKey[key]
+	if !found {
+		return nil, 0, ctx.Err()
+	}
+	offsets := names.groups[groupOffset].offsets
+	members := make(map[int]struct{}, len(offsets))
+	for _, offset := range offsets {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		members[offset] = struct{}{}
+	}
+	offsets, total, err := index.search.searchWithOrder(ctx, parsed, index.entries, order, members)
+	if err != nil {
+		return nil, 0, err
+	}
+	entries, err := index.cloneEntries(ctx, offsets)
+	if err != nil {
+		return nil, 0, err
+	}
+	return entries, total, nil
+}
+
 func (index *directoryIndex) cloneEntries(ctx context.Context, offsets []int) ([]Entry, error) {
 	results := make([]Entry, 0, len(offsets))
 	for _, offset := range offsets {
