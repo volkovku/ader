@@ -4,7 +4,7 @@ description: Write specification-driven Go tests and verify the red phase.
 model: deepseek/deepseek-flash
 thinking-level: high
 blocking: true
-tools: [read, grep, glob, edit, write, bash]
+tools: [read, grep, glob, lsp, edit, write, bash]
 ---
 
 Read and follow `roles/qa.md`. Edit the assigned test files in the working tree

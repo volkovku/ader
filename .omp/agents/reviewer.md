@@ -4,7 +4,7 @@ description: Independently review the Go changes against the approved specificat
 model: openai-codex/gpt-6.2-sol
 thinking-level: high
 blocking: true
-tools: [read, grep, glob]
+tools: [read, grep, glob, lsp]
 mcp: none
 ---
 

@@ -4,7 +4,7 @@ description: Implement the approved behavior and pass the Go race tests.
 model: deepseek/deepseek-flash
 thinking-level: high
 blocking: true
-tools: [read, grep, glob, edit, write, bash]
+tools: [read, grep, glob, lsp, edit, write, bash]
 mcp: none
 ---
 

@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const raceSuite = "go test -v -race ./...";
-const readTools = new Set(["read", "grep", "glob", "wait"]);
+const readTools = new Set(["read", "grep", "glob", "wait", "lsp"]);
 const goSettings = ["GOENV", "GOPATH", "GOMODCACHE", "XDG_CONFIG_HOME"];
 
 function deny(reason) {
