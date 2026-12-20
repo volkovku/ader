@@ -627,8 +627,7 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 			}
 
 			selected := row == 0
-			wantRow := libraryMatchedBookRow(labels[row], contentWidth, selected, theme.FooterText, theme.FocusColor)
-			wantCells := parseLibraryCountStyledLine(t, wantRow, theme.FooterText, theme.FooterBackground)
+			wantCells := libraryTestBookRowCells(t, labels[row], false, 0, contentWidth, selected, 0, theme)
 			if len(wantCells) != columns-1 {
 				t.Fatalf("expected row %d cells = %d, want %d", row, len(wantCells), columns-1)
 			}
@@ -643,7 +642,8 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 						t.Errorf("selected row column %d lost reverse selection highlight", column)
 					}
 				}
-				for column := 1; column <= 5; column++ {
+				bodyStart := 1 + scrollTestPrefixWidth
+				for column := bodyStart; column < bodyStart+len("match"); column++ {
 					if gotCells[column].fg != accent {
 						t.Errorf("selected match column %d foreground = %d, want accent %d", column, gotCells[column].fg, accent)
 					}

@@ -39,6 +39,7 @@ type inpxEntry struct {
 	location       book.Location
 	metadata       book.Metadata
 	inferredVolume bool
+	libraryRating  uint8
 }
 
 func (entry Entry) Filename() string {
@@ -52,17 +53,26 @@ func (entry Entry) Filename() string {
 	return key
 }
 
+// LibraryRating returns the catalog rating and whether it is present.
+func (entry Entry) LibraryRating() (score uint8, ok bool) {
+	if entry.libraryRating == 0 {
+		return 0, false
+	}
+	return entry.libraryRating - 1, true
+}
+
 type inpxSchema struct {
 	columns                           int
 	author, title, series, serno, del int
 	file, ext, folder                 int
+	librate                           int
 	hasFolder                         bool
 }
 
 func parseINPXSchema(data []byte) (inpxSchema, error) {
 	schema := inpxSchema{
 		author: -1, title: -1, series: -1, serno: -1, del: -1,
-		file: -1, ext: -1, folder: -1,
+		file: -1, ext: -1, folder: -1, librate: -1,
 	}
 	data = bytes.TrimPrefix(data, inpxBOM)
 	if !utf8.Valid(data) {
@@ -110,6 +120,7 @@ func parseINPXSchema(data []byte) (inpxSchema, error) {
 	schema.del = lookup("DEL")
 	schema.folder = lookup("FOLDER")
 	schema.hasFolder = schema.folder >= 0
+	schema.librate = lookup("LIBRATE")
 	return schema, nil
 }
 
@@ -734,7 +745,16 @@ func parseINPXRow(line []byte, schema inpxSchema, volumePath string) (inpxEntry,
 			metadata.SeriesNumber = number
 		}
 	}
-	return inpxEntry{location: location, metadata: metadata, inferredVolume: !schema.hasFolder}, true, false
+	var rating uint8
+	if value := inpxField(fields, schema.librate); len(value) == 1 && value[0] >= '0' && value[0] <= '5' {
+		rating = value[0] - '0' + 1
+	}
+	return inpxEntry{
+		location:       location,
+		metadata:       metadata,
+		inferredVolume: !schema.hasFolder,
+		libraryRating:  rating,
+	}, true, false
 }
 
 func inpxField(fields []string, index int) string {
@@ -1032,8 +1052,9 @@ func (directory *Directory) scanINPX(ctx context.Context, files []string, index 
 				}
 				index.keys[key] = entry.inferredVolume
 				index.entries = append(index.entries, Entry{
-					ID:       EntryID{Source: directory.id, Key: key},
-					Metadata: entry.metadata,
+					ID:            EntryID{Source: directory.id, Key: key},
+					Metadata:      entry.metadata,
+					libraryRating: entry.libraryRating,
 				})
 			}
 		}

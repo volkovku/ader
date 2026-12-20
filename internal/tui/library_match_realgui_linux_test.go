@@ -169,6 +169,59 @@ func requireLibraryMatchPaneRows(
 	}
 }
 
+func requireLibraryMatchPaneBookRows(
+	t *testing.T,
+	sample libraryMatchPaneSample,
+	entries []library.Entry,
+	labels []library.BookLabel,
+	selected int,
+	theme Theme,
+	contentWidth int,
+	description string,
+) {
+	t.Helper()
+	if !sample.ok {
+		t.Fatalf("%s: no rendered pane cell sample", description)
+	}
+	if len(sample.rows) < len(labels) {
+		t.Fatalf("%s: sampled %d pane rows, want at least %d", description, len(sample.rows), len(labels))
+	}
+	if len(entries) != len(labels) {
+		t.Fatalf("%s: fixture has %d entries but %d labels", description, len(entries), len(labels))
+	}
+	for row, label := range labels {
+		entry := entries[row]
+		score, present := entry.LibraryRating()
+		selectedRow := row == selected
+		expected := libraryTestBookRowCells(t, label, present, score, contentWidth, selectedRow, 0, theme)
+		cells := sample.rows[row]
+		if len(cells) < len(expected) {
+			t.Fatalf("%s: row %d has %d cells, want at least %d for %q",
+				description, row, len(cells), len(expected), label.Text)
+		}
+		for column, want := range expected {
+			cell := cells[column]
+			if cell.ch != want.ch {
+				t.Errorf("%s: row %d column %d rune = %q, want %q (row=%q)",
+					description, row, column, cell.ch, want.ch, label.Text)
+			}
+			wantFG := termbox.Attribute(want.fg + 1)
+			if got := libraryMatchPaneBaseFG(cell.fg); got != wantFG {
+				t.Errorf("%s: row %d column %d (%q) foreground = %d, want %d",
+					description, row, column, cell.ch, got, wantFG)
+			}
+			if got := cell.fg&termbox.AttrReverse != 0; got != want.reverse {
+				t.Errorf("%s: row %d column %d (%q) reverse = %t, want %t",
+					description, row, column, cell.ch, got, want.reverse)
+			}
+			if wantBG := termbox.Attribute(want.bg + 1); cell.bg != wantBG {
+				t.Errorf("%s: row %d column %d (%q) background = %d, want %d",
+					description, row, column, cell.ch, cell.bg, wantBG)
+			}
+		}
+	}
+}
+
 func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	theme := libraryLoadingTheme()
 	normal, accent := theme.FooterText, theme.FocusColor
@@ -301,7 +354,7 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	if contentWidth != 56 {
 		t.Fatalf("pane content width = %d, want 56", contentWidth)
 	}
-	requireLibraryMatchPaneRows(t, pane, wantAtlas, libraryMatchPaneSelection(screen, len(atlasEntries)),
+	requireLibraryMatchPaneBookRows(t, pane, atlasEntries, wantAtlas, libraryMatchPaneSelection(screen, len(atlasEntries)),
 		theme, contentWidth, "atlas rendered")
 
 	// An order change creates a callback that becomes stale when another order is requested.
@@ -330,14 +383,14 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	requireWorkflowLabels(t, screen.results.bookLabels, wantSeries, "series order")
 	pane = sample("series order rendered")
 	contentWidth = libraryMatchPaneContentWidth(t, pane)
-	requireLibraryMatchPaneRows(t, pane, wantSeries, libraryMatchPaneSelection(screen, len(seriesEntries)),
+	requireLibraryMatchPaneBookRows(t, pane, seriesEntries, wantSeries, libraryMatchPaneSelection(screen, len(seriesEntries)),
 		theme, contentWidth, "series order rendered")
 
 	apply("reapply stale title order", applyTitleOrder)
 	requireWorkflowBooks(t, screen.results.books, seriesEntries, "after stale title callback")
 	requireWorkflowLabels(t, screen.results.bookLabels, wantSeries, "after stale title callback")
 	pane = sample("stale title rejected rendered")
-	requireLibraryMatchPaneRows(t, pane, wantSeries, libraryMatchPaneSelection(screen, len(seriesEntries)),
+	requireLibraryMatchPaneBookRows(t, pane, seriesEntries, wantSeries, libraryMatchPaneSelection(screen, len(seriesEntries)),
 		theme, contentWidth, "stale title rejected rendered")
 
 	// A book callback canceled by a mode switch must not replace or color the name list.
@@ -406,7 +459,7 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 		plainLabels[index] = library.BookLabel{Text: libraryResultLabel(entry)}
 	}
 	pane = sample("group entry rendered")
-	requireLibraryMatchPaneRows(t, pane, plainLabels, libraryMatchPaneSelection(screen, len(groupEntries)),
+	requireLibraryMatchPaneBookRows(t, pane, groupEntries, plainLabels, libraryMatchPaneSelection(screen, len(groupEntries)),
 		theme, contentWidth, "group entry rendered")
 
 	apply("filter group", func() {
@@ -425,7 +478,7 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 		}
 	}
 	pane = sample("group filter rendered")
-	requireLibraryMatchPaneRows(t, pane, wantGroup, libraryMatchPaneSelection(screen, len(groupEntries)),
+	requireLibraryMatchPaneBookRows(t, pane, groupEntries, wantGroup, libraryMatchPaneSelection(screen, len(groupEntries)),
 		theme, contentWidth, "group filter rendered")
 
 	// Filtered group resorts keep All-field highlights and reject the stale order callback.
@@ -453,7 +506,7 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	wantFinal := expectedBookLabels(t, "title", library.BookScopeAll, finalEntries)
 	requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group resort")
 	pane = sample("group resort rendered")
-	requireLibraryMatchPaneRows(t, pane, wantFinal, libraryMatchPaneSelection(screen, len(finalEntries)),
+	requireLibraryMatchPaneBookRows(t, pane, finalEntries, wantFinal, libraryMatchPaneSelection(screen, len(finalEntries)),
 		theme, contentWidth, "group resort rendered")
 
 	apply("reapply stale group title order", applyGroupTitle)
@@ -464,6 +517,6 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	}
 	requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group after stale title callback")
 	pane = sample("stale group title rejected rendered")
-	requireLibraryMatchPaneRows(t, pane, wantFinal, libraryMatchPaneSelection(screen, len(finalEntries)),
+	requireLibraryMatchPaneBookRows(t, pane, finalEntries, wantFinal, libraryMatchPaneSelection(screen, len(finalEntries)),
 		theme, contentWidth, "stale group title rejected rendered")
 }

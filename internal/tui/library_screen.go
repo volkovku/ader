@@ -97,6 +97,7 @@ type libraryScreen struct {
 	resultsFocused bool
 	sortMenu       *librarySortMenu
 	bookMenu       *libraryBookMenu
+	resultScroll   *libraryResultScroll
 }
 
 func (s *libraryScreen) startIndex(reindex func(context.Context, func(library.IndexProgress)) error, enqueue func(func())) {
@@ -363,6 +364,7 @@ func (s *libraryScreen) requestSearch(delay time.Duration, keep library.EntryID,
 }
 
 func (s *libraryScreen) cancelSearch() {
+	s.stopResultScroll()
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
@@ -384,7 +386,12 @@ func (s *libraryScreen) clearResults() {
 
 func (s *libraryScreen) move(step int) {
 	count := s.resultCount()
-	s.selection.selected = max(0, min(s.selection.selected+step, count-1))
+	selected := max(0, min(s.selection.selected+step, count-1))
+	if selected == s.selection.selected {
+		return
+	}
+	s.selection.selected = selected
+	s.stopResultScroll()
 }
 
 func (s *libraryScreen) bookMode() bool {
@@ -529,6 +536,7 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 	if s == nil {
 		return nil
 	}
+	s.stopResultScroll()
 	s.cancelSearch()
 	s.cancelIndex()
 	s.sortMenu = nil
@@ -754,6 +762,7 @@ func (r *reader) drawLibraryScreen(g *gocui.Gui, theme Theme) error {
 	} else {
 		g.Cursor = false
 	}
+	s.scheduleResultScroll(libraryEnqueue(g))
 	return nil
 }
 
@@ -1083,9 +1092,11 @@ func libraryScrollbarRow(line, cell string, columns int, fg gocui.Attribute) str
 func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribute) {
 	columns, rows := view.Size()
 	if columns <= 0 || rows <= 0 {
+		s.stopResultScroll()
 		return
 	}
 	if s.loading != nil {
+		s.stopResultScroll()
 		value := s.loading.progress.Load()
 		progress := library.IndexProgress{
 			Stage:   library.IndexStage(value >> 8),
@@ -1111,6 +1122,7 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 		errorText = s.openErr.Error()
 	}
 	count := s.resultCount()
+	scrollKept := false
 	switch {
 	case s.pending:
 		lines = append(lines, libraryDisplayRow("Searching…", contentWidth, false, view.FgColor))
@@ -1127,16 +1139,33 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 			top = max(top, selected-visible+1)
 			top = max(0, min(top, maxTop))
 			s.selection.top = top
+			bodyWidth, _ := libraryBookBodyWidth(contentWidth)
+			if bodyWidth < 0 {
+				bodyWidth = 0
+			}
+			eligible := s.bookMode() && s.bookMenu == nil && s.sortMenu == nil &&
+				s.selection.selected >= 0 && s.selection.selected < count &&
+				s.selection.selected >= top && s.selection.selected < top+visible
+			if eligible {
+				scrollKept = true
+			}
 			for row := 0; row < visible; row++ {
 				index := top + row
 				selectedRow := index == s.selection.selected
 				if s.bookMode() {
 					entry := s.results.books[index]
+					var label library.BookLabel
 					if len(s.results.bookLabels) == len(s.results.books) {
-						lines = append(lines, libraryMatchedBookRow(s.results.bookLabels[index], contentWidth, selectedRow, view.FgColor, accent))
-						continue
+						label = s.results.bookLabels[index]
+					} else {
+						label = library.BookLabel{Text: libraryResultLabel(entry)}
 					}
-					lines = append(lines, libraryDisplayRow(libraryResultLabel(entry), contentWidth, selectedRow, view.FgColor))
+					var scroll *libraryResultScroll
+					if selectedRow && eligible {
+						s.resetResultScroll(entry.ID, label, bodyWidth)
+						scroll = s.resultScroll
+					}
+					lines = append(lines, libraryBookResultRowWindow(entry, label, contentWidth, selectedRow, scroll, view.FgColor, accent))
 				} else {
 					label := displayOpenText(s.results.names[index])
 					lines = append(lines, libraryDisplayRow(label, contentWidth, selectedRow, view.FgColor))
@@ -1159,8 +1188,12 @@ func drawLibraryResults(view *gocui.View, s *libraryScreen, accent gocui.Attribu
 	case s.group != nil || strings.TrimSpace(s.query) != "":
 		lines = append(lines, libraryDisplayRow("No results", contentWidth, false, view.FgColor))
 	case s.indexStatus.Indexed:
+		s.stopResultScroll()
 		drawLibrarySearchGuide(view, columns, rows, s.indexStatus.BookCount)
 		return
+	}
+	if !scrollKept {
+		s.stopResultScroll()
 	}
 	for _, line := range lines {
 		fmt.Fprintln(view, line)
@@ -1255,11 +1288,15 @@ func drawLibrarySearchGuide(view *gocui.View, columns, rows, bookCount int) {
 }
 
 func libraryDisplayRow(text string, width int, selected bool, highlight gocui.Attribute) string {
+	return " " + paneCells(libraryDisplayRowContent(text, width, selected, highlight))
+}
+
+func libraryDisplayRowContent(text string, width int, selected bool, highlight gocui.Attribute) string {
 	text = runewidth.Truncate(libraryDisplayText(displayOpenText(text)), width, "…")
 	if selected {
 		text = highlightOpenRow(runewidth.FillRight(text, width), highlight)
 	}
-	return " " + paneCells(text)
+	return text
 }
 
 func (r *reader) openLibraryResult(g *gocui.Gui) error {
@@ -1278,6 +1315,7 @@ func (r *reader) openLibraryResult(g *gocui.Gui) error {
 	if !ok {
 		return nil
 	}
+	s.stopResultScroll()
 	s.bookMenu = newLibraryBookMenu(entry)
 	if g == nil {
 		return nil

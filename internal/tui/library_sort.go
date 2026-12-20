@@ -65,6 +65,7 @@ func (r *reader) librarySortShortcut(g *gocui.Gui) error {
 	if selected < library.BookOrderAuthor || selected > library.BookOrderTitle {
 		selected = libraryDefaultOrder
 	}
+	s.stopResultScroll()
 	s.sortMenu = &librarySortMenu{selected: selected}
 	if g == nil {
 		return nil
@@ -148,6 +149,7 @@ func (r *reader) closeLibrarySort(g *gocui.Gui, apply bool) error {
 	}
 	menu := s.sortMenu
 	s.sortMenu = nil
+	s.stopResultScroll()
 	if g != nil {
 		g.Cursor = false
 		if err := deleteDialogPane(g, librarySortView); err != nil {

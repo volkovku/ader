@@ -4,7 +4,7 @@
 
 Show why a book matches by including its authors, series and series position in every book row of the [library search screen](library-screen.md). Use the same metadata format as `Entry.SearchText`: `Author 1, Author 2. Series #02. Title`. A search result remains one row, in the same position in the result list. There are no changes to matching, ranking, group membership, or the name rows shown before opening an author or series.
 
-[Matched text in library book results](library-result-highlights.md) adds accent styling to matched text without changing this label's format.
+[Matched text in library book results](library-result-highlights.md) adds accent styling to matched text without changing this label's format. [INPX ratings in library book results](library-result-rating.md) adds an optional display prefix before the label.
 
 ## 2. Go package layout and contracts
 

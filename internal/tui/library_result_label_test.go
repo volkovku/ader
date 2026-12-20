@@ -117,8 +117,8 @@ func TestTC01_LibraryResultLabelPadsIndexedSeriesNumber(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("rendered rows = %q, want one row", rows)
 	}
-	if got := strings.TrimRight(rows[0], " "); got != " "+want {
-		t.Errorf("rendered first book row = %q, want %q", got, " "+want)
+	if got := strings.TrimRight(rows[0], " "); got != " --- - | "+want {
+		t.Errorf("rendered first book row = %q, want %q", got, " --- - | "+want)
 	}
 }
 
@@ -383,11 +383,16 @@ func TestTC03_LibraryResultLabelRendersAcrossBookListsNamesAndWidths(t *testing.
 			t.Run(widthCase.name+"/"+list.name, func(t *testing.T) {
 				want := slices.Clone(wantBooks)
 				contentWidth := widthCase.width - 4
+				prefix := ""
+				bodyWidth := contentWidth
+				if contentWidth >= scrollTestPrefixWidth+scrollTestMinBodyWidth {
+					prefix = "--- - | "
+					bodyWidth = contentWidth - scrollTestPrefixWidth
+				}
 				if widthCase.clipped {
 					for index, label := range want {
-						runes := []rune(label)
-						if len(runes) > contentWidth {
-							want[index] = string(runes[:contentWidth-1]) + "…"
+						if runewidth.StringWidth(label) > bodyWidth {
+							want[index] = runewidth.Truncate(label, bodyWidth, "…")
 						}
 					}
 				}
@@ -396,11 +401,11 @@ func TestTC03_LibraryResultLabelRendersAcrossBookListsNamesAndWidths(t *testing.
 					t.Fatalf("rendered rows = %q, want %d rows", rows, len(want))
 				}
 				for index, row := range rows {
-					if got := strings.TrimRight(row, " "); got != " "+want[index] {
-						t.Errorf("row %d = %q, want %q", index, got, " "+want[index])
+					if got := strings.TrimRight(row, " "); got != " "+prefix+want[index] {
+						t.Errorf("row %d = %q, want %q", index, got, " "+prefix+want[index])
 					}
 					if widthCase.clipped {
-						if !strings.HasSuffix(row, "…") {
+						if !strings.HasSuffix(strings.TrimRight(row, " "), "…") {
 							t.Errorf("narrow row %d = %q, want ellipsis clipping", index, row)
 						}
 						if cellWidth := runewidth.StringWidth(row); cellWidth > widthCase.width-2 {

@@ -61,7 +61,7 @@ func runLibraryLoadingRealGUITest(t *testing.T, testName string, columns, rows i
 	runRealGUITest(t, testName, columns, rows, []string{libraryLoadingRealGUIEnv + "=1"}, false)
 }
 
-func runRealGUITest(t *testing.T, testName string, columns, rows int, extraEnv []string, passMaster bool) {
+func runRealGUITest(t *testing.T, testName string, columns, rows int, extraEnv []string, passMaster bool, capture ...*bytes.Buffer) {
 	t.Helper()
 	master, slave, err := openTestPTY(columns, rows)
 	if err != nil {
@@ -99,10 +99,14 @@ func runRealGUITest(t *testing.T, testName string, columns, rows int, extraEnv [
 	}
 	slave.Close()
 
+	var sink io.Writer = io.Discard
+	if len(capture) > 0 && capture[0] != nil {
+		sink = capture[0]
+	}
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-		_, _ = io.Copy(io.Discard, master)
+		_, _ = io.Copy(sink, master)
 	}()
 	waitErr := cmd.Wait()
 	<-drained

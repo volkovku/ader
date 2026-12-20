@@ -19,9 +19,10 @@ type EntryID struct {
 
 // Entry describes a catalog item and its available bibliographic metadata.
 type Entry struct {
-	ID          EntryID
-	Metadata    book.Metadata
-	seriesWidth int
+	ID            EntryID
+	Metadata      book.Metadata
+	seriesWidth   int
+	libraryRating uint8
 }
 
 // IndexStatus describes the last successful index.
