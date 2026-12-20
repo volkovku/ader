@@ -1,69 +1,69 @@
 # ~~Re~~ader
 
-![The cover of Alice's Adventures in Wonderland rendered in Ader with colored terminal half-blocks](docs/images/ader-cover.png)
+Ader is a keyboard-driven ebook reader for your terminal. It opens EPUB 2 and 3, FB2, and ZIP files containing a single FB2 book. You can also search a folder of books or an INPX collection such as Flibusta and open a book without unpacking the collection.
 
-![Ader displaying Chapter I of Alice's Adventures in Wonderland in a two-page spread, with chapter markers on the progress bar](docs/images/ader-reading.png)
-
-Ader is a keyboard-driven terminal ebook reader for EPUB 2 and 3, FB2, and ZIP archives containing a single FB2 book. Read one page at a time or in a two-page spread, then pick up at the same passage after reopening a book or resizing the terminal.
+![Ader showing the first chapter of Alice's Adventures in Wonderland in a two-page spread](docs/images/ader-reading.png)
 
 ## Build and run
 
-From the repository root, use Go 1.21 or newer and a Unicode terminal with 256-color support.
+Use Go 1.21 or newer and a Unicode terminal with 256-color support. From the repository root:
 
 ```sh
 go build -o ader ./cmd/ader
 ./ader path/to/book.epub
 ```
 
-Run `./ader` with no arguments to resume the last opened book. Use `./ader -dir path/to/books` to set the initial folder in the file browser.
+Run `./ader` without a book path to resume the last book you opened. Press `o` to open the book dialog and switch between Chapters, Recents, File System, and any saved Libraries. Use `./ader -dir path/to/books` to start the file browser in a specific folder.
 
-Use `./ader -speech-plan path/to/book.epub` to export sentences, prosody and stress annotations as JSON. Add `-stress-lexicon path/to/words.txt` to supply Russian word forms with marked stress. [Speech planning specification](specs/speech-planning.md)
+## Add and search a library
 
-## Read aloud with Piper
+1. Press `o` and use `Tab` to reach **File System**. Browse into the folder you want to add, then press `a`. Ader saves the folder you're in, not the item under the cursor. Give the library a name or leave it blank, then press `Enter`.
+2. Switch to **Libraries**, select the library, and press `Enter`. Ader indexes the library when you open it. Once it's ready, the search screen shows how many books it found.
+3. Type to search. Use `Tab` or `Shift+Tab` to switch between **All**, **Authors**, **Series**, and **Title**. You can type words in any order, leave the last word unfinished, or make a small typo and still find a match.
+4. Press `Enter` on an author or series to browse just its books. You can search within that list, and `Esc` takes you back to the results you came from. In a book list, press `Down` to move from the search box to the results. Press `Enter` on a book to open it or jump to its author or series. Press `/` to return to the search box, or `s` while the book list has focus to sort by author, series, or title.
 
-On Linux amd64, press `s` to start reading aloud from the visible page or spread. Ader highlights the spoken phrase and turns pages automatically. Press `Space` to pause or resume at the current audio position. Press `Tab` or `Shift+Tab` to select the next or previous phrase. The selection is highlighted immediately and the speech resumes after a brief pause, so you can press either key again to move farther. Press `s` again to stop. The narration footer shows these shortcuts. Piper synthesizes sentences in order and prepares up to three ahead while audio plays. Use `-tts-wav` to synthesize the whole book to a new WAV file. Ader asks permission before downloading Piper and the selected voice. Press `y` to approve or `n` to decline. After approval it shows download progress, installs the resources into the user cache, and continues automatically. Cached resources work offline.
+Ader scans ordinary folders and their subfolders for supported books. If the library folder itself contains `.inpx` catalogs, Ader uses those instead. Keep the catalogs and their book files or archive volumes together. Ader reads books directly from ZIP and 7z volumes, including repacked Flibusta collections, without a separate archive tool. It shows progress while reading and indexing catalogs and warns you if it had to skip any catalogs or rows.
 
-```sh
-./dist/ader-linux-amd64 path/to/book.epub
-./dist/ader-linux-amd64 -tts-wav book.wav path/to/book.epub
-```
+Book results show the title, author, and series and number when available. Matches are highlighted, and long selected rows scroll sideways. When an INPX catalog provides a rating, Ader shows it with a colored face. Book lists show the total number of matches and tell you when only the first 500 are shown. An unfiltered author or series list shows all its books.
 
-Ader selects Dmitri for Russian and LJSpeech for English. It uses the book's language metadata when present and samples the opening text of untagged books. Ader selects the corresponding pronunciation dictionary and adds Russian stress annotations automatically. `-piper-model` and `-stress-lexicon` can override the defaults. [Dmitri model card](https://huggingface.co/rhasspy/piper-voices/blob/2f358b6a560e3a913ebf509b2f3344f20b367f94/ru/ru_RU/dmitri/medium/MODEL_CARD) · [LJSpeech model card](https://huggingface.co/rhasspy/piper-voices/blob/bae641dcb5a608cff81ccaf7ff018baaca1a33e1/en/en_US/ljspeech/medium/MODEL_CARD)
+## Read and navigate
 
-Build with `CGO_ENABLED=1 go build -o dist/ader-linux-amd64 ./cmd/ader` on Linux amd64. Ader downloads verified resources from GitHub, PyPI and Hugging Face after approval and uses the system audio service or ALSA for playback. Other builds support a separately installed `piper-tts`, a model supplied with `-piper-model`, and `ffplay` for playback. With `ffplay`, Ader estimates the resume position from the elapsed playback time. [Piper installation and voices](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md)
+- **Pages:** Read one page at a time or in a two-page spread. Text reflows when you resize the terminal, and Ader keeps your place. It saves your place for each book, including books opened from library archives.
+- **Images:** Covers and illustrations in PNG, JPEG, and GIF display through Kitty Graphics in supported terminals such as Kitty, Ghostty, and WezTerm. In other terminals, including inside tmux, Ader draws them with colored half-blocks.
+- **Chapters:** Open the table of contents for a text preview, or press `/` there to search with a regular expression. The reading progress bar marks where chapters start.
+- **Themes and browsing:** Preview themes before applying them. In File System, `m` switches between author/title and filename labels, `h` goes to your home folder, `Backspace` goes up a folder, and `c` returns to the folder where you launched Ader. Your theme and file label preference are saved locally.
 
-## Try it with Alice
-
-The screenshots show the cover and first chapter of Lewis Carroll's *Alice's Adventures in Wonderland*. Download the EPUB3 edition and place `pg11-images-3.epub` in the repository root, or pass the path to your copy. [Project Gutenberg ebook page](https://www.gutenberg.org/ebooks/11)
-
-```sh
-./ader ./pg11-images-3.epub
-```
-
-1. On the first open, look for the cover at the start of the book.
-2. Press `o` to open Chapters. Press `/`, type `rabbit-hole`, and press Enter to find the chapter. Press Enter again to open it.
-3. Use `j` and `k` to turn pages, `l` to switch layouts, and `t` to preview themes. Press `?` for the shortcuts available on the current screen.
-
-## Features
-
-- **Reading layout.** The text reflows to fit the terminal. Chapter headings keep their opening text or illustration with them when there is room on a page.
-- **Covers and illustrations.** Embedded PNG, JPEG, and GIF images render natively in Kitty, Ghostty, and WezTerm through Kitty Graphics. Other terminals, including sessions inside tmux, display them with colored half-blocks.
-- **Chapter navigation and progress.** Browse the table of contents with a live text preview and regular-expression search. A progress bar marks chapter starts and reaches 100% when the final page is visible.
-- **Recents and file browsing.** Reopen recent books at their saved positions, or browse by author and title or by filename. The browser uses series numbers when available and labels each book's format.
-- **Themes and local history.** Preview themes before applying them, including Gruvbox, Catppuccin, Kanagawa, and Nord. A local JSON Lines journal remembers reading positions, the selected theme, and the file browser display mode. It compacts automatically when an append would take it over 1 MB.
-
-## Keyboard shortcuts
-
-| Key | Action |
+| Key | Action in the reader |
 | --- | --- |
 | `j`, Right, Page Down | Turn forward |
 | `k`, Left, Page Up | Turn backward |
-| `l` | Switch between a single page and a spread |
-| `o` | Open Chapters, Recents, or File System |
-| `t` | Open the theme picker |
-| `?` | Show help for the current screen |
+| `l` | Switch between one page and a two-page spread |
+| `o` | Open the book dialog |
+| `t` | Preview and choose a theme |
+| `?` | Show available shortcuts |
 | `q` or Ctrl+C | Quit |
 
-In the book dialog, use Tab to switch tabs, Up and Down to select, Enter to open, and Esc to close. In File System, press `m` to switch labels, `h` to go home, or `c` to return to the launch directory.
+## Read aloud with Piper
 
-See the [specifications](specs/README.md) for layout, supported book formats, and journal locations. Run `go test ./...` to check the implementation.
+On Linux amd64, build with `CGO_ENABLED=1 go build -o ader ./cmd/ader` to let Ader set up Piper for you. It asks before downloading the tools and voice, shows download progress, and reuses the downloaded files offline. It picks Dmitri for Russian and LJSpeech for English. If the book doesn't say what language it's written in, Ader tries to identify it from the opening text.
+
+Press `s` on a reading page to start or stop. Ader highlights the phrase it's reading and turns pages for you. `Space` pauses or resumes. `Tab` and `Shift+Tab` skip to the next or previous phrase.
+
+On other builds, install `piper-tts` in Python and `ffplay` for playback. Pass `-piper-model path/to/voice.onnx` to choose a voice and `-piper-python path/to/python` if you need a specific Python interpreter. You can also supply Russian word forms with marked stress using `-stress-lexicon path/to/words.txt`.
+
+To save the whole book as a new WAV file or export its speech plan as JSON:
+
+```sh
+./ader -tts-wav book.wav path/to/book.epub
+./ader -speech-plan path/to/book.epub
+```
+
+See the [Piper setup guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md) and the [speech planning specification](specs/speech-planning.md) for details.
+
+## Try it with Alice
+
+Download the EPUB3 edition of [Alice's Adventures in Wonderland from Project Gutenberg](https://www.gutenberg.org/ebooks/11) and open it with `./ader pg11-images-3.epub`. Look for the cover at the start. Then press `o` to open **Chapters**, press `/`, type `rabbit-hole`, and press `Enter` to find the chapter. Press `Enter` again to start reading it.
+
+![The cover of Alice's Adventures in Wonderland drawn with colored terminal half-blocks](docs/images/ader-cover.png)
+
+See the [specifications](specs/README.md) for more about book formats, library search, and where Ader saves its settings. To run the Go tests, use `go test ./...`.
