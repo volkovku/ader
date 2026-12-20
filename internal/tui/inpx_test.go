@@ -267,9 +267,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	}
 	r.libraryScreen = screen
 	g := newLibraryScreenGUI(t)
-	if err := r.openLibraryResult(g); err != nil {
-		t.Fatal(err)
-	}
+	activateLibraryBookFromMenu(t, &r, g)
 	if r.libraryScreen != nil || r.opener.active || !r.loaded || r.bookPath != volume ||
 		!strings.Contains(r.bookLabel, "Книга Первая") || r.session == nil {
 		t.Fatalf("opening first result left screen=%+v dialog=%+v loaded=%t path=%q label=%q",
@@ -290,9 +288,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	r.opener.active = true
 	r.opener.tab = librariesTab
 	g = newLibraryScreenGUI(t)
-	if err := r.openLibraryResult(g); err != nil {
-		t.Fatal(err)
-	}
+	activateLibraryBookFromMenu(t, &r, g)
 	if r.bookPath != volume || !strings.Contains(r.bookLabel, "Книга Вторая") || r.session == nil {
 		t.Fatalf("opening second result left loaded=%t path=%q label=%q", r.loaded, r.bookPath, r.bookLabel)
 	}
@@ -399,9 +395,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	sessionBefore := r.session
 	pathBefore, labelBefore := r.bookPath, r.bookLabel
 	g = newLibraryScreenGUI(t)
-	if err := r.openLibraryResult(g); err != nil {
-		t.Fatal(err)
-	}
+	activateLibraryBookFromMenu(t, &r, g)
 	if r.libraryScreen != missingScreen || missingScreen.openErr == nil ||
 		!errors.Is(missingScreen.openErr, bookfile.ErrArchiveMemberNotFound) ||
 		!errors.Is(missingScreen.openErr, os.ErrNotExist) {

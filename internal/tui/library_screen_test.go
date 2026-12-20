@@ -447,9 +447,7 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 	if err := os.Remove(unavailable); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.openLibraryResult(g); err != nil {
-		t.Fatal(err)
-	}
+	activateLibraryBookFromMenu(t, &r, g)
 	if r.libraryScreen != reopened || reopened.selection != (openList{}) ||
 		len(reopened.results.books) != 2 || !r.loaded || r.bookPath != previousPath {
 		t.Fatalf("failed open left screen=%+v, reader loaded=%t and path=%q", r.libraryScreen, r.loaded, r.bookPath)
@@ -468,9 +466,7 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 	if entry, ok := reopened.selectedBook(); !ok || entry.ID.Key != "nested/book.fb2" {
 		t.Fatalf("selected book = %v (%t), want nested fixture", entry.ID, ok)
 	}
-	if err := r.openLibraryResult(g); err != nil {
-		t.Fatal(err)
-	}
+	activateLibraryBookFromMenu(t, &r, g)
 	if r.session != nil {
 		defer r.session.Close()
 	}
@@ -1093,9 +1089,7 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 				libraryScreen: screen,
 			}
 			g := newLibraryScreenGUI(t)
-			if err := r.openLibraryResult(g); err != nil {
-				t.Fatal(err)
-			}
+			activateLibraryBookFromMenu(t, &r, g)
 			if r.session != nil {
 				defer r.session.Close()
 			}

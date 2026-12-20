@@ -12,6 +12,8 @@ Enter on a registered directory library opens a centered modal occupying three q
 
 [Author and series group search](library-group-search.md) supersedes the read-only group input, tab, and navigation rules below.
 
+[Library book actions](library-book-actions.md) supersedes direct Enter-to-open on a book result: Enter now opens the action menu.
+
 ## 2. Go contracts
 
 In module `ader`, package `ader/internal/library`, extend `Library` and implement the new search on `*Directory`. Add a directory-specific operation to support opening a result with its original path for the reading journal.

@@ -118,9 +118,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		r.opener.active = true
 		r.opener.tab = librariesTab
 		g := newLibraryScreenGUI(t)
-		if err := r.openLibraryResult(g); err != nil {
-			t.Fatal(err)
-		}
+		activateLibraryBookFromMenu(t, &r, g)
 		if r.libraryScreen != nil {
 			t.Fatalf("opening result left library screen active: %+v", r.libraryScreen)
 		}
@@ -246,9 +244,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	r.opener.tab = librariesTab
 	sessionBefore, pathBefore, labelBefore, loadedBefore := r.session, r.bookPath, r.bookLabel, r.loaded
 	g := newLibraryScreenGUI(t)
-	if err := r.openLibraryResult(g); err != nil {
-		t.Fatal(err)
-	}
+	activateLibraryBookFromMenu(t, &r, g)
 	if r.libraryScreen != missingScreen || missingScreen.openErr == nil ||
 		!errors.Is(missingScreen.openErr, bookfile.ErrArchiveMemberNotFound) ||
 		!errors.Is(missingScreen.openErr, os.ErrNotExist) {
@@ -379,9 +375,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		}}
 		brokenReader.libraryScreen = brokenScreen
 		g := newLibraryScreenGUI(t)
-		if err := brokenReader.openLibraryResult(g); err != nil {
-			t.Fatal(err)
-		}
+		activateLibraryBookFromMenu(t, &brokenReader, g)
 		if brokenReader.libraryScreen != brokenScreen || brokenScreen.openErr == nil {
 			t.Fatalf("wrapped EPUB open left screen=%+v error=%v, want diagnostic screen", brokenReader.libraryScreen, brokenScreen.openErr)
 		}

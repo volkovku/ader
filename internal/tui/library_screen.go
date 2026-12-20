@@ -60,6 +60,8 @@ type librarySearchResult struct {
 type libraryGroupView struct {
 	name                 string
 	scope                library.BookScope
+	parentGroup          *libraryGroupView
+	parentOpenErr        error
 	parentMode           librarySearchMode
 	parentQuery          string
 	parentResults        librarySearchResult
@@ -93,6 +95,7 @@ type libraryScreen struct {
 	order          library.BookOrder
 	resultsFocused bool
 	sortMenu       *librarySortMenu
+	bookMenu       *libraryBookMenu
 }
 
 func (s *libraryScreen) startIndex(reindex func(context.Context, func(library.IndexProgress)) error, enqueue func(func())) {
@@ -400,6 +403,36 @@ func (s *libraryScreen) selectedBook() (library.Entry, bool) {
 	return s.results.books[s.selection.selected], true
 }
 
+func (s *libraryScreen) enterGroup(name string, scope library.BookScope, enqueue func(func())) {
+	if s == nil || s.source == nil {
+		return
+	}
+	parentOpenErr := error(nil)
+	if s.bookMode() {
+		parentOpenErr = s.openErr
+	}
+	group := &libraryGroupView{
+		name:                 name,
+		scope:                scope,
+		parentGroup:          s.group,
+		parentOpenErr:        parentOpenErr,
+		parentMode:           s.mode,
+		parentQuery:          s.query,
+		parentResults:        s.results,
+		parentSelection:      s.selection,
+		parentOrder:          s.order,
+		parentResultsFocused: s.resultsFocused,
+	}
+	s.cancelSearch()
+	s.group = group
+	s.mode = librarySearchAll
+	s.query = ""
+	s.openErr = nil
+	s.resultsFocused = false
+	s.selection = openList{}
+	s.requestSearch(0, library.EntryID{}, enqueue)
+}
+
 func (s *libraryScreen) openGroup(enqueue func(func())) {
 	if s == nil || s.group != nil || s.loading != nil || s.indexErr != nil || s.pending || s.results.err != nil ||
 		(s.mode != librarySearchAuthors && s.mode != librarySearchSeries) {
@@ -413,30 +446,11 @@ func (s *libraryScreen) openGroup(enqueue func(func())) {
 	if s.source == nil {
 		return
 	}
-	if enqueue == nil {
-		enqueue = func(func()) {}
-	}
 	scope := library.BookScopeAuthor
 	if s.mode == librarySearchSeries {
 		scope = library.BookScopeSeries
 	}
-	group := &libraryGroupView{
-		name:                 name,
-		scope:                scope,
-		parentMode:           s.mode,
-		parentQuery:          s.query,
-		parentResults:        s.results,
-		parentSelection:      s.selection,
-		parentOrder:          s.order,
-		parentResultsFocused: s.resultsFocused,
-	}
-	s.group = group
-	s.mode = librarySearchAll
-	s.query = ""
-	s.openErr = nil
-	s.resultsFocused = false
-	s.selection = openList{}
-	s.requestSearch(0, library.EntryID{}, enqueue)
+	s.enterGroup(name, scope, enqueue)
 }
 
 func (s *libraryScreen) closeGroup() bool {
@@ -445,12 +459,12 @@ func (s *libraryScreen) closeGroup() bool {
 	}
 	group := s.group
 	s.cancelSearch()
-	s.group = nil
+	s.group = group.parentGroup
 	s.mode = group.parentMode
 	s.query = group.parentQuery
 	s.results = group.parentResults
 	s.selection = group.parentSelection
-	s.openErr = nil
+	s.openErr = group.parentOpenErr
 	s.order = group.parentOrder
 	s.resultsFocused = group.parentResultsFocused
 	return true
@@ -510,6 +524,7 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 	s.cancelSearch()
 	s.cancelIndex()
 	s.sortMenu = nil
+	s.bookMenu = nil
 	if directory, ok := s.source.(*library.Directory); ok && s.entry.Path != "" {
 		if directory.Status().INPX {
 			if r.libraryDirectories == nil {
@@ -534,6 +549,9 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 	if err := deleteDialogPane(g, librarySortView); err != nil {
 		return err
 	}
+	if err := deleteDialogPane(g, libraryBookMenuView); err != nil {
+		return err
+	}
 	target := "status"
 	if r.opener.active {
 		target = openView
@@ -556,6 +574,9 @@ func (r *reader) escapeLibraryScreen(g *gocui.Gui) error {
 	if s == nil {
 		return nil
 	}
+	if s.bookMenu != nil {
+		return r.finishLibraryBookMenu(g, false)
+	}
 	if s.sortMenu != nil {
 		return r.closeLibrarySort(g, false)
 	}
@@ -572,12 +593,15 @@ func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
 	if err := r.bindLibrarySort(g); err != nil {
 		return err
 	}
+	if err := r.bindLibraryBookMenu(g); err != nil {
+		return err
+	}
 	for _, binding := range []struct {
 		key     gocui.Key
 		handler func(*gocui.Gui) error
 	}{
 		{gocui.KeyTab, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil && s.group == nil && s.sortMenu == nil {
+			if s := r.libraryScreen; s != nil && s.group == nil && s.sortMenu == nil && s.bookMenu == nil {
 				s.switchMode(1)
 				if g != nil {
 					g.Cursor = true
@@ -587,7 +611,7 @@ func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
 			return nil
 		}},
 		{gocui.KeyBacktab, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil && s.group == nil && s.sortMenu == nil {
+			if s := r.libraryScreen; s != nil && s.group == nil && s.sortMenu == nil && s.bookMenu == nil {
 				s.switchMode(-1)
 				if g != nil {
 					g.Cursor = true
@@ -597,7 +621,7 @@ func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
 			return nil
 		}},
 		{gocui.KeyArrowUp, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil && s.sortMenu == nil {
+			if s := r.libraryScreen; s != nil && s.sortMenu == nil && s.bookMenu == nil {
 				if !(s.bookMode() && !s.resultsFocused) {
 					s.move(-1)
 				}
@@ -608,7 +632,7 @@ func (r *reader) bindLibraryScreen(g *gocui.Gui) error {
 			return nil
 		}},
 		{gocui.KeyArrowDown, func(g *gocui.Gui) error {
-			if s := r.libraryScreen; s != nil && s.sortMenu == nil {
+			if s := r.libraryScreen; s != nil && s.sortMenu == nil && s.bookMenu == nil {
 				if s.bookMode() && !s.resultsFocused {
 					if s.resultCount() > 0 {
 						s.resultsFocused = true
@@ -661,7 +685,7 @@ func libraryEnqueue(g *gocui.Gui) func(func()) {
 
 func (r *reader) editLibraryScreen(key gocui.Key, ch rune, g *gocui.Gui) {
 	s := r.libraryScreen
-	if s == nil || s.sortMenu != nil {
+	if s == nil || s.sortMenu != nil || s.bookMenu != nil {
 		return
 	}
 	editing := key == gocui.KeyBackspace || key == gocui.KeyBackspace2 || key == gocui.KeySpace || unicode.IsPrint(ch)
@@ -710,6 +734,9 @@ func (r *reader) drawLibraryScreen(g *gocui.Gui, theme Theme) error {
 	}
 	if err := drawLibraryResultsPane(g, theme, s, x, y+3, width, height-3); err != nil {
 		return err
+	}
+	if s.bookMenu != nil {
+		return r.drawLibraryBookMenu(g, theme)
 	}
 	if s.sortMenu == nil {
 		if _, err := g.SetCurrentView(librarySearchView); err != nil {
@@ -843,7 +870,7 @@ func drawLibrarySearchLine(view *gocui.View, s *libraryScreen) {
 	fmt.Fprintf(view, "%s\x1b[48;5;%dm%s\x1b[0m", prefix, background, field)
 	x := prefixWidth + cells
 	x = max(0, min(x, columns-1))
-	if !s.resultsFocused && s.sortMenu == nil {
+	if !s.resultsFocused && s.sortMenu == nil && s.bookMenu == nil {
 		_ = view.SetCursor(x, 0)
 	}
 }
@@ -1139,13 +1166,13 @@ func libraryDisplayRow(text string, width int, selected bool, highlight gocui.At
 
 func (r *reader) openLibraryResult(g *gocui.Gui) error {
 	s := r.libraryScreen
-	if s == nil || s.sortMenu != nil {
+	if s == nil || s.source == nil || s.sortMenu != nil || s.bookMenu != nil {
 		return nil
 	}
 	if s.group == nil && (s.mode == librarySearchAuthors || s.mode == librarySearchSeries) {
 		s.openGroup(libraryEnqueue(g))
 		if g != nil && s.group != nil {
-			g.Cursor = !s.resultsFocused && s.sortMenu == nil
+			g.Cursor = !s.resultsFocused && s.sortMenu == nil && s.bookMenu == nil
 		}
 		return nil
 	}
@@ -1153,23 +1180,14 @@ func (r *reader) openLibraryResult(g *gocui.Gui) error {
 	if !ok {
 		return nil
 	}
-	opened, location, err := s.source.OpenWithLocation(context.Background(), entry.ID)
-	if err != nil {
-		s.openErr = err
+	s.bookMenu = newLibraryBookMenu(entry)
+	if g == nil {
 		return nil
 	}
-	if err := r.useBook(location, opened); err != nil {
-		s.openErr = err
-		return nil
-	}
-	if err := r.closeLibraryScreen(g); err != nil {
+	if err := r.drawLibraryBookMenu(g, r.activeTheme()); err != nil {
+		s.bookMenu = nil
+		_ = deleteDialogPane(g, libraryBookMenuView)
 		return err
 	}
-	if g == nil {
-		r.opener.active = false
-		r.opener.stopFileScroll()
-		r.opener.cancelLibraryAdd()
-		return nil
-	}
-	return r.closeBookDialog(g)
+	return nil
 }

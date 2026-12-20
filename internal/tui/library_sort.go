@@ -51,7 +51,7 @@ func (s *libraryScreen) moveSort(step int) {
 
 func (r *reader) librarySortShortcut(g *gocui.Gui) error {
 	s := r.libraryScreen
-	if s == nil || s.sortMenu != nil {
+	if s == nil || s.sortMenu != nil || s.bookMenu != nil {
 		return nil
 	}
 	if !s.resultsFocused || !s.bookMode() {
@@ -80,7 +80,7 @@ func (r *reader) librarySortShortcut(g *gocui.Gui) error {
 
 func (r *reader) librarySearchShortcut(g *gocui.Gui) error {
 	s := r.libraryScreen
-	if s == nil || s.sortMenu != nil {
+	if s == nil || s.sortMenu != nil || s.bookMenu != nil {
 		return nil
 	}
 	if s.resultsFocused && s.bookMode() {

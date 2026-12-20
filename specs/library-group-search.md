@@ -6,6 +6,8 @@ Enter on a name in a completed `Authors` or `Series` search opens one editable t
 
 This supersedes the read-only group navigation and search inherited from [Library screen](library-screen.md) and the inherited group highlights in [Matched text in library book results](library-result-highlights.md). Exact catalog group membership, the full initial browse, and the existing results-pane header and INPX warnings are retained. The filtered case uses the ordinary book search cap and count format from [Library result count and scroll](library-result-count-scroll.md).
 
+[Library book actions](library-book-actions.md) adds shortcuts into this same group tab from book results, including nested groups and return to the originating book list.
+
 ## 2. Go package layout and contracts
 
 The module is `ader`. In package `ader/internal/library`, add the following method in `internal/library/directory.go`, without changing `Library` or `FindBooks`:
