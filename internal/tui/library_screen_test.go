@@ -276,7 +276,7 @@ func TestTC06_LibraryScreenSelectionAndLabels(t *testing.T) {
 			t.Errorf("moving by %d selected %v (%t), want %v", tc.step, entry.ID, ok, entries[tc.index].ID)
 		}
 	}
-	for i, want := range []string{"untitled.fb2", "Книга два · A B, C"} {
+	for i, want := range []string{"untitled.fb2", "A B, C. Книга два"} {
 		if got := libraryResultLabel(entries[i]); got != want {
 			t.Errorf("label for %q = %q, want %q", entries[i].ID.Key, got, want)
 		}

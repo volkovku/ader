@@ -24,7 +24,8 @@ func TestTC01_NameSearchUsesOnlyGroupedNames(t *testing.T) {
 	assertNameSearch(t, dir.SearchAuthors, "lem", "Lem")
 	series := assertNameSearch(t, dir.SearchSeries, "eatrhsea", "Earthsea")
 	series[0] = "Changed series"
-	assertNameSearch(t, dir.SearchSeries, "erths", "Earthsea")
+	assertNameSearch(t, dir.SearchSeries, "earthsea", "Earthsea")
+	assertNameSearch(t, dir.SearchSeries, "erths")
 	assertNameSearch(t, dir.SearchAuthors, "phantom")
 	assertNameSearch(t, dir.SearchSeries, "phantom")
 	assertNameSearch(t, dir.SearchAuthors, "earthsea")

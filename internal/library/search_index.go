@@ -4,24 +4,53 @@ import (
 	"context"
 	"math/bits"
 	"slices"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-type searchIndex struct {
-	documents     []searchDocument
-	documentRunes map[rune]searchPostings
-	words         []searchWord
-	wordRunes     map[rune][]int
-	wordBigrams   map[searchBigram][]int
+const (
+	unmatchedSearchCost  uint8 = 255
+	maxSearchTokenLength       = 50
+)
+
+type searchQuery struct {
+	terms      []string
+	lastPrefix bool
+}
+
+type searchInput struct {
+	entryIndex int
+	text       string // Existing lowercased search text for deterministic sorting only.
+	key        string
 }
 
 type searchDocument struct {
 	entryIndex int
-	text       string
-	key        string
+	tokenStart int
+	tokenEnd   int
+}
+
+type searchIndex struct {
+	documents   []searchDocument
+	tokens      []int // Vocabulary IDs; -1 separates fields, -2 marks an overlong token.
+	words       []searchWord
+	wordIDs     map[string]int
+	wordOrder   []int // Word IDs sorted by normalized word text.
+	wordRunes   map[rune][]int
+	wordBigrams map[searchBigram][]int
+}
+
+type searchScore struct {
+	documentID int
+	cost       int
+	phrase     int
+}
+
+type searchAssignmentScratch struct {
+	costs  []uint8
+	values []int
+	used   []bool
 }
 
 type searchWord struct {
@@ -41,150 +70,404 @@ type searchBigram struct {
 	second rune
 }
 
+type searchColumn struct {
+	wordID   int
+	position int
+}
+
+func parseSearchQuery(ctx context.Context, raw string) (searchQuery, error) {
+	var query searchQuery
+	overlong := false
+	lastAllLetters := false
+	lastEndsText := false
+	err := scanSearchTokensDetailed(ctx, raw, func(token string, endsText, allLetters, isOverlong bool, _ int) error {
+		if isOverlong {
+			overlong = true
+			query.terms = nil
+			return nil
+		}
+		if overlong {
+			return nil
+		}
+		query.terms = append(query.terms, token)
+		lastAllLetters = allLetters
+		lastEndsText = endsText
+		return nil
+	})
+	if err != nil {
+		return searchQuery{}, err
+	}
+	if overlong {
+		return searchQuery{}, ctx.Err()
+	}
+	if len(query.terms) > 0 && lastEndsText && lastAllLetters {
+		query.lastPrefix = true
+	}
+	return query, nil
+}
+
+func visitSearchTokens(ctx context.Context, text string, visit func(string) error) error {
+	return scanSearchTokensDetailed(ctx, text, func(token string, _, _, overlong bool, _ int) error {
+		if overlong {
+			return nil
+		}
+		return visit(token)
+	})
+}
+
+func scanSearchTokensDetailed(ctx context.Context, text string, visit func(string, bool, bool, bool, int) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	runStart, runEnd := -1, -1
+	hasNonMark := false
+	runAllLetters := false
+	runLength := 0
+	runeCount := 0
+	flush := func(endsText bool) error {
+		if runStart < 0 || !hasNonMark {
+			runStart, runEnd, hasNonMark = -1, -1, false
+			runAllLetters = false
+			runLength = 0
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		overlong := runLength > maxSearchTokenLength
+		if overlong {
+			if err := visit("", endsText, false, true, runLength); err != nil {
+				return err
+			}
+		} else {
+			token, err := normalizeSearchToken(ctx, text[runStart:runEnd])
+			if err != nil {
+				return err
+			}
+			if err := visit(token, endsText, runAllLetters, false, runLength); err != nil {
+				return err
+			}
+		}
+		runStart, runEnd, hasNonMark = -1, -1, false
+		runAllLetters = false
+		runLength = 0
+		return nil
+	}
+	for index := 0; index < len(text); {
+		if runeCount&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		r, size := utf8.DecodeRuneInString(text[index:])
+		next := index + size
+		if isSearchTokenRune(r) {
+			if runStart < 0 {
+				runStart = index
+				runAllLetters = true
+			}
+			if !unicode.IsMark(r) {
+				hasNonMark = true
+			}
+			if !unicode.IsLetter(r) {
+				runAllLetters = false
+			}
+			runLength++
+			runEnd = next
+		} else if runStart >= 0 {
+			if err := flush(false); err != nil {
+				return err
+			}
+		}
+		index = next
+		runeCount++
+	}
+	if runStart >= 0 {
+		if err := flush(true); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func isSearchTokenRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r)
+}
+
+func normalizeSearchToken(ctx context.Context, token string) (string, error) {
+	changed := false
+	count := 0
+	for _, r := range token {
+		if count&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+		}
+		count++
+		if r == 'ё' || r == 'Ё' || unicode.ToLower(r) != r {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return token, nil
+	}
+	var builder strings.Builder
+	builder.Grow(len(token))
+	count = 0
+	for _, r := range token {
+		if count&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+		}
+		count++
+		r = unicode.ToLower(r)
+		if r == 'ё' {
+			r = 'е'
+		}
+		builder.WriteRune(r)
+	}
+	return builder.String(), nil
+}
+
+func scanTokenProperties(ctx context.Context, text string) (int, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
+	runeCount := 0
+	allLetters := text != ""
+	for _, r := range text {
+		if runeCount&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, false, err
+			}
+		}
+		runeCount++
+		if !unicode.IsLetter(r) {
+			allLetters = false
+		}
+	}
+	return runeCount, allLetters, ctx.Err()
+}
+
 func buildSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	documents := make([]searchDocument, 0, len(entries))
+	inputs := make([]searchInput, 0, len(entries))
 	for offset, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if text := strings.ToLower(entry.SearchText()); text != "" {
-			documents = append(documents, searchDocument{entryIndex: offset, text: text, key: entry.ID.Key})
+			inputs = append(inputs, searchInput{entryIndex: offset, text: text, key: entry.ID.Key})
 		}
 	}
-	return buildSearchDocuments(ctx, documents)
+	fields := func(offset int, yield func(string) error) error {
+		if offset < 0 || offset >= len(entries) {
+			return nil
+		}
+		entry := &entries[offset]
+		if entry.Metadata.Title != "" {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := yield(entry.Metadata.Title); err != nil {
+				return err
+			}
+		}
+		if entry.Metadata.Series != "" {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := yield(entry.Metadata.Series); err != nil {
+				return err
+			}
+		}
+		for _, author := range entry.Metadata.Authors {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if author == "" {
+				continue
+			}
+			if err := yield(author); err != nil {
+				return err
+			}
+		}
+		if entry.Metadata.SeriesNumber != nil {
+			number := entry.Metadata.SeriesNumber.String()
+			if number != "" {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if err := yield(number); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return buildSearchDocuments(ctx, inputs, fields)
 }
 
 func buildTitleSearchIndex(ctx context.Context, entries []Entry) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	documents := make([]searchDocument, 0, len(entries))
+	inputs := make([]searchInput, 0, len(entries))
 	for offset, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if text := strings.ToLower(normalizeWhitespace(entry.Metadata.Title)); text != "" {
-			documents = append(documents, searchDocument{entryIndex: offset, text: text, key: entry.ID.Key})
+			inputs = append(inputs, searchInput{entryIndex: offset, text: text, key: entry.ID.Key})
 		}
 	}
-	return buildSearchDocuments(ctx, documents)
+	return buildSearchDocuments(ctx, inputs, nil)
 }
 
-// buildSearchDocuments takes ownership of documents and may sort them in place.
-func buildSearchDocuments(ctx context.Context, documents []searchDocument) (*searchIndex, error) {
+// buildSearchDocuments may sort inputs in place.
+func buildSearchDocuments(ctx context.Context, inputs []searchInput, fields func(int, func(string) error) error) (*searchIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	index := &searchIndex{
-		documents:     documents,
-		documentRunes: make(map[rune]searchPostings),
-		wordRunes:     make(map[rune][]int),
-		wordBigrams:   make(map[searchBigram][]int),
+	if len(inputs) > 1 {
+		slices.SortStableFunc(inputs, func(left, right searchInput) int {
+			if order := strings.Compare(left.text, right.text); order != 0 {
+				return order
+			}
+			return strings.Compare(left.key, right.key)
+		})
 	}
-	slices.SortFunc(index.documents, func(left, right searchDocument) int {
-		if order := strings.Compare(left.text, right.text); order != 0 {
-			return order
+	index := &searchIndex{
+		wordIDs:     make(map[string]int),
+		wordRunes:   make(map[rune][]int),
+		wordBigrams: make(map[searchBigram][]int),
+	}
+	wordAllLetters := make([]bool, 0)
+	var docTokens []int
+	for _, input := range inputs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		return strings.Compare(left.key, right.key)
+		docTokens = docTokens[:0]
+		appendField := func(field string) error {
+			fieldStarted := false
+			return scanSearchTokensDetailed(ctx, field, func(token string, _, allLetters, overlong bool, runeCount int) error {
+				if !fieldStarted {
+					if len(docTokens) > 0 {
+						docTokens = append(docTokens, -1)
+					}
+					fieldStarted = true
+				}
+				if overlong {
+					docTokens = append(docTokens, -2)
+					return nil
+				}
+				wordID, found := index.wordIDs[token]
+				if !found {
+					wordID = len(index.words)
+					index.wordIDs[token] = wordID
+					index.words = append(index.words, searchWord{
+						text:      token,
+						runeCount: runeCount,
+					})
+					wordAllLetters = append(wordAllLetters, allLetters)
+				}
+				docTokens = append(docTokens, wordID)
+				return nil
+			})
+		}
+		if fields != nil {
+			if err := fields(input.entryIndex, appendField); err != nil {
+				return nil, err
+			}
+		} else if err := appendField(input.text); err != nil {
+			return nil, err
+		}
+		if len(docTokens) == 0 {
+			continue
+		}
+		start := len(index.tokens)
+		index.tokens = append(index.tokens, docTokens...)
+		index.documents = append(index.documents, searchDocument{
+			entryIndex: input.entryIndex,
+			tokenStart: start,
+			tokenEnd:   len(index.tokens),
+		})
+	}
+
+	index.wordOrder = make([]int, len(index.words))
+	for wordID := range index.wordOrder {
+		if wordID&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		index.wordOrder[wordID] = wordID
+	}
+	slices.SortFunc(index.wordOrder, func(left, right int) int {
+		return strings.Compare(index.words[left].text, index.words[right].text)
 	})
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	bitmapWords := (len(index.documents) + 63) / 64
-	var ascii [utf8.RuneSelf]searchPostings
-	otherRunes := make(map[rune]*searchPostings)
-	wordIDs := make(map[string]int)
-	addWord := func(word string, documentID int) error {
-		wordID, found := wordIDs[word]
-		if !found {
-			wordID = len(index.words)
-			wordIDs[word] = wordID
-			index.words = append(index.words, searchWord{text: word, runeCount: utf8.RuneCountInString(word)})
+	// Visit word IDs in ascending order so appendUniqueID drops repeated
+	// runes and bigrams within each word in one pass.
+	for wordID := range index.words {
+		if wordID&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 		}
-		return index.words[wordID].documents.add(ctx, documentID, bitmapWords)
-	}
-
-	for documentID, document := range index.documents {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		word := index.words[wordID]
+		if !wordAllLetters[wordID] {
+			continue
 		}
-		start := -1
-		lettersOnly := true
-		runeCount := 0
-		for offset, char := range document.text {
-			runeCount++
-			if runeCount%256 == 0 {
+		offset := 0
+		var previous rune
+		for _, char := range word.text {
+			if offset&255 == 0 {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
 			}
-			var postings *searchPostings
-			if char < utf8.RuneSelf {
-				postings = &ascii[char]
-			} else {
-				postings = otherRunes[char]
-				if postings == nil {
-					postings = &searchPostings{}
-					otherRunes[char] = postings
-				}
+			index.wordRunes[char] = appendUniqueID(index.wordRunes[char], wordID)
+			if offset != 0 {
+				bigram := searchBigram{first: previous, second: char}
+				index.wordBigrams[bigram] = appendUniqueID(index.wordBigrams[bigram], wordID)
 			}
-			if err := postings.add(ctx, documentID, bitmapWords); err != nil {
-				return nil, err
-			}
-
-			letter := unicode.IsLetter(char)
-			if letter || unicode.IsMark(char) || unicode.IsNumber(char) {
-				if start < 0 {
-					start = offset
-					lettersOnly = true
-				}
-				lettersOnly = lettersOnly && letter
-			} else if start >= 0 {
-				if lettersOnly {
-					if err := addWord(document.text[start:offset], documentID); err != nil {
-						return nil, err
-					}
-				}
-				start = -1
-			}
-		}
-		if start >= 0 && lettersOnly {
-			if err := addWord(document.text[start:], documentID); err != nil {
-				return nil, err
-			}
+			previous = char
+			offset++
 		}
 	}
 
-	for char, postings := range ascii {
-		if postings.count != 0 {
-			index.documentRunes[rune(char)] = postings
-		}
-	}
-	for char, postings := range otherRunes {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		index.documentRunes[char] = *postings
-	}
-	for wordID, word := range index.words {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		var previous rune
-		for offset, char := range word.text {
+	bitmapWords := (len(index.documents) + 63) / 64
+	seen := make([]int, len(index.words))
+	for documentID := range index.documents {
+		if documentID&255 == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			index.wordRunes[char] = appendUniqueID(index.wordRunes[char], wordID)
-			if offset != 0 {
-				pair := searchBigram{first: previous, second: char}
-				index.wordBigrams[pair] = appendUniqueID(index.wordBigrams[pair], wordID)
+		}
+		document := index.documents[documentID]
+		generation := documentID + 1
+		for offset, wordID := range index.tokens[document.tokenStart:document.tokenEnd] {
+			if offset&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 			}
-			previous = char
+			if wordID < 0 || seen[wordID] == generation {
+				continue
+			}
+			seen[wordID] = generation
+			if err := index.words[wordID].documents.add(ctx, documentID, bitmapWords); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -239,14 +522,6 @@ func (postings *searchPostings) add(ctx context.Context, id, bitmapWords int) er
 	return ctx.Err()
 }
 
-func (postings searchPostings) contains(id int) bool {
-	if postings.dense != nil {
-		return postings.dense[id/64]&(uint64(1)<<(id%64)) != 0
-	}
-	_, found := slices.BinarySearch(postings.sparse, id)
-	return found
-}
-
 func (postings searchPostings) visitIDs(ctx context.Context, visit func(int) bool) error {
 	if postings.dense == nil {
 		for _, id := range postings.sparse {
@@ -259,24 +534,13 @@ func (postings searchPostings) visitIDs(ctx context.Context, visit func(int) boo
 		}
 		return ctx.Err()
 	}
-	return postings.visitBitmap(ctx, nil, visit)
+	return postings.visitBitmap(ctx, visit)
 }
 
-func (postings searchPostings) visitBitmap(ctx context.Context, required []searchPostings, visit func(int) bool) error {
+func (postings searchPostings) visitBitmap(ctx context.Context, visit func(int) bool) error {
 	for offset, word := range postings.dense {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		for i, other := range required {
-			word &= other.dense[offset]
-			if word == 0 {
-				break
-			}
-			if (i+1)%256 == 0 {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-			}
 		}
 		for word != 0 {
 			if err := ctx.Err(); err != nil {
@@ -292,327 +556,933 @@ func (postings searchPostings) visitBitmap(ctx context.Context, required []searc
 	return ctx.Err()
 }
 
-func (index *searchIndex) visitLegacyCandidates(ctx context.Context, terms []string, visit func(documentID int) bool) error {
+func (index *searchIndex) search(ctx context.Context, query searchQuery) ([]int, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	seen := make(map[rune]struct{})
-	var required []searchPostings
-	shortest := 0
-	for _, term := range terms {
-		for _, char := range term {
+	termCount := len(query.terms)
+	if termCount == 0 {
+		return nil, nil
+	}
+	termMatches := make([]map[int]uint8, termCount)
+	lowerBound := 0
+	selectedTerm := -1
+	smallestPostings := 0
+	for termIndex, term := range query.terms {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		matches, err := index.wordMatches(ctx, term, query.lastPrefix && termIndex == termCount-1)
+		if err != nil {
+			return nil, err
+		}
+		if len(matches) == 0 {
+			return nil, nil
+		}
+		termMatches[termIndex] = matches
+		minCost := int(unmatchedSearchCost)
+		postingsTotal := 0
+		for wordID, cost := range matches {
 			if err := ctx.Err(); err != nil {
-				return err
+				return nil, err
 			}
-			if _, found := seen[char]; found {
-				continue
+			if int(cost) < minCost {
+				minCost = int(cost)
 			}
-			seen[char] = struct{}{}
-			postings, found := index.documentRunes[char]
-			if !found {
-				return ctx.Err()
-			}
-			if len(required) > 0 && postings.count < required[shortest].count {
-				shortest = len(required)
-			}
-			required = append(required, postings)
+			postingsTotal += index.words[wordID].documents.count
+		}
+		if minCost == int(unmatchedSearchCost) {
+			return nil, nil
+		}
+		lowerBound += minCost
+		if selectedTerm < 0 || postingsTotal < smallestPostings {
+			selectedTerm = termIndex
+			smallestPostings = postingsTotal
 		}
 	}
-	if len(required) == 0 {
-		return ctx.Err()
-	}
-	required[0], required[shortest] = required[shortest], required[0]
-	if required[0].dense != nil {
-		// Dense sets exceed the same size cutoff, so every larger set is dense too.
-		return required[0].visitBitmap(ctx, required[1:], visit)
-	}
-	return required[0].visitIDs(ctx, func(id int) bool {
-		for _, postings := range required[1:] {
-			if ctx.Err() != nil {
-				return false
+	exactIDs := make([]int, termCount)
+	for i, term := range query.terms {
+		if i&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
-			if !postings.contains(id) {
+		}
+		if wordID, found := index.wordIDs[term]; found {
+			exactIDs[i] = wordID
+		} else {
+			exactIDs[i] = -1
+		}
+	}
+
+	scratch := &searchAssignmentScratch{}
+	best := make([]searchScore, 0, SearchResultLimit)
+	columns := make([]searchColumn, 0)
+	termSeen := make([]bool, termCount)
+	var searchErr error
+	visitErr := index.visitWordCandidates(ctx, termMatches[selectedTerm], func(documentID int) bool {
+		if err := ctx.Err(); err != nil {
+			searchErr = err
+			return false
+		}
+		document := index.documents[documentID]
+		span := document.tokenEnd - document.tokenStart
+		if span < termCount {
+			return true
+		}
+		if termCount > 1 {
+			separators := 0
+			for offset := 0; offset < span; offset++ {
+				if offset&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						searchErr = err
+						return false
+					}
+				}
+				if index.tokens[document.tokenStart+offset] < 0 {
+					separators++
+				}
+			}
+			if span-separators < termCount {
 				return true
 			}
 		}
-		return visit(id)
+		columns = columns[:0]
+		clear(termSeen)
+		for position := document.tokenStart; position < document.tokenEnd; position++ {
+			if (position-document.tokenStart)&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					searchErr = err
+					return false
+				}
+			}
+			wordID := index.tokens[position]
+			if wordID < 0 {
+				continue
+			}
+			relevant := false
+			for termIndex, matches := range termMatches {
+				if termIndex&255 == 0 && termIndex > 0 {
+					if err := ctx.Err(); err != nil {
+						searchErr = err
+						return false
+					}
+				}
+				if _, found := matches[wordID]; found {
+					termSeen[termIndex] = true
+					relevant = true
+				}
+			}
+			if relevant {
+				columns = append(columns, searchColumn{wordID: wordID, position: position})
+			}
+		}
+		for _, seen := range termSeen {
+			if !seen {
+				return true
+			}
+		}
+		if len(columns) < termCount {
+			return true
+		}
+		columnCount := len(columns)
+		needed := termCount * columnCount
+		if err := ctx.Err(); err != nil {
+			searchErr = err
+			return false
+		}
+		if cap(scratch.costs) < needed {
+			scratch.costs = make([]uint8, needed)
+		} else {
+			scratch.costs = scratch.costs[:needed]
+		}
+		for termIndex, matches := range termMatches {
+			row := termIndex * columnCount
+			for column, candidate := range columns {
+				if column&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						searchErr = err
+						return false
+					}
+				}
+				if cost, found := matches[candidate.wordID]; found {
+					scratch.costs[row+column] = cost
+				} else {
+					scratch.costs[row+column] = unmatchedSearchCost
+				}
+			}
+		}
+		cost, ok, err := searchAssignmentCost(ctx, termCount, columnCount, scratch.costs, scratch)
+		if err != nil {
+			searchErr = err
+			return false
+		}
+		if !ok {
+			return true
+		}
+		phrase, err := index.phraseRank(ctx, document, exactIDs, termMatches, cost)
+		if err != nil {
+			searchErr = err
+			return false
+		}
+		best = insertSearchScore(best, searchScore{documentID: documentID, cost: cost, phrase: phrase})
+		if len(best) == SearchResultLimit {
+			worst := best[len(best)-1]
+			if worst.cost == lowerBound && worst.phrase == 0 {
+				return false
+			}
+		}
+		return true
 	})
+	if searchErr != nil {
+		return nil, searchErr
+	}
+	if visitErr != nil {
+		return nil, visitErr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	offsets := make([]int, len(best))
+	for i, score := range best {
+		offsets[i] = index.documents[score.documentID].entryIndex
+	}
+	return offsets, nil
 }
 
-type searchScore struct {
-	documentID int
-	edits      int
-	skips      int
+func (index *searchIndex) phraseRank(ctx context.Context, document searchDocument, exactIDs []int, termMatches []map[int]uint8, minCost int) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	termCount := len(termMatches)
+	tokens := index.tokens
+	rankOne := false
+	fieldStart := document.tokenStart
+	for fieldStart < document.tokenEnd {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		scanned := 0
+		for fieldStart < document.tokenEnd && tokens[fieldStart] == -1 {
+			if scanned&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, err
+				}
+			}
+			scanned++
+			fieldStart++
+		}
+		if fieldStart >= document.tokenEnd {
+			break
+		}
+		fieldEnd := fieldStart
+		scanned = 0
+		for fieldEnd < document.tokenEnd && tokens[fieldEnd] != -1 {
+			if scanned&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, err
+				}
+			}
+			scanned++
+			fieldEnd++
+		}
+		fieldLength := fieldEnd - fieldStart
+		if fieldLength == termCount {
+			exact := true
+			for i := 0; i < termCount; i++ {
+				if i&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return 0, err
+					}
+				}
+				wordID := exactIDs[i]
+				if wordID < 0 || tokens[fieldStart+i] != wordID {
+					exact = false
+					break
+				}
+			}
+			if exact {
+				return 0, nil
+			}
+		}
+		if !rankOne && fieldLength >= termCount {
+			for start := fieldStart; start+termCount <= fieldEnd; start++ {
+				if (start-fieldStart)&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return 0, err
+					}
+				}
+				sum := 0
+				matched := true
+				for i := 0; i < termCount; i++ {
+					if i&255 == 0 && i > 0 {
+						if err := ctx.Err(); err != nil {
+							return 0, err
+						}
+					}
+					cost, found := termMatches[i][tokens[start+i]]
+					if !found {
+						matched = false
+						break
+					}
+					sum += int(cost)
+				}
+				if matched && sum == minCost {
+					rankOne = true
+					break
+				}
+			}
+		}
+		fieldStart = fieldEnd
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if rankOne {
+		return 1, nil
+	}
+	return 2, nil
 }
 
-// keepSearchScore keeps the best scores in rank order using at most cap(best) slots.
-func keepSearchScore(best []searchScore, score searchScore) []searchScore {
-	position := sort.Search(len(best), func(i int) bool {
-		current := best[i]
-		if score.edits != current.edits {
-			return score.edits < current.edits
+func compareSearchScores(left, right searchScore) int {
+	if left.cost != right.cost {
+		if left.cost < right.cost {
+			return -1
 		}
-		if score.skips != current.skips {
-			return score.skips < current.skips
+		return 1
+	}
+	if left.phrase != right.phrase {
+		if left.phrase < right.phrase {
+			return -1
 		}
-		return score.documentID < current.documentID
-	})
-	if position == cap(best) {
+		return 1
+	}
+	if left.documentID < right.documentID {
+		return -1
+	}
+	if left.documentID > right.documentID {
+		return 1
+	}
+	return 0
+}
+
+func insertSearchScore(best []searchScore, score searchScore) []searchScore {
+	position, found := slices.BinarySearchFunc(best, score, compareSearchScores)
+	if found {
 		return best
 	}
-	if len(best) < cap(best) {
-		best = append(best, searchScore{})
+	if len(best) == SearchResultLimit {
+		if position >= len(best) {
+			return best
+		}
+		copy(best[position+1:], best[position:len(best)-1])
+		best[position] = score
+		return best
 	}
+	best = append(best, searchScore{})
 	copy(best[position+1:], best[position:])
 	best[position] = score
 	return best
 }
 
-func (index *searchIndex) search(ctx context.Context, query string) ([]int, error) {
+func (index *searchIndex) wordMatches(ctx context.Context, term string, prefix bool) (map[int]uint8, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if query == "" {
-		return nil, ctx.Err()
-	}
-	results := make([]int, 0, SearchResultLimit)
-	equalStart, _ := slices.BinarySearchFunc(index.documents, query, func(document searchDocument, query string) int {
-		return strings.Compare(document.text, query)
-	})
-	equalEnd := equalStart
-	for ; equalEnd < len(index.documents) && index.documents[equalEnd].text == query; equalEnd++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		results = append(results, equalEnd)
-		if len(results) == SearchResultLimit {
-			return index.finishSearch(ctx, results)
-		}
-	}
-
-	terms := strings.Fields(query)
-	err := index.visitLegacyCandidates(ctx, terms, func(id int) bool {
-		if (id < equalStart || id >= equalEnd) && strings.Contains(index.documents[id].text, query) {
-			results = append(results, id)
-		}
-		return len(results) < SearchResultLimit
-	})
+	runeCount, allLetters, err := scanTokenProperties(ctx, term)
 	if err != nil {
 		return nil, err
 	}
-	if len(results) == SearchResultLimit {
-		return index.finishSearch(ctx, results)
+	matches := make(map[int]uint8)
+	if wordID, found := index.wordIDs[term]; found {
+		matches[wordID] = 0
 	}
-	best := make([]searchScore, 0, SearchResultLimit-len(results))
-	substrings := results[equalEnd-equalStart:]
-	minimumSkips := 0
-	if len(terms) == 1 {
-		minimumSkips = 1
-	}
-	err = index.visitLegacyCandidates(ctx, terms, func(id int) bool {
-		if id >= equalStart && id < equalEnd {
-			return true
-		}
-		// Substring IDs and this visit follow the same order.
-		if len(substrings) > 0 && id == substrings[0] {
-			substrings = substrings[1:]
-			return true
-		}
-		score, matched := matchSearchTerms(ctx, index.documents[id].text, terms, nil, id)
-		if matched {
-			best = keepSearchScore(best, score)
-			// Later IDs lose ties once all remaining slots have the minimum score.
-			if len(best) == cap(best) && best[len(best)-1].skips == minimumSkips {
-				return false
-			}
-		}
-		return ctx.Err() == nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, score := range best {
-		results = append(results, score.documentID)
-	}
-	if len(results) == SearchResultLimit {
-		return index.finishSearch(ctx, results)
-	}
-	return index.searchTypoTerms(ctx, terms, results)
-}
-
-func (index *searchIndex) finishSearch(ctx context.Context, results []int) ([]int, error) {
-	for i, id := range results {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		results[i] = index.documents[id].entryIndex
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return results, nil
-}
-
-func matchSearchTerms(ctx context.Context, text string, terms []string, corrections []map[int]int, id int) (searchScore, bool) {
-	score := searchScore{documentID: id}
-	for i, term := range terms {
-		if ctx.Err() != nil {
-			return searchScore{}, false
-		}
-		if strings.Contains(text, term) {
-			continue
-		}
-		skips, found, err := subsequenceSkips(ctx, text, term)
-		if err != nil {
-			return searchScore{}, false
-		}
-		if found {
-			score.skips += skips
-			continue
-		}
-		if corrections == nil || corrections[i][id] == 0 {
-			return searchScore{}, false
-		}
-		score.edits += corrections[i][id]
-	}
-	return score, true
-}
-
-func (index *searchIndex) searchTypoTerms(ctx context.Context, terms []string, results []int) ([]int, error) {
-	corrections := make([]map[int]int, len(terms))
-	for i, term := range terms {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		query := []rune(term)
-		if len(query) < 4 {
-			continue
-		}
-		eligible := true
-		for _, char := range query {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if !unicode.IsLetter(char) {
-				eligible = false
-				break
-			}
-		}
-		if !eligible {
-			continue
-		}
-		limit := 1
-		if len(query) >= 8 {
-			limit = 2
-		}
-		termCorrections, err := index.findCorrections(ctx, query, limit)
-		if err != nil {
-			return nil, err
-		}
-		corrections[i] = termCorrections
-	}
-
-	best := make([]searchScore, 0, SearchResultLimit-len(results))
-	for i, termCorrections := range corrections {
-		for id := range termCorrections {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			// A document can appear in the postings for several corrected terms.
-			seen := false
-			for _, earlier := range corrections[:i] {
-				if earlier[id] != 0 {
-					seen = true
-					break
+	if prefix && allLetters {
+		position, _ := slices.BinarySearchFunc(index.wordOrder, term, func(wordID int, target string) int {
+			return strings.Compare(index.words[wordID].text, target)
+		})
+		for i := position; i < len(index.wordOrder); i++ {
+			if i&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
 				}
 			}
-			if seen {
+			wordID := index.wordOrder[i]
+			text := index.words[wordID].text
+			if !strings.HasPrefix(text, term) {
+				break
+			}
+			if len(text) <= len(term) {
 				continue
 			}
-			score, matched := matchSearchTerms(ctx, index.documents[id].text, terms, corrections, id)
-			if matched && score.edits > 0 {
-				best = keepSearchScore(best, score)
+			if current, exists := matches[wordID]; !exists || current > 1 {
+				matches[wordID] = 1
 			}
 		}
 	}
-	for _, score := range best {
-		results = append(results, score.documentID)
+	if allLetters {
+		limit := 0
+		switch {
+		case runeCount >= 4 && runeCount <= 7:
+			limit = 1
+		case runeCount >= 8:
+			limit = 2
+		}
+		if limit > 0 {
+			corrections, err := index.findCorrections(ctx, []rune(term), limit)
+			if err != nil {
+				return nil, err
+			}
+			count := 0
+			for wordID, distance := range corrections {
+				if count&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return nil, err
+					}
+				}
+				count++
+				cost := uint8(2 * distance)
+				if current, exists := matches[wordID]; !exists || cost < current {
+					matches[wordID] = cost
+				}
+			}
+		}
 	}
-	return index.finishSearch(ctx, results)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return matches, nil
+}
+
+func (index *searchIndex) visitWordCandidates(ctx context.Context, matches map[int]uint8, visit func(int) bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(matches) == 0 {
+		return nil
+	}
+	if len(matches) == 1 {
+		for wordID := range matches {
+			return index.words[wordID].documents.visitIDs(ctx, visit)
+		}
+	}
+	total := 0
+	hasDense := false
+	for wordID := range matches {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		postings := index.words[wordID].documents
+		total += postings.count
+		if postings.dense != nil {
+			hasDense = true
+		}
+	}
+	bitmapWords := (len(index.documents) + 63) / 64
+	if hasDense || (bitmapWords > 0 && total > bitmapWords) {
+		union := make([]uint64, bitmapWords)
+		for wordID := range matches {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			postings := index.words[wordID].documents
+			if postings.dense != nil {
+				for offset, bitsWord := range postings.dense {
+					if offset&255 == 0 {
+						if err := ctx.Err(); err != nil {
+							return err
+						}
+					}
+					union[offset] |= bitsWord
+				}
+				continue
+			}
+			for i, id := range postings.sparse {
+				if i&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+				}
+				union[id/64] |= uint64(1) << (id % 64)
+			}
+		}
+		for offset, word := range union {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			for word != 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				id := offset*64 + bits.TrailingZeros64(word)
+				if !visit(id) {
+					return ctx.Err()
+				}
+				word &= word - 1
+			}
+		}
+		return ctx.Err()
+	}
+	ids := make([]int, 0, total)
+	for wordID := range matches {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		postings := index.words[wordID].documents
+		if postings.dense != nil {
+			for offset, word := range postings.dense {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				for word != 0 {
+					id := offset*64 + bits.TrailingZeros64(word)
+					ids = append(ids, id)
+					word &= word - 1
+				}
+			}
+			continue
+		}
+		ids = append(ids, postings.sparse...)
+	}
+	slices.Sort(ids)
+	previous := -1
+	for i, id := range ids {
+		if i&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		if id == previous {
+			continue
+		}
+		previous = id
+		if !visit(id) {
+			break
+		}
+	}
+	return ctx.Err()
 }
 
 func (index *searchIndex) findCorrections(ctx context.Context, query []rune, limit int) (map[int]int, error) {
-	// Keep the shortest postings by length, breaking ties by query position.
-	// An edit can destroy up to three adjacent pairs, or one rune occurrence.
-	pairCount := 3*limit + 1
-	usePairs := len(query)-1 >= pairCount
-	choices := min(len(query), limit+1)
-	positions := len(query)
-	if usePairs {
-		choices = pairCount
-		positions--
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	shortest := make([][]int, 0, choices)
-	for i := 0; i < positions; i++ {
+	corrections := make(map[int]int)
+	if limit < 0 {
+		return corrections, nil
+	}
+	var wordRunes []rune
+	verified := 0
+	verify := func(wordID int, lettersKnown bool) error {
+		if verified&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		verified++
+		word := index.words[wordID]
+		delta := word.runeCount - len(query)
+		if delta < 0 {
+			delta = -delta
+		}
+		if delta > limit {
+			return nil
+		}
+		if !lettersKnown {
+			_, allLetters, err := scanTokenProperties(ctx, word.text)
+			if err != nil {
+				return err
+			}
+			if !allLetters {
+				return nil
+			}
+		}
+		wordRunes = wordRunes[:0]
+		runeIndex := 0
+		for _, r := range word.text {
+			if runeIndex&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			runeIndex++
+			wordRunes = append(wordRunes, r)
+		}
+		distance, err := boundedWordDistanceContext(ctx, query, wordRunes, limit)
+		if err != nil {
+			return err
+		}
+		if distance <= limit {
+			corrections[wordID] = distance
+		}
+		return nil
+	}
+	if len(query) <= limit {
+		for i, wordID := range index.wordOrder {
+			if i&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
+			if err := verify(wordID, false); err != nil {
+				return nil, err
+			}
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		var posting []int
-		if usePairs {
-			posting = index.wordBigrams[searchBigram{first: query[i], second: query[i+1]}]
-		} else {
-			posting = index.wordRunes[query[i]]
+		return corrections, nil
+	}
+
+	// Keep the shortest query postings by length, breaking ties by position.
+	// Repeated positions count toward the completeness bound, but each
+	// identical source posting is traversed only once.
+	pairCount := 3*limit + 1
+	useBigrams := len(query) >= 2 && len(query)-1 >= pairCount
+	choices := limit + 1
+	positions := len(query)
+	if useBigrams {
+		choices = pairCount
+		positions = len(query) - 1
+	}
+	choices = min(choices, positions)
+	var positionBuffer [8]int
+	var lengthBuffer [8]int
+	chosenPositions := positionBuffer[:0]
+	chosenLengths := lengthBuffer[:0]
+	if choices > len(positionBuffer) {
+		chosenPositions = make([]int, 0, choices)
+		chosenLengths = make([]int, 0, choices)
+	}
+	for position := 0; position < positions; position++ {
+		if position&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 		}
-		position := sort.Search(len(shortest), func(i int) bool {
-			return len(posting) < len(shortest[i])
-		})
-		if position == choices {
+		var postingLength int
+		if useBigrams {
+			postingLength = len(index.wordBigrams[searchBigram{first: query[position], second: query[position+1]}])
+		} else {
+			postingLength = len(index.wordRunes[query[position]])
+		}
+		low, high := 0, len(chosenLengths)
+		for low < high {
+			mid := int(uint(low+high) >> 1)
+			if postingLength < chosenLengths[mid] {
+				high = mid
+			} else {
+				low = mid + 1
+			}
+		}
+		if low >= choices {
 			continue
 		}
-		if len(shortest) < choices {
-			shortest = append(shortest, nil)
+		if len(chosenLengths) < choices {
+			chosenPositions = append(chosenPositions, 0)
+			chosenLengths = append(chosenLengths, 0)
 		}
-		copy(shortest[position+1:], shortest[position:])
-		shortest[position] = posting
+		copy(chosenPositions[low+1:], chosenPositions[low:len(chosenPositions)-1])
+		copy(chosenLengths[low+1:], chosenLengths[low:len(chosenLengths)-1])
+		chosenPositions[low] = position
+		chosenLengths[low] = postingLength
 	}
 
 	seen := make(map[int]struct{})
-	var corrections map[int]int
-	for _, posting := range shortest {
-		for _, wordID := range posting {
+	for chosenIndex, position := range chosenPositions {
+		if chosenIndex&255 == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
+			}
+		}
+		duplicate := false
+		for previous := 0; previous < chosenIndex; previous++ {
+			previousPosition := chosenPositions[previous]
+			if useBigrams {
+				if query[previousPosition] == query[position] && query[previousPosition+1] == query[position+1] {
+					duplicate = true
+					break
+				}
+			} else if query[previousPosition] == query[position] {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
+			continue
+		}
+		var posting []int
+		if useBigrams {
+			posting = index.wordBigrams[searchBigram{first: query[position], second: query[position+1]}]
+		} else {
+			posting = index.wordRunes[query[position]]
+		}
+		for postingIndex, wordID := range posting {
+			if postingIndex&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 			}
 			if _, found := seen[wordID]; found {
 				continue
 			}
 			seen[wordID] = struct{}{}
-			word := index.words[wordID]
-			if word.runeCount < len(query)-limit || word.runeCount-len(query) > limit {
-				continue
-			}
-			distance, err := boundedWordDistanceContext(ctx, query, []rune(word.text), limit)
-			if err != nil {
-				return nil, err
-			}
-			if distance == 0 || distance > limit {
-				continue
-			}
-			if corrections == nil {
-				corrections = make(map[int]int)
-			}
-			err = word.documents.visitIDs(ctx, func(id int) bool {
-				if previous := corrections[id]; previous == 0 || previous > distance {
-					corrections[id] = distance
-				}
-				return true
-			})
-			if err != nil {
+			if err := verify(wordID, true); err != nil {
 				return nil, err
 			}
 		}
 	}
-	return corrections, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return corrections, nil
+}
+
+func searchAssignmentCost(ctx context.Context, rows, columns int, costs []uint8, scratch *searchAssignmentScratch) (int, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
+	if rows == 0 {
+		return 0, true, nil
+	}
+	if rows < 0 || columns < rows {
+		return 0, false, nil
+	}
+	if scratch == nil {
+		scratch = &searchAssignmentScratch{}
+	}
+	n, m := rows, columns
+	neededValues := n + 4*m + 5
+	if cap(scratch.values) < neededValues {
+		scratch.values = make([]int, neededValues)
+	} else {
+		scratch.values = scratch.values[:neededValues]
+	}
+	neededUsed := m + 1
+	if cap(scratch.used) < neededUsed {
+		scratch.used = make([]bool, neededUsed)
+	} else {
+		scratch.used = scratch.used[:neededUsed]
+	}
+	values := scratch.values
+	u := values[0 : n+1]
+	v := values[n+1 : n+1+m+1]
+	p := values[n+1+m+1 : n+1+2*(m+1)]
+	way := values[n+1+2*(m+1) : n+1+3*(m+1)]
+	minv := values[n+1+3*(m+1) : n+1+4*(m+1)]
+	used := scratch.used
+
+	rowMin := u[:n]
+	matchCol := v[:m]
+	seenCols := used[:m]
+	lowerBound := 0
+	for row := 0; row < n; row++ {
+		if err := ctx.Err(); err != nil {
+			return 0, false, err
+		}
+		best := int(unmatchedSearchCost)
+		base := row * m
+		for column := 0; column < m; column++ {
+			if column&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, false, err
+				}
+			}
+			edge := costs[base+column]
+			if edge != unmatchedSearchCost && int(edge) < best {
+				best = int(edge)
+			}
+		}
+		if best == int(unmatchedSearchCost) {
+			return 0, false, nil
+		}
+		rowMin[row] = best
+		lowerBound += best
+	}
+	for column := 0; column < m; column++ {
+		if column&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, false, err
+			}
+		}
+		matchCol[column] = -1
+	}
+	var matchErr error
+	var augment func(row int) bool
+	augment = func(row int) bool {
+		base := row * m
+		for column := 0; column < m; column++ {
+			if column&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					matchErr = err
+					return false
+				}
+			}
+			if seenCols[column] || int(costs[base+column]) != rowMin[row] {
+				continue
+			}
+			seenCols[column] = true
+			previous := matchCol[column]
+			if previous == -1 || augment(previous) {
+				matchCol[column] = row
+				return true
+			}
+			if matchErr != nil {
+				return false
+			}
+		}
+		return false
+	}
+	allMatched := true
+	for row := 0; row < n; row++ {
+		if err := ctx.Err(); err != nil {
+			return 0, false, err
+		}
+		for column := 0; column < m; column++ {
+			if column&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, false, err
+				}
+			}
+			seenCols[column] = false
+		}
+		if !augment(row) {
+			if matchErr != nil {
+				return 0, false, matchErr
+			}
+			allMatched = false
+			break
+		}
+	}
+	if allMatched {
+		return lowerBound, true, nil
+	}
+
+	for index := range u {
+		if index&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, false, err
+			}
+		}
+		u[index] = 0
+	}
+	for index := range v {
+		if index&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, false, err
+			}
+		}
+		v[index] = 0
+		p[index] = 0
+		way[index] = 0
+	}
+	forbidden := int(unmatchedSearchCost)*n + 1
+	const inf = int(^uint(0) >> 2)
+	for row := 1; row <= n; row++ {
+		if err := ctx.Err(); err != nil {
+			return 0, false, err
+		}
+		p[0] = row
+		column0 := 0
+		for column := 0; column <= m; column++ {
+			if column&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, false, err
+				}
+			}
+			minv[column] = inf
+			used[column] = false
+		}
+		for {
+			if err := ctx.Err(); err != nil {
+				return 0, false, err
+			}
+			used[column0] = true
+			row0 := p[column0]
+			delta := inf
+			column1 := 0
+			base := (row0 - 1) * m
+			for column := 1; column <= m; column++ {
+				if column&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return 0, false, err
+					}
+				}
+				if used[column] {
+					continue
+				}
+				edge := costs[base+column-1]
+				currentCost := int(edge)
+				if edge == unmatchedSearchCost {
+					currentCost = forbidden
+				}
+				current := currentCost - u[row0] - v[column]
+				if current < minv[column] {
+					minv[column] = current
+					way[column] = column0
+				}
+				if minv[column] < delta {
+					delta = minv[column]
+					column1 = column
+				}
+			}
+			for column := 0; column <= m; column++ {
+				if column&255 == 0 {
+					if err := ctx.Err(); err != nil {
+						return 0, false, err
+					}
+				}
+				if used[column] {
+					u[p[column]] += delta
+					v[column] -= delta
+				} else {
+					minv[column] -= delta
+				}
+			}
+			column0 = column1
+			if p[column0] == 0 {
+				break
+			}
+		}
+		pathLength := 0
+		for {
+			if pathLength&255 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, false, err
+				}
+			}
+			pathLength++
+			column1 := way[column0]
+			p[column0] = p[column1]
+			column0 = column1
+			if column0 == 0 {
+				break
+			}
+		}
+	}
+	total := 0
+	matchedRows := 0
+	for column := 1; column <= m; column++ {
+		if err := ctx.Err(); err != nil {
+			return 0, false, err
+		}
+		row := p[column]
+		if row == 0 {
+			continue
+		}
+		edge := costs[(row-1)*m+column-1]
+		if edge == unmatchedSearchCost {
+			return 0, false, nil
+		}
+		total += int(edge)
+		matchedRows++
+	}
+	if matchedRows != n {
+		return 0, false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
+	return total, true, nil
 }
 
 type wordDistanceRow struct {

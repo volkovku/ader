@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/bits"
 	"reflect"
@@ -11,7 +12,7 @@ import (
 	"ader/internal/book"
 )
 
-func TestTC01_IndexedSearchRanksLegacyTiersBeforeTypos(t *testing.T) {
+func TestTC01_WordSearchExactAndTypoOrdering(t *testing.T) {
 	entries := []Entry{
 		searchEntry("z", "atlas wind"),
 		searchEntry("b", "the atlas wind"),
@@ -20,7 +21,7 @@ func TestTC01_IndexedSearchRanksLegacyTiersBeforeTypos(t *testing.T) {
 		searchEntry("a", "atlsa wind"),
 	}
 	index := buildTestSearchIndex(t, entries)
-	assertIndexedSearchKeys(t, index, entries, "atlas wind", "z", "b", "c", "d", "a")
+	assertIndexedSearchKeys(t, index, entries, "atlas wind", "z", "b", "c", "a", "d")
 	assertIndexedSearchKeys(t, index, entries, "")
 }
 
@@ -54,9 +55,10 @@ func TestTC03_TypoEligibilityAndEditBudgets(t *testing.T) {
 	entries := []Entry{searchEntry("atlas", "atlas"), searchEntry("catalogue", "catalogue"), number}
 	index := buildTestSearchIndex(t, entries)
 
-	for _, query := range []string{"axl", "atxxs", "ctaalgoeu", "atlsa!", "ax1", "124", "atla\u0301s"} {
+	for _, query := range []string{"axl", "atxxs", "ctaalgoeu", "ax1", "124", "atla\u0301s"} {
 		assertIndexedSearchKeys(t, index, entries, query)
 	}
+	assertIndexedSearchKeys(t, index, entries, "atlsa!", "atlas")
 	assertIndexedSearchKeys(t, index, entries, "catxlogxe", "catalogue")
 }
 
@@ -83,7 +85,7 @@ func TestTC04_BoundedWordDistanceUsesOptimalStringAlignment(t *testing.T) {
 	}
 }
 
-func TestTC05_TypoMatchesRankByEditsBeforeSkips(t *testing.T) {
+func TestTC05_WordSearchTypoMatchesRankByEdits(t *testing.T) {
 	entries := []Entry{
 		searchEntry("z", "atlas wind"),
 		searchEntry("a", "atlas wind"),
@@ -92,7 +94,7 @@ func TestTC05_TypoMatchesRankByEditsBeforeSkips(t *testing.T) {
 		searchEntry("d", "atlas dawn"),
 	}
 	index := buildTestSearchIndex(t, entries)
-	assertIndexedSearchKeys(t, index, entries, "atlsa wind", "a", "z", "b", "c")
+	assertIndexedSearchKeys(t, index, entries, "atlsa wind", "a", "z", "c")
 }
 
 func TestTC06_TypoResultsFillRemainingSlotsInKeyOrder(t *testing.T) {
@@ -122,7 +124,7 @@ func TestTC07_TypoVocabularyUsesWholeUnicodeWords(t *testing.T) {
 	assertIndexedSearchKeys(t, index, entries, "ctaalgoue", "catalogue")
 }
 
-func TestTC08_LegacyCandidatesAndCancellation(t *testing.T) {
+func TestTC08_WordPostingsDensityAndCancellation(t *testing.T) {
 	ctx := context.Background()
 	entries := []Entry{searchEntry("empty", ""), searchEntry("unique", "unique ž")}
 	for i := 199; i >= 0; i-- {
@@ -130,27 +132,44 @@ func TestTC08_LegacyCandidatesAndCancellation(t *testing.T) {
 	}
 	index := buildTestSearchIndex(t, entries)
 
+	žID, ok := index.wordIDs["ž"]
+	if !ok {
+		t.Fatal("vocabulary is missing ž")
+	}
+	matches, err := index.wordMatches(ctx, "ž", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := matches[žID]; got != 0 || len(matches) != 1 {
+		t.Errorf("wordMatches(ž) = %v, want only word %d at cost 0", matches, žID)
+	}
 	for _, tc := range []struct {
-		terms []string
-		stop  bool
-		want  []int
+		term string
+		stop bool
+		want []int
 	}{
-		{terms: []string{"ž"}, want: []int{200}},
-		{terms: []string{"common"}, stop: true, want: []int{0}},
-		{terms: []string{"common", "ž"}},
-		{terms: []string{"absent"}},
+		{term: "ž", want: []int{200}},
+		{term: "common", stop: true, want: []int{0}},
 	} {
+		matches, err := index.wordMatches(ctx, tc.term, false)
+		if err != nil {
+			t.Fatal(err)
+		}
 		var got []int
-		err := index.visitLegacyCandidates(ctx, tc.terms, func(id int) bool {
+		err = index.visitWordCandidates(ctx, matches, func(id int) bool {
 			got = append(got, id)
 			return !tc.stop
 		})
 		if err != nil || !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("visitLegacyCandidates(%q, stop=%t) = %v, %v, want %v, nil", tc.terms, tc.stop, got, err, tc.want)
+			t.Errorf("visitWordCandidates(%q, stop=%t) = %v, %v, want %v, nil", tc.term, tc.stop, got, err, tc.want)
 		}
 	}
+	commonMatches, err := index.wordMatches(ctx, "common", false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var commonIDs []int
-	if err := index.visitLegacyCandidates(ctx, []string{"common"}, func(id int) bool {
+	if err := index.visitWordCandidates(ctx, commonMatches, func(id int) bool {
 		commonIDs = append(commonIDs, id)
 		return true
 	}); err != nil {
@@ -164,13 +183,26 @@ func TestTC08_LegacyCandidatesAndCancellation(t *testing.T) {
 			t.Fatalf("common candidate at position %d = %d, want %d", want, got, want)
 		}
 	}
-	if postings := index.documentRunes['ž']; postings.count != 1 ||
+	if absentMatches, err := index.wordMatches(ctx, "absent", false); err != nil || len(absentMatches) != 0 {
+		t.Errorf("wordMatches(absent) = %v, %v, want no matches and nil error", absentMatches, err)
+	}
+	for _, query := range [][]string{{"common", "ž"}, {"absent"}} {
+		if got, err := index.search(ctx, searchQuery{terms: query}); err != nil || len(got) != 0 {
+			t.Errorf("search(%q) = %v, %v, want no results and nil error", query, got, err)
+		}
+	}
+
+	commonID, ok := index.wordIDs["common"]
+	if !ok {
+		t.Fatal("vocabulary is missing common")
+	}
+	if postings := index.words[žID].documents; postings.count != 1 ||
 		!reflect.DeepEqual(postings.sparse, []int{200}) || len(postings.dense) != 0 {
 		t.Errorf("postings for ž = %+v, want the sparse ID 200", postings)
 	}
-	if postings := index.documentRunes['m']; postings.count != 200 ||
+	if postings := index.words[commonID].documents; postings.count != 200 ||
 		len(postings.sparse) != 0 || !reflect.DeepEqual(postings.dense, []uint64{^uint64(0), ^uint64(0), ^uint64(0), 255}) {
-		t.Errorf("postings for m = %+v, want IDs 0 through 199 in a bitmap", postings)
+		t.Errorf("postings for common = %+v, want IDs 0 through 199 in a bitmap", postings)
 	}
 
 	t.Run("equal sparse and bitmap byte counts", func(t *testing.T) {
@@ -191,33 +223,45 @@ func TestTC08_LegacyCandidatesAndCancellation(t *testing.T) {
 		for i := range want {
 			want[i] = documentCount - matchingCount + i
 		}
-		check := func(name string, postings searchPostings) {
-			t.Helper()
-			if postings.count != matchingCount || len(postings.dense) != 0 ||
-				!reflect.DeepEqual(postings.sparse, want) {
-				t.Errorf("%s postings = %+v, want sparse IDs %v", name, postings, want)
-			}
-			if got := cap(postings.sparse) * intBytes; got > bitmapBytes {
-				t.Errorf("%s sparse backing uses %d bytes, want at most %d", name, got, bitmapBytes)
-			}
-		}
-		check("document rune", boundaryIndex.documentRunes['ž'])
-		for _, word := range boundaryIndex.words {
-			if word.text == "ž" {
-				check("vocabulary word", word.documents)
-				return
+		var žID, aID = -1, -1
+		for id, word := range boundaryIndex.words {
+			switch word.text {
+			case "ž":
+				žID = id
+			case "a":
+				aID = id
 			}
 		}
-		t.Error("vocabulary is missing ž")
+		if žID < 0 || aID < 0 {
+			t.Fatalf("vocabulary = %+v, want both a and ž", boundaryIndex.words)
+		}
+		postings := boundaryIndex.words[žID].documents
+		if postings.count != matchingCount || len(postings.dense) != 0 ||
+			!reflect.DeepEqual(postings.sparse, want) {
+			t.Errorf("ž postings = %+v, want sparse IDs %v", postings, want)
+		}
+		if got := cap(postings.sparse) * intBytes; got > bitmapBytes {
+			t.Errorf("ž sparse backing uses %d bytes, want at most %d", got, bitmapBytes)
+		}
+		if dense := boundaryIndex.words[aID].documents; dense.count != documentCount-matchingCount ||
+			len(dense.sparse) != 0 || len(dense.dense) != (documentCount+63)/64 {
+			t.Errorf("a postings = %+v, want %d dense IDs", dense, documentCount-matchingCount)
+		}
 	})
 
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if got, err := index.search(canceled, "common"); got != nil || err != context.Canceled {
+	if got, err := index.search(canceled, searchQuery{terms: []string{"common"}}); got != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled search = %v, %v, want nil, %v", got, err, context.Canceled)
 	}
-	if got, err := buildSearchIndex(canceled, entries); got != nil || err != context.Canceled {
+	if got, err := buildSearchIndex(canceled, entries); got != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled build returned an index: %t, error: %v, want nil index and %v", got != nil, err, context.Canceled)
+	}
+	if _, err := index.wordMatches(canceled, "common", false); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled wordMatches error = %v, want %v", err, context.Canceled)
+	}
+	if err := index.visitWordCandidates(canceled, commonMatches, func(int) bool { return true }); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled visitWordCandidates error = %v, want %v", err, context.Canceled)
 	}
 }
 
@@ -258,7 +302,12 @@ func buildTestSearchIndex(t testing.TB, entries []Entry) *searchIndex {
 
 func assertIndexedSearchKeys(t *testing.T, index *searchIndex, entries []Entry, query string, want ...string) {
 	t.Helper()
-	offsets, err := index.search(context.Background(), query)
+	ctx := context.Background()
+	parsed, err := parseSearchQuery(ctx, query)
+	if err != nil {
+		t.Fatalf("parse search query %q: %v", query, err)
+	}
+	offsets, err := index.search(ctx, parsed)
 	if err != nil {
 		t.Fatalf("indexed search for %q: %v", query, err)
 	}
@@ -338,7 +387,11 @@ func BenchmarkLibrarySearchMillion(b *testing.B) {
 		{name: "typo", query: "zephryquill", first: "rare", count: 1},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			results, err := index.search(ctx, tc.query)
+			query, err := parseSearchQuery(ctx, tc.query)
+			if err != nil {
+				b.Fatal(err)
+			}
+			results, err := index.search(ctx, query)
 			if err != nil || len(results) != tc.count || entries[results[0]].ID.Key != tc.first {
 				b.Fatalf("search for %q returned offsets %v and error %v, want %d results with first key %q",
 					tc.query, results, err, tc.count, tc.first)
@@ -346,7 +399,7 @@ func BenchmarkLibrarySearchMillion(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if _, err := index.search(ctx, tc.query); err != nil {
+				if _, err := index.search(ctx, query); err != nil {
 					b.Fatal(err)
 				}
 			}

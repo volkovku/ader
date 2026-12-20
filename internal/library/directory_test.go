@@ -165,7 +165,7 @@ func TestTC09_SearchRanksEntireSnapshotAndLimitsTies(t *testing.T) {
 	}
 }
 
-func TestTC10_SearchMatchesUnicodeSubsequencesAcrossFields(t *testing.T) {
+func TestTC10_SearchMatchesWholeWordsAcrossFields(t *testing.T) {
 	root := t.TempDir()
 	writeLibraryFile(t, root, "match.fb2", fb2Fixture("Янтарный ветер",
 		`<sequence name="Дальний берег"/><author><nickname>Михаил Зорин</nickname></author>`))
@@ -174,8 +174,9 @@ func TestTC10_SearchMatchesUnicodeSubsequencesAcrossFields(t *testing.T) {
 	writeLibraryFile(t, root, "first-forward.fb2", fb2Fixture("А Б_О_Р. Б_ОР. ЛУЧ", ""))
 	dir := newTestDirectory(t, root)
 
-	assertSearchKeys(t, dir, "\tЯНТРНЙ\u2003ДЛЬНЙ зОИн ", "match.fb2")
-	assertSearchKeys(t, dir, "луч бр", "fewer.fb2", "more.fb2", "first-forward.fb2")
+	assertSearchKeys(t, dir, "\tЯНТРНЙ\u2003ДЛЬНЙ зОИн ")
+	assertSearchKeys(t, dir, "луч бор", "fewer.fb2")
+	assertSearchKeys(t, dir, "янтарный дальний зорин", "match.fb2")
 	assertSearchKeys(t, dir, "хризантема")
 }
 

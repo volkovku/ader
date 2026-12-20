@@ -23,7 +23,7 @@ func TestTC01_TitleSearchUsesOnlyMetadataTitles(t *testing.T) {
 		"series.fb2":     {Title: "Novel", Series: "Atlas Wind"},
 		"Atlas Wind.fb2": {},
 	})
-	assertTitleSearchKeys(t, dir, "\tATLAS  WIND ", "z.fb2", "b.fb2", "c.fb2", "d.fb2", "a.fb2")
+	assertTitleSearchKeys(t, dir, "\tATLAS  WIND ", "z.fb2", "b.fb2", "c.fb2", "a.fb2", "d.fb2")
 	assertTitleSearchKeys(t, dir, "atlsa wind", "a.fb2", "z.fb2", "b.fb2", "c.fb2")
 	general := searchCatalog(t, dir, "atlas wind")
 	for _, key := range []string{"author.fb2", "series.fb2"} {

@@ -2,6 +2,8 @@
 
 ## 1. Context and assumptions
 
+[Word-level library search](library-word-search.md) supersedes this specification's subsequence matching, ranking, and candidate selection. Snapshot and bounded distance behavior still apply.
+
 Library search uses an immutable in-memory index over the author, series, series number, and title text defined in [Directory library](library.md). It preserves the existing matches and their order. A query may also match a Unicode word with a misspelling. The same index serves all searches against a snapshot, including concurrent searches.
 
 A synthetic catalog of one million entries measures index construction, retained search-index heap, and warm search latency. Selective queries use indexed candidates. Broad queries and arbitrary subsequence matches can still have many candidates.

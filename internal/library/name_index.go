@@ -91,7 +91,7 @@ func (index *nameIndex) add(name, key string, offset int, entries []Entry) {
 }
 
 func (index *nameIndex) finish(ctx context.Context, compare func(int, int) int) error {
-	documents := make([]searchDocument, len(index.groups))
+	inputs := make([]searchInput, len(index.groups))
 	for key, offset := range index.byKey {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -100,10 +100,10 @@ func (index *nameIndex) finish(ctx context.Context, compare func(int, int) int) 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		documents[offset] = searchDocument{entryIndex: offset, text: key, key: key}
+		inputs[offset] = searchInput{entryIndex: offset, text: key, key: key}
 	}
 	var err error
-	index.search, err = buildSearchDocuments(ctx, documents)
+	index.search, err = buildSearchDocuments(ctx, inputs, nil)
 	return err
 }
 
@@ -128,12 +128,19 @@ func (directory *Directory) BooksBySeries(ctx context.Context, name string) ([]E
 }
 
 func (directory *Directory) searchNames(ctx context.Context, query string, series bool) ([]string, error) {
-	index, key, err := directory.acquireIndexForName(ctx, query)
-	if err != nil || key == "" {
+	parsed, err := parseSearchQuery(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	if len(parsed.terms) == 0 {
+		return nil, ctx.Err()
+	}
+	index, err := directory.acquireIndex(ctx, false, nil)
+	if err != nil {
 		return nil, err
 	}
 	names := index.names(series)
-	offsets, err := names.search.search(ctx, key)
+	offsets, err := names.search.search(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}

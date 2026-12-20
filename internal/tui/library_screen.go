@@ -391,14 +391,10 @@ func (s *libraryScreen) closeGroup() bool {
 }
 
 func libraryResultLabel(entry library.Entry) string {
-	title := entry.Metadata.Title
-	if title == "" {
-		title = entry.Filename()
+	if strings.TrimSpace(entry.Metadata.Title) == "" {
+		entry.Metadata.Title = entry.Filename()
 	}
-	if authors := strings.Join(entry.Metadata.Authors, ", "); authors != "" {
-		title += " · " + authors
-	}
-	return displayOpenText(title)
+	return displayOpenText(entry.SearchText())
 }
 
 func (r *reader) openLibraryScreen(g *gocui.Gui) error {

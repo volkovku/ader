@@ -36,6 +36,8 @@ Extract `func buildSearchDocuments(ctx context.Context, documents []searchDocume
 
 ## 3. Execution logic and invariants
 
+[Word-level library search](library-word-search.md) supersedes the name-search matching and ranking below. Exact group membership and book ordering are unchanged.
+
 1. A group key is the lowercase name after whitespace normalization with `normalizeWhitespace`. Use each individual metadata author and each metadata series name as inputs. Skip empty keys. Within one entry, include an author key only once. Series keys are shared across authors.
 2. The display name is the whitespace-normalized spelling from the lexicographically smallest entry key in the group. When this entry repeats a normalized author key with different spellings, keep the first spelling in its metadata author list.
 3. Store the offsets of all group members. Order author-group offsets by normalized lowercase book title, then by entry key. Order series-group offsets by `SeriesNumber.Compare`, then use the same title and entry key order. All comparisons are ascending. The existing number comparison places missing numbers last and supports fractional and hierarchical numbers. An empty title sorts as an empty string.

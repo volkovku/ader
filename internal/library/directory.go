@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"ader/internal/book"
 	"ader/internal/bookfile"
@@ -71,18 +70,18 @@ func (directory *Directory) ID() SourceID {
 
 // Search returns the most relevant matches for query.
 func (directory *Directory) Search(ctx context.Context, query string) ([]Entry, error) {
-	if err := ctx.Err(); err != nil {
+	parsed, err := parseSearchQuery(ctx, query)
+	if err != nil {
 		return nil, err
 	}
-	query = strings.ToLower(normalizeWhitespace(query))
-	if query == "" {
+	if len(parsed.terms) == 0 {
 		return nil, ctx.Err()
 	}
 	index, err := directory.acquireIndex(ctx, false, nil)
 	if err != nil {
 		return nil, err
 	}
-	offsets, err := index.search.search(ctx, query)
+	offsets, err := index.search.search(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}
@@ -91,18 +90,18 @@ func (directory *Directory) Search(ctx context.Context, query string) ([]Entry, 
 
 // SearchTitles returns the most relevant matches for query among metadata titles.
 func (directory *Directory) SearchTitles(ctx context.Context, query string) ([]Entry, error) {
-	if err := ctx.Err(); err != nil {
+	parsed, err := parseSearchQuery(ctx, query)
+	if err != nil {
 		return nil, err
 	}
-	query = strings.ToLower(normalizeWhitespace(query))
-	if query == "" {
+	if len(parsed.terms) == 0 {
 		return nil, ctx.Err()
 	}
 	index, err := directory.acquireIndex(ctx, false, nil)
 	if err != nil {
 		return nil, err
 	}
-	offsets, err := index.titles.search(ctx, query)
+	offsets, err := index.titles.search(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}
@@ -374,49 +373,4 @@ func cloneMetadata(metadata book.Metadata) book.Metadata {
 		metadata.SeriesNumber = &number
 	}
 	return metadata
-}
-
-func subsequenceSkips(ctx context.Context, text, term string) (int, bool, error) {
-	const cancellationInterval = 256
-	if len(text) <= cancellationInterval {
-		start, end, matches := 0, 0, 0
-		for _, char := range term {
-			relative := strings.IndexRune(text[end:], char)
-			if relative < 0 {
-				return 0, false, ctx.Err()
-			}
-			matched := end + relative
-			if matches == 0 {
-				start = matched
-			}
-			_, size := utf8.DecodeRuneInString(text[matched:])
-			end = matched + size
-			matches++
-		}
-		return utf8.RuneCountInString(text[start:end]) - matches, true, ctx.Err()
-	}
-
-	next, size := utf8.DecodeRuneInString(term)
-	skips := 0
-	started := false
-	runeCount := 0
-	for _, char := range text {
-		runeCount++
-		if runeCount%cancellationInterval == 0 {
-			if err := ctx.Err(); err != nil {
-				return 0, false, err
-			}
-		}
-		if char == next {
-			started = true
-			term = term[size:]
-			if term == "" {
-				return skips, true, ctx.Err()
-			}
-			next, size = utf8.DecodeRuneInString(term)
-		} else if started {
-			skips++
-		}
-	}
-	return 0, false, ctx.Err()
 }

@@ -98,7 +98,7 @@ type directoryIndex struct {
 1. Normalize Unicode whitespace with `strings.Fields` and join fields with a single ASCII space. Keep the display case, accents, punctuation, and repeated author names. Omit blank authors. Join authors with `, `.
 2. Form the series block from its optional name and optional `#` followed by the number, separated by a space when both are present. Left-pad eligible numbers with zeroes to the entry's series width.
 3. Join the nonempty author, series and title blocks, in order, with `. `. Do not append a final separator. Return an empty string if all blocks are absent.
-4. See [Indexed library search and typo tolerance](library-fuzzy-search.md) for matching, ranking, and candidate selection against this text.
+4. See [Word-level library search](library-word-search.md) for matching and ranking over the separate metadata fields. The combined search text is still used for deterministic ties.
 
 ## 4. Test scenarios
 
