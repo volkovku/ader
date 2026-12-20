@@ -395,7 +395,7 @@ func TestTC06_WordSearchNoTokensCancellationAndSnapshot(t *testing.T) {
 		assertSearchKeys(t, dir, "zephryquill", "rare.fb2")
 
 		ctx := context.Background()
-		index, err := dir.acquireIndex(ctx, false, nil)
+		index, err := dir.acquireIndex(ctx, directoryIndexLazy, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

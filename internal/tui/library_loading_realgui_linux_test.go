@@ -437,6 +437,354 @@ func assertRenderedLibraryLoadingColors(
 	return focus
 }
 
+type libraryCacheScreenSnapshot struct {
+	screenPresent bool
+	directory     *library.Directory
+	status        library.IndexStatus
+	query         string
+	mode          librarySearchMode
+	order         library.BookOrder
+	loading       bool
+	pending       bool
+	timer         bool
+	indexErr      error
+	resultsErr    error
+	bookTitles    []string
+	paneText      string
+}
+
+func snapshotLibraryCacheScreen(r *reader, g *gocui.Gui) libraryCacheScreenSnapshot {
+	snap := libraryCacheScreenSnapshot{}
+	screen := r.libraryScreen
+	if screen == nil {
+		return snap
+	}
+	snap.screenPresent = true
+	if directory, ok := screen.source.(*library.Directory); ok {
+		snap.directory = directory
+		snap.status = directory.Status()
+	}
+	snap.query = screen.query
+	snap.mode = screen.mode
+	snap.order = screen.order
+	snap.loading = screen.loading != nil
+	snap.pending = screen.pending
+	snap.timer = screen.timer != nil
+	snap.indexErr = screen.indexErr
+	snap.resultsErr = screen.results.err
+	for _, entry := range screen.results.books {
+		snap.bookTitles = append(snap.bookTitles, entry.Metadata.Title)
+	}
+	snap.paneText = realGUIFrameText(g, libraryResultsView)
+	return snap
+}
+
+func TestTC08_LibraryLoadingRealGUIPTYINPXCache(t *testing.T) {
+	if os.Getenv(libraryLoadingRealGUIEnv) == "1" {
+		testLibraryLoadingRealGUIPTYINPXCache(t)
+		return
+	}
+	runRealGUITest(t, "TestTC08_LibraryLoadingRealGUIPTYINPXCache", 80, 24,
+		[]string{libraryLoadingRealGUIEnv + "=1"}, true)
+}
+
+func testLibraryLoadingRealGUIPTYINPXCache(t *testing.T) {
+	configDir, stateDir, homeDir := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("XDG_STATE_HOME", stateDir)
+	t.Setenv("HOME", homeDir)
+	t.Setenv("LOCALAPPDATA", filepath.Join(homeDir, "local"))
+	t.Setenv("USERPROFILE", homeDir)
+
+	master := os.NewFile(3, "pty-master")
+	if master == nil {
+		t.Fatal("missing PTY master descriptor")
+	}
+	defer master.Close()
+
+	writeCatalog := func(root, catalogName, fileKey, title, author string) string {
+		t.Helper()
+		path := filepath.Join(root, catalogName)
+		writeTUIZipFile(t, path,
+			tuiZipEntry{name: "structure.info", data: []byte("AUTHOR;TITLE;FILE;EXT;FOLDER")},
+			tuiZipEntry{name: "catalog.inp", data: []byte(tuiINPXRow(author, title, fileKey, "fb2", ""))},
+		)
+		return path
+	}
+	rootA, rootB := t.TempDir(), t.TempDir()
+	writeCatalog(rootA, "alpha.inpx", "alpha", "Alpha Cache Book", "Alpha Author")
+	catalogB := writeCatalog(rootB, "beta.inpx", "beta", "Beta Cache Book", "Beta Author")
+	originalB, err := os.ReadFile(catalogB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	registry, err := library.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Add(context.Background(), rootA, "Alpha Library"); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Add(context.Background(), rootB, "Beta Library"); err != nil {
+		t.Fatal(err)
+	}
+
+	g, err := gocui.NewGui(gocui.Output256)
+	if err != nil {
+		t.Fatalf("gocui.NewGui: %v", err)
+	}
+	r := reader{workingDir: homeDir, startDir: homeDir, themeIndex: themeIndexForID(defaultThemeID)}
+	var loop *realGUILoop
+	defer func() {
+		if loop != nil {
+			if stopErr := loop.stop(g); stopErr != nil && !errors.Is(stopErr, gocui.ErrQuit) {
+				t.Errorf("stop MainLoop: %v", stopErr)
+			}
+		}
+		if r.libraryScreen != nil {
+			r.libraryScreen.cancelSearch()
+			r.libraryScreen.cancelIndex()
+		}
+		g.Close()
+	}()
+	if err := r.bindKeys(g); err != nil {
+		t.Fatalf("bindKeys: %v", err)
+	}
+	loop = startRealGUILoop(g)
+
+	var dialogErr error
+	var librariesTabReady bool
+	libraryAIndex, libraryBIndex := -1, -1
+	realGUIUpdate(t, g, loop, "prepare libraries tab", func() bool {
+		dialogErr = r.showBookDialog(g, nil)
+		if dialogErr != nil {
+			return true
+		}
+		for tab := 0; r.opener.tab != librariesTab && tab < len(r.opener.tabs); tab++ {
+			r.opener.switchTab(1)
+		}
+		librariesTabReady = r.opener.active && r.opener.tab == librariesTab
+		for index, entry := range r.opener.libraries {
+			if entry.Path == rootA {
+				libraryAIndex = index
+			}
+			if entry.Path == rootB {
+				libraryBIndex = index
+			}
+		}
+		return true
+	})
+	if dialogErr != nil {
+		t.Fatalf("showBookDialog: %v", dialogErr)
+	}
+	if !librariesTabReady || libraryAIndex < 0 || libraryBIndex < 0 {
+		t.Fatalf("libraries tab state: active=%t tab=%v libraries=%+v indices=(%d,%d)",
+			r.opener.active, r.opener.tab, r.opener.libraries, libraryAIndex, libraryBIndex)
+	}
+
+	openScreen := func(label string, index int) {
+		t.Helper()
+		type outcome struct {
+			err     error
+			created bool
+			loading bool
+		}
+		got := realGUIUpdate(t, g, loop, label+" open", func() outcome {
+			if r.libraryScreen != nil {
+				return outcome{err: errors.New("library screen already open")}
+			}
+			r.opener.tab = librariesTab
+			r.opener.librariesList = openList{selected: index}
+			err := r.selectBook(g)
+			created := r.libraryScreen != nil
+			loading := created && r.libraryScreen.loading != nil
+			return outcome{err: err, created: created, loading: loading}
+		})
+		if got.err != nil {
+			t.Fatalf("%s: selectBook: %v", label, got.err)
+		}
+		if !got.created {
+			t.Fatalf("%s: selectBook did not open a library screen", label)
+		}
+		if !got.loading {
+			t.Fatalf("%s: opened screen did not start loading", label)
+		}
+	}
+	waitReady := func(label string, wantError bool) {
+		t.Helper()
+		waitRealGUI(t, g, loop, label+" completion", func() bool {
+			s := r.libraryScreen
+			if s == nil || s.loading != nil || s.pending {
+				return false
+			}
+			pane := realGUIFrameText(g, libraryResultsView)
+			if wantError {
+				return s.indexErr != nil && strings.Contains(pane, "invalid INPX")
+			}
+			return s.indexErr == nil &&
+				!strings.Contains(pane, "Loading") &&
+				!strings.Contains(pane, "Reading INPX") &&
+				!strings.Contains(pane, "Indexing")
+		})
+	}
+	snapshot := func(label string) libraryCacheScreenSnapshot {
+		t.Helper()
+		return realGUIUpdate(t, g, loop, label+" snapshot", func() libraryCacheScreenSnapshot {
+			return snapshotLibraryCacheScreen(&r, g)
+		})
+	}
+	openAndSnapshot := func(label string, index int, wantError bool) libraryCacheScreenSnapshot {
+		t.Helper()
+		openScreen(label, index)
+		waitReady(label, wantError)
+		return snapshot(label)
+	}
+	closeScreen := func(label string) {
+		t.Helper()
+		var closeErr error
+		realGUIUpdate(t, g, loop, label+" close", func() bool {
+			closeErr = r.escapeLibraryScreen(g)
+			return true
+		})
+		if closeErr != nil {
+			t.Fatalf("%s: escapeLibraryScreen: %v", label, closeErr)
+		}
+		waitRealGUI(t, g, loop, label+" closed", func() bool {
+			return r.libraryScreen == nil
+		})
+	}
+
+	firstA := openAndSnapshot("first open alpha", libraryAIndex, false)
+	if firstA.directory == nil || !firstA.status.Indexed || !firstA.status.INPX || firstA.status.BookCount != 1 {
+		t.Fatalf("first alpha snapshot = %+v, want indexed one-book INPX directory", firstA)
+	}
+	if firstA.query != "" || firstA.mode != librarySearchAll || firstA.order != libraryDefaultOrder ||
+		firstA.loading || firstA.pending || firstA.indexErr != nil {
+		t.Fatalf("first alpha screen state = %+v, want empty query, default order and completed loading", firstA)
+	}
+	statusA := firstA.status
+	closeScreen("close alpha")
+
+	firstB := openAndSnapshot("first open beta", libraryBIndex, false)
+	if firstB.directory == nil || !firstB.status.Indexed || !firstB.status.INPX || firstB.status.BookCount != 1 {
+		t.Fatalf("first beta snapshot = %+v, want indexed one-book INPX directory", firstB)
+	}
+	if firstB.query != "" || firstB.mode != librarySearchAll || firstB.order != libraryDefaultOrder ||
+		firstB.loading || firstB.pending || firstB.indexErr != nil {
+		t.Fatalf("first beta screen state = %+v, want empty query, default order and completed loading", firstB)
+	}
+	statusB := firstB.status
+	closeScreen("close beta")
+
+	secondA := openAndSnapshot("reenter alpha unchanged", libraryAIndex, false)
+	if secondA.status != statusA {
+		t.Fatalf("reentered alpha status = %+v, want retained %+v", secondA.status, statusA)
+	}
+	if secondA.query != "" || secondA.mode != librarySearchAll || secondA.order != libraryDefaultOrder ||
+		secondA.loading || secondA.pending || secondA.indexErr != nil {
+		t.Fatalf("reentered alpha screen state = %+v, want fresh defaults and removed loading", secondA)
+	}
+	if strings.Contains(secondA.paneText, "Loading") || strings.Contains(secondA.paneText, "Reading INPX") ||
+		strings.Contains(secondA.paneText, "Indexing") {
+		t.Fatalf("reentered alpha results pane = %q, want loading removed", secondA.paneText)
+	}
+	closeScreen("close reentered alpha")
+
+	secondB := openAndSnapshot("reenter beta unchanged", libraryBIndex, false)
+	if secondB.status != statusB {
+		t.Fatalf("reentered beta status = %+v, want retained %+v", secondB.status, statusB)
+	}
+	if secondB.query != "" || secondB.mode != librarySearchAll || secondB.order != libraryDefaultOrder ||
+		secondB.loading || secondB.pending || secondB.indexErr != nil {
+		t.Fatalf("reentered beta screen state = %+v, want fresh defaults and removed loading", secondB)
+	}
+	if strings.Contains(secondB.paneText, "Loading") || strings.Contains(secondB.paneText, "Reading INPX") ||
+		strings.Contains(secondB.paneText, "Indexing") {
+		t.Fatalf("reentered beta results pane = %q, want loading removed", secondB.paneText)
+	}
+	closeScreen("close reentered beta")
+
+	if err := os.WriteFile(catalogB, []byte("not a zip catalog"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	brokenB := openAndSnapshot("reenter beta broken", libraryBIndex, true)
+	if brokenB.indexErr == nil || !errors.Is(brokenB.indexErr, library.ErrInvalidINPX) {
+		t.Fatalf("broken beta index error = %v, want ErrInvalidINPX", brokenB.indexErr)
+	}
+	if !strings.Contains(brokenB.paneText, "invalid INPX") {
+		t.Fatalf("broken beta results pane = %q, want error text", brokenB.paneText)
+	}
+	if brokenB.status != statusB {
+		t.Fatalf("broken beta status = %+v, want retained %+v", brokenB.status, statusB)
+	}
+
+	writeRealGUIInput(t, master, "Beta", "type query on broken beta")
+	waitRealGUI(t, g, loop, "broken beta query applied", func() bool {
+		s := r.libraryScreen
+		return s != nil && s.query == "Beta"
+	})
+	queriedBroken := snapshot("broken beta queried")
+	if queriedBroken.query != "Beta" {
+		t.Fatalf("broken beta query = %q, want Beta", queriedBroken.query)
+	}
+	if queriedBroken.indexErr == nil || !errors.Is(queriedBroken.indexErr, library.ErrInvalidINPX) {
+		t.Fatalf("broken beta index error after query = %v, want ErrInvalidINPX", queriedBroken.indexErr)
+	}
+	if queriedBroken.loading || queriedBroken.pending || queriedBroken.timer ||
+		queriedBroken.resultsErr != nil || len(queriedBroken.bookTitles) != 0 {
+		t.Fatalf("broken beta query state = %+v, want no search of retained snapshot", queriedBroken)
+	}
+	if !strings.Contains(queriedBroken.paneText, "invalid INPX") ||
+		strings.Contains(queriedBroken.paneText, "Beta Cache Book") {
+		t.Fatalf("broken beta queried results pane = %q, want error and no retained result", queriedBroken.paneText)
+	}
+	closeScreen("close broken beta")
+
+	if err := os.WriteFile(catalogB, originalB, 0600); err != nil {
+		t.Fatal(err)
+	}
+	restoredB := openAndSnapshot("reenter beta restored", libraryBIndex, false)
+	if restoredB.status != statusB {
+		t.Fatalf("restored beta status = %+v, want retained %+v", restoredB.status, statusB)
+	}
+	if restoredB.indexErr != nil {
+		t.Fatalf("restored beta index error = %v, want nil", restoredB.indexErr)
+	}
+	if restoredB.query != "" || restoredB.mode != librarySearchAll || restoredB.order != libraryDefaultOrder ||
+		restoredB.loading || restoredB.pending {
+		t.Fatalf("restored beta screen state = %+v, want fresh defaults and removed loading", restoredB)
+	}
+	if strings.Contains(restoredB.paneText, "invalid INPX") || strings.Contains(restoredB.paneText, "Loading") {
+		t.Fatalf("restored beta results pane = %q, want error cleared and loading removed", restoredB.paneText)
+	}
+
+	writeRealGUIInput(t, master, "Beta", "search restored beta")
+	waitRealGUI(t, g, loop, "restored beta search completed", func() bool {
+		s := r.libraryScreen
+		if s == nil || s.query != "Beta" || s.pending || s.loading != nil ||
+			s.indexErr != nil || s.results.err != nil {
+			return false
+		}
+		if len(s.results.books) != 1 || s.results.books[0].Metadata.Title != "Beta Cache Book" {
+			return false
+		}
+		return strings.Contains(realGUIFrameText(g, libraryResultsView), "Beta Cache Book")
+	})
+	searchedB := snapshot("restored beta searched")
+	if searchedB.status != statusB {
+		t.Fatalf("searched beta status = %+v, want retained %+v", searchedB.status, statusB)
+	}
+	if searchedB.indexErr != nil || searchedB.resultsErr != nil || searchedB.loading || searchedB.pending ||
+		len(searchedB.bookTitles) != 1 || searchedB.bookTitles[0] != "Beta Cache Book" {
+		t.Fatalf("restored beta search state = %+v, want one Beta Cache Book result", searchedB)
+	}
+	if !strings.Contains(searchedB.paneText, "Beta Cache Book") || strings.Contains(searchedB.paneText, "Loading") {
+		t.Fatalf("restored beta search results pane = %q, want matching book and no loading", searchedB.paneText)
+	}
+	closeScreen("close restored beta")
+}
+
 func openTestPTY(columns, rows int) (*os.File, *os.File, error) {
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {

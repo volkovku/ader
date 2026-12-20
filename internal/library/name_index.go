@@ -154,7 +154,7 @@ func (directory *Directory) searchNames(ctx context.Context, query string, serie
 	if len(parsed.terms) == 0 {
 		return nil, ctx.Err()
 	}
-	index, err := directory.acquireIndex(ctx, false, nil)
+	index, err := directory.acquireIndex(ctx, directoryIndexLazy, nil)
 	if err != nil {
 		return nil, err
 	}

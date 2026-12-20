@@ -12,6 +12,7 @@ import (
 	"ader/internal/book"
 	"ader/internal/bookfile"
 	"ader/internal/history"
+	"ader/internal/library"
 	"ader/internal/piper"
 	"ader/internal/tts"
 
@@ -26,6 +27,7 @@ type reader struct {
 	session                         *history.Session
 	opener                          bookDialog
 	libraryScreen                   *libraryScreen
+	libraryDirectories              map[string]*library.Directory
 	chapters                        []chapterEntry
 	subheadingColor, quotationColor gocui.Attribute
 	pageForeground                  gocui.Attribute

@@ -17,6 +17,7 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | Book result count and scroll indicator | [Library result count and scroll](library-result-count-scroll.md) |
 | Library indexing and centered loading indicator on open | [Library loading](library-loading.md) |
 | INPX reading and indexing percentages with loading highlight | [INPX loading progress](library-loading-progress.md) |
+| Session-only INPX index reuse and content-hash invalidation | [INPX index cache](library-inpx-cache.md) |
 | Indexed library search and typo tolerance | [Library fuzzy search](library-fuzzy-search.md) |
 | Word-level library matching and relevance | [Word-level library search](library-word-search.md) |
 | Author and series search and book lookup | [Library author and series lookup](library-author-series.md) |

@@ -873,7 +873,7 @@ func TestTC02_LibraryResultCountCancellationAndLegacySignatures(t *testing.T) {
 			}
 		}
 
-		index, err := dir.acquireIndex(ctx, false, nil)
+		index, err := dir.acquireIndex(ctx, directoryIndexLazy, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ const (
 	inpxSchemaLimit          = 64 * 1024
 	inpxLineLimit            = 1 << 20
 	inpxWindowsNameUnitLimit = 32766
+	inpxHashBufferSize       = 64 * 1024
 )
 
 var (
@@ -256,13 +258,176 @@ func (r contextReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
-func readINPXCatalog(ctx context.Context, root, filename string, readBytes func(int)) ([]inpxEntry, int, error) {
+type inpxExtentReaderAt struct {
+	reader  io.ReaderAt
+	size    int64
+	readErr error
+}
+
+func (r *inpxExtentReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, fmt.Errorf("read INPX content at negative offset %d", off)
+	}
+	if off >= r.size {
+		return 0, io.EOF
+	}
+	bounded := false
+	if remaining := r.size - off; int64(len(p)) > remaining {
+		p = p[:int(remaining)]
+		bounded = true
+	}
+	n, err := r.reader.ReadAt(p, off)
+	if n > len(p) {
+		n = len(p)
+	}
+	if n < len(p) {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		if r.readErr == nil {
+			r.readErr = err
+		}
+		return n, err
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		if r.readErr == nil {
+			r.readErr = err
+		}
+		return n, err
+	}
+	if bounded {
+		return n, io.EOF
+	}
+	return n, err
+}
+
+type inpxDigest [sha256.Size]byte
+
+func hashINPXCatalog(ctx context.Context, file *os.File, size int64, buffer []byte) (inpxDigest, error) {
+	if err := ctx.Err(); err != nil {
+		return inpxDigest{}, err
+	}
+	if size < 0 {
+		return inpxDigest{}, fmt.Errorf("invalid INPX size %d", size)
+	}
+	scratch := buffer
+	if len(scratch) == 0 {
+		scratch = make([]byte, inpxHashBufferSize)
+	}
+	hash := sha256.New()
+	var offset int64
+	remaining := size
+	for remaining > 0 {
+		if err := ctx.Err(); err != nil {
+			return inpxDigest{}, err
+		}
+		chunk := scratch
+		if int64(len(chunk)) > remaining {
+			chunk = chunk[:int(remaining)]
+		}
+		n, err := file.ReadAt(chunk, offset)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return inpxDigest{}, ctxErr
+		}
+		if n > 0 {
+			_, _ = hash.Write(chunk[:n])
+			offset += int64(n)
+			remaining -= int64(n)
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) && remaining == 0 {
+				break
+			}
+			return inpxDigest{}, err
+		}
+		if n == 0 {
+			return inpxDigest{}, io.ErrUnexpectedEOF
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return inpxDigest{}, err
+	}
+	var digest inpxDigest
+	hash.Sum(digest[:0])
+	return digest, nil
+}
+
+func (directory *Directory) matchesINPX(ctx context.Context, files []string, hashes map[string]inpxDigest, buffer []byte) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if len(files) == 0 || len(hashes) == 0 || len(files) != len(hashes) {
+		return false, nil
+	}
+	for _, filename := range files {
+		if _, found := hashes[filename]; !found {
+			return false, nil
+		}
+	}
+	for _, filename := range files {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		file, size, err := openINPXCatalog(ctx, directory.root, filename)
+		if contextErr := ctx.Err(); contextErr != nil {
+			if file != nil {
+				file.Close()
+			}
+			return false, contextErr
+		}
+		if err != nil {
+			return false, nil
+		}
+		digest, hashErr := hashINPXCatalog(ctx, file, size, buffer)
+		closeErr := file.Close()
+		if contextErr := ctx.Err(); contextErr != nil {
+			return false, contextErr
+		}
+		if hashErr != nil {
+			if errors.Is(hashErr, context.Canceled) || errors.Is(hashErr, context.DeadlineExceeded) {
+				return false, hashErr
+			}
+			return false, nil
+		}
+		if closeErr != nil {
+			return false, nil
+		}
+		if digest != hashes[filename] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func readINPXCatalog(ctx context.Context, root, filename string, readBytes func(int), buffer []byte) (entries []inpxEntry, skipped int, digest inpxDigest, hashed bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, inpxDigest{}, false, err
+	}
 	file, size, err := openINPXCatalog(ctx, root, filename)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, inpxDigest{}, false, err
 	}
 	defer file.Close()
-	return readINPXReader(ctx, file, size, readBytes)
+	digest, err = hashINPXCatalog(ctx, file, size, buffer)
+	if err != nil {
+		return nil, 0, inpxDigest{}, false, err
+	}
+	hashed = true
+	reader := &inpxExtentReaderAt{reader: file, size: size}
+	entries, skipped, err = readINPXReader(ctx, reader, size, readBytes)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, 0, digest, true, err
+		}
+		if reader.readErr != nil {
+			return nil, 0, inpxDigest{}, false, err
+		}
+		return nil, 0, digest, true, err
+	}
+	if reader.readErr != nil {
+		return nil, 0, inpxDigest{}, false, reader.readErr
+	}
+	return entries, skipped, digest, true, nil
 }
 
 func readINPXReader(ctx context.Context, reader io.ReaderAt, size int64, readBytes func(int)) ([]inpxEntry, int, error) {
@@ -775,9 +940,11 @@ func inpxMissingVolumesError(root, firstPath, secondPath, member string, err err
 	}
 }
 
-func (directory *Directory) scanINPX(ctx context.Context, files []string, index *directoryIndex, report func(IndexProgress)) error {
+func (directory *Directory) scanINPX(ctx context.Context, files []string, index *directoryIndex, report func(IndexProgress), buffer []byte) error {
 	var failures []error
 	readable := 0
+	hashes := make(map[string]inpxDigest, len(files))
+	complete := true
 	var budgets []float64
 	var total float64
 	if report != nil {
@@ -829,7 +996,7 @@ func (directory *Directory) scanINPX(ctx context.Context, files []string, index 
 				reportPercent(min(99, int(100*(base+used)/total)))
 			}
 		}
-		entries, skipped, err := readINPXCatalog(ctx, directory.root, filename, readBytes)
+		entries, skipped, digest, hashed, err := readINPXCatalog(ctx, directory.root, filename, readBytes, buffer)
 		if contextErr := ctx.Err(); contextErr != nil {
 			return contextErr
 		}
@@ -839,7 +1006,17 @@ func (directory *Directory) scanINPX(ctx context.Context, files []string, index 
 			}
 			index.status.SkippedINPXFiles++
 			failures = append(failures, fmt.Errorf("%s: %w", filename, err))
+			if hashed {
+				hashes[filename] = digest
+			} else {
+				complete = false
+			}
 		} else {
+			if hashed {
+				hashes[filename] = digest
+			} else {
+				complete = false
+			}
 			readable++
 			index.status.SkippedINPXRows += skipped
 			for _, entry := range entries {
@@ -869,6 +1046,11 @@ func (directory *Directory) scanINPX(ctx context.Context, files []string, index 
 		return fmt.Errorf("%w: %w", ErrInvalidINPX, errors.Join(failures...))
 	}
 	index.status.INPX = true
+	if complete && len(hashes) == len(files) {
+		index.inpxHashes = hashes
+	} else {
+		index.inpxHashes = nil
+	}
 	if report != nil {
 		if err := ctx.Err(); err != nil {
 			return err

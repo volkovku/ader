@@ -471,10 +471,14 @@ func (r *reader) openLibraryScreen(g *gocui.Gui) error {
 	}
 	selected := max(0, min(d.librariesList.selected, count-1))
 	entry := d.libraries[selected]
-	directory, err := library.NewDirectory(entry.Path)
-	if err != nil {
-		d.message = err.Error()
-		return nil
+	directory := r.libraryDirectories[entry.Path]
+	if directory == nil {
+		var err error
+		directory, err = library.NewDirectory(entry.Path)
+		if err != nil {
+			d.message = err.Error()
+			return nil
+		}
 	}
 	if g != nil {
 		w, h := g.Size()
@@ -489,7 +493,7 @@ func (r *reader) openLibraryScreen(g *gocui.Gui) error {
 	if g == nil {
 		return nil
 	}
-	s.startIndex(directory.ReindexWithProgress, libraryEnqueue(g))
+	s.startIndex(directory.PrepareWithProgress, libraryEnqueue(g))
 	if err := r.drawLibraryScreen(g, r.activeTheme()); err != nil {
 		s.cancelIndex()
 		r.libraryScreen = nil
@@ -506,6 +510,16 @@ func (r *reader) closeLibraryScreen(g *gocui.Gui) error {
 	s.cancelSearch()
 	s.cancelIndex()
 	s.sortMenu = nil
+	if directory, ok := s.source.(*library.Directory); ok && s.entry.Path != "" {
+		if directory.Status().INPX {
+			if r.libraryDirectories == nil {
+				r.libraryDirectories = make(map[string]*library.Directory)
+			}
+			r.libraryDirectories[s.entry.Path] = directory
+		} else if r.libraryDirectories != nil {
+			delete(r.libraryDirectories, s.entry.Path)
+		}
+	}
 	r.libraryScreen = nil
 	if g == nil {
 		return nil

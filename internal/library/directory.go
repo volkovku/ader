@@ -32,6 +32,14 @@ type Directory struct {
 	indexing chan struct{}
 }
 
+type directoryIndexMode uint8
+
+const (
+	directoryIndexLazy directoryIndexMode = iota
+	directoryIndexRefresh
+	directoryIndexUseINPXCache
+)
+
 type directoryIndex struct {
 	status          IndexStatus
 	entries         []Entry
@@ -39,6 +47,7 @@ type directoryIndex struct {
 	search          *searchIndex
 	titles          *searchIndex
 	authors, series *nameIndex
+	inpxHashes      map[string]inpxDigest
 }
 
 type fileBookReader struct{}
@@ -91,7 +100,7 @@ func (directory *Directory) FindBooks(ctx context.Context, text string, scope Bo
 		if key == "" {
 			return nil, 0, ctx.Err()
 		}
-		index, err := directory.acquireIndex(ctx, false, nil)
+		index, err := directory.acquireIndex(ctx, directoryIndexLazy, nil)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -139,7 +148,7 @@ func (directory *Directory) FindBooks(ctx context.Context, text string, scope Bo
 		if len(parsed.terms) == 0 {
 			return nil, 0, ctx.Err()
 		}
-		index, err := directory.acquireIndex(ctx, false, nil)
+		index, err := directory.acquireIndex(ctx, directoryIndexLazy, nil)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -178,7 +187,7 @@ func (directory *Directory) FindGroupBooks(ctx context.Context, query, name stri
 	if key == "" {
 		return nil, 0, ctx.Err()
 	}
-	index, err := directory.acquireIndex(ctx, false, nil)
+	index, err := directory.acquireIndex(ctx, directoryIndexLazy, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -233,7 +242,7 @@ func (directory *Directory) OpenWithLocation(ctx context.Context, id EntryID) (*
 	if id.Source != directory.id || id.Key == "" {
 		return nil, book.Location{}, notFound()
 	}
-	index, err := directory.acquireIndex(ctx, false, nil)
+	index, err := directory.acquireIndex(ctx, directoryIndexLazy, nil)
 	if err != nil {
 		return nil, book.Location{}, err
 	}
@@ -274,12 +283,17 @@ func (directory *Directory) Open(ctx context.Context, id EntryID) (*book.Book, e
 
 // Reindex refreshes the directory index.
 func (directory *Directory) Reindex(ctx context.Context) error {
-	_, err := directory.acquireIndex(ctx, true, nil)
+	_, err := directory.acquireIndex(ctx, directoryIndexRefresh, nil)
 	return err
 }
 
 func (directory *Directory) ReindexWithProgress(ctx context.Context, report func(IndexProgress)) error {
-	_, err := directory.acquireIndex(ctx, true, report)
+	_, err := directory.acquireIndex(ctx, directoryIndexRefresh, report)
+	return err
+}
+
+func (directory *Directory) PrepareWithProgress(ctx context.Context, report func(IndexProgress)) error {
+	_, err := directory.acquireIndex(ctx, directoryIndexUseINPXCache, report)
 	return err
 }
 
@@ -293,14 +307,14 @@ func (directory *Directory) Status() IndexStatus {
 	return directory.index.status
 }
 
-func (directory *Directory) acquireIndex(ctx context.Context, refresh bool, report func(IndexProgress)) (*directoryIndex, error) {
+func (directory *Directory) acquireIndex(ctx context.Context, mode directoryIndexMode, report func(IndexProgress)) (*directoryIndex, error) {
 	for {
 		directory.mu.Lock()
 		if err := ctx.Err(); err != nil {
 			directory.mu.Unlock()
 			return nil, err
 		}
-		if !refresh && directory.index != nil {
+		if mode == directoryIndexLazy && directory.index != nil {
 			index := directory.index
 			directory.mu.Unlock()
 			return index, nil
@@ -315,15 +329,20 @@ func (directory *Directory) acquireIndex(ctx context.Context, refresh bool, repo
 			}
 		}
 		directory.indexing = make(chan struct{})
+		var cached *directoryIndex
+		if mode == directoryIndexUseINPXCache {
+			cached = directory.index
+		}
 		directory.mu.Unlock()
 
-		index, err := directory.scan(ctx, report)
+		index, err := directory.scan(ctx, cached, report)
 
 		directory.mu.Lock()
 		if contextErr := ctx.Err(); contextErr != nil {
 			err = contextErr
 		}
-		if err == nil {
+		hit := err == nil && cached != nil && index == cached
+		if err == nil && !hit {
 			index.status.IndexedAt = time.Now().UTC()
 			directory.index = index
 		}
@@ -333,14 +352,14 @@ func (directory *Directory) acquireIndex(ctx context.Context, refresh bool, repo
 		if err != nil {
 			return nil, err
 		}
-		if report != nil && index.status.INPX {
+		if !hit && report != nil && index.status.INPX {
 			report(IndexProgress{Stage: IndexBuilding, Percent: 100})
 		}
 		return index, nil
 	}
 }
 
-func (directory *Directory) scan(ctx context.Context, report func(IndexProgress)) (*directoryIndex, error) {
+func (directory *Directory) scan(ctx context.Context, cached *directoryIndex, report func(IndexProgress)) (*directoryIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -368,11 +387,26 @@ func (directory *Directory) scan(ctx context.Context, report func(IndexProgress)
 			inpxFiles = append(inpxFiles, entry.Name())
 		}
 	}
+	slices.Sort(inpxFiles)
+
+	var buffer []byte
+	if len(inpxFiles) != 0 {
+		buffer = make([]byte, inpxHashBufferSize)
+		if cached != nil && cached.status.INPX && cached.inpxHashes != nil {
+			matched, err := directory.matchesINPX(ctx, inpxFiles, cached.inpxHashes, buffer)
+			if err != nil {
+				return nil, err
+			}
+			if matched {
+				return cached, nil
+			}
+		}
+	}
 
 	index := &directoryIndex{keys: make(map[string]bool)}
 	span := indexBuildSpan{}
 	if len(inpxFiles) != 0 {
-		if err := directory.scanINPX(ctx, inpxFiles, index, report); err != nil {
+		if err := directory.scanINPX(ctx, inpxFiles, index, report, buffer); err != nil {
 			return nil, err
 		}
 		if report != nil && len(index.entries) > 0 {
