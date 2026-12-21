@@ -20,7 +20,49 @@ Guidance for AI coding agents working on this repository.
 * `roles/dev.md` — Go Software Implementation Sub-Agent.
 * `roles/reviewer.md` — Independent Go Code Reviewer.
 
-## Run the Pipeline in OMP
+## Choose the Workflow
+
+Use [Fast mode](#fast-mode) by default when the expected behavior is clear and
+the change is local to an existing capability, including its direct callers
+and tests. Examples: documentation, an internal refactor, a localized bug fix,
+or moving an existing UI control without changing its underlying behavior.
+
+Use the [full pipeline](#code-flow-strict-multi-agent-tdd-pipeline) if the user
+requests it or the change introduces a new feature across subsystems, changes a
+public contract, format or parser, changes persistent data or its meaning,
+changes an access-control boundary, or introduces a new asynchronous lifecycle.
+If a Fast task grows beyond its eligibility, switch to the full pipeline before
+making the broader change.
+
+## Fast Mode
+
+1. State the expected outcome, relevant edge cases, and what stays unchanged
+   in a short acceptance checklist. Use the existing specs and conventions;
+   ask only about material choices they do not resolve. An unambiguous user
+   request is enough to start. Update the relevant existing spec when its
+   documented behavior changes; do not create a new spec just to record the
+   checklist.
+2. The main session is the single implementer and may update the relevant
+   implementation and tests. Do not invoke separate `contract`, `qa`, or `dev`
+   stages. Reuse existing code and fixtures. Add a focused regression test when
+   needed; prefer unit tests for logic and use an existing PTY harness for
+   behavior that depends on real terminal input or rendering. This mode does not
+   change any named agent's permissions or disable the Dev test guard.
+3. Verify after the last edit. For a Go refactor, use the project's static
+   check or compilation. For a behavior change, run the focused tests that
+   cover the change, its affected callers, and requested edge cases. Verify
+   changed TUI interactions in a PTY; use `-race` for changes that affect
+   concurrent behavior. Run the full suite only when no narrower check covers
+   the change or the user requests it. For documentation-only changes, check
+   the affected guidance and references, not the Go suite.
+4. Require one independent read-only review if the change affects keyboard
+   routing, focus, or interaction with existing asynchronous work. Give the
+   reviewer the acceptance checklist, relevant existing specs, and affected
+   files; the checklist replaces the new feature spec for this review. Resolve
+   blocking findings and rerun the affected checks before delivery. Report the
+   checks that ran and their results.
+
+## Run the Full Pipeline in OMP
 
 Run `omp` from the repository root in an interactive session. OMP uses the
 project model in `.omp/config.yml` for the Analyst and discovers the four
@@ -43,14 +85,15 @@ on a different model and blocks a subagent launch when its assigned model is
 unavailable. Pause and report any model error before proceeding to the next stage.
 
 The `dev` agent runs the race suite with a read-only checkout. This requires
-Linux, Bubblewrap, and Go dependencies cached by the earlier stages. Only
-`qa` may change the tests.
+Linux, Bubblewrap, and Go dependencies cached by the earlier stages. In the
+full pipeline, only `qa` may change the tests.
 
 ---
 
 ## Code Flow (Strict Multi-Agent TDD Pipeline)
 
-All changes MUST follow this sequential pipeline. Never skip stages or combine isolated roles into one context.
+Changes assigned to the full pipeline MUST follow these stages in order. Never
+skip stages or combine isolated roles into one context.
 
 ### 1. Specification & Human Confirmation (`Analyst` — `GPT-6.2-Sol xhigh`)
 * **Role Prompt:** `roles/analyst.md`
@@ -99,7 +142,7 @@ All changes MUST follow this sequential pipeline. Never skip stages or combine i
 
 ---
 
-## File Permissions Matrix
+## File Permissions Matrix (Full Pipeline)
 
 | Path / Pattern | Analyst | Contract | QA | Dev | Reviewer |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -107,10 +150,10 @@ All changes MUST follow this sequential pipeline. Never skip stages or combine i
 | `specs/*.md` | **Write** | Read-Only | Read-Only | Read-Only | Read-Only |
 | Contracts / Interfaces / Errors | Forbidden | **Write** | Read-Only | Read-Only | Read-Only |
 | Implementation `.go` files | Forbidden | **Write (Stubs)** | Forbidden | **Write (Impl)** | Read-Only |
-| `*_test.go` | Forbidden | Forbidden | **Write** | Forbidden (Initial) | Read-Only |
+| `*_test.go` | Forbidden | Forbidden | **Write** | Forbidden | Read-Only |
 
-## Final Verification
-Before finishing any task, run:
+## Final Verification (Full Pipeline)
+Before finishing a Go change in the full pipeline, run:
 ```bash
 gofmt -l .
 go vet ./...
