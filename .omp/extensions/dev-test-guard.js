@@ -30,11 +30,32 @@ function isImplementationPath(cwd, path) {
   return true;
 }
 
+const openHeader = "@@:open ";
+const bodyHeaders = new Set(["@@:find", "@@:rep", "@@:repn", "@@:before", "@@:after"]);
+
+function collectEditPaths(patch, paths) {
+  if (typeof patch !== "string" || !patch.startsWith(openHeader)) return false;
+  for (const [, raw] of patch.matchAll(/(?:^|\n)(@@:[^\n]*)/g)) {
+    const header = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (header.startsWith(openHeader)) {
+      paths.add(header.slice(openHeader.length));
+    } else if (!bodyHeaders.has(header)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function checkEdits(toolName, input, cwd) {
-  // OMP derives these paths from the edit payload, including move destinations.
-  const paths = new Set([input.path, ...(toolName !== "write" ? input.paths ?? [] : [])]);
-  paths.delete(undefined);
-  if (!paths.size) return deny("Cannot determine what this edit would change. Dev can only edit Go implementation files.");
+  // Keep runtime-reported destinations and check every @@:open in the raw edit.
+  const reported = toolName === "write" ? [] : input.paths ?? [];
+  const paths = new Set(Array.isArray(reported) ? reported : []);
+  if (input.path !== undefined) paths.add(input.path);
+  if (!Array.isArray(reported) ||
+      (toolName === "edit" && !collectEditPaths(input.input, paths)) ||
+      !paths.size) {
+    return deny("Cannot determine what this edit would change. Dev can only edit Go implementation files.");
+  }
   for (const path of paths) {
     if (!isImplementationPath(cwd, path)) {
       return deny(`Dev cannot write ${JSON.stringify(path)}. Tests and fixtures are read-only; only QA can change them.`);
