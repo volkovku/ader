@@ -109,15 +109,12 @@ func TestNarrationSpaceTogglesPlaybackAndFooter(t *testing.T) {
 			}
 		}
 	}
-	r.opener.active = true
-	r.opener.tab = chaptersTab
-	r.opener.chapters.searching = true
-	r.opener.chapters.query = "two"
+	r.chapterModal = &chapterDialog{searching: true, query: "two"}
 	_ = r.toggleNarrationPause(nil, nil)
 	if playback.Paused() {
-		t.Fatal("book dialog space paused narration")
+		t.Fatal("chapter modal space paused narration")
 	}
-	if got := r.opener.chapters.query; got != "two " {
+	if got := r.chapterModal.query; got != "two " {
 		t.Fatalf("chapter search query = %q, want a trailing space", got)
 	}
 }

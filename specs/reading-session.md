@@ -10,7 +10,7 @@
 | READ-04 | Page numbers have an independent visibility switch and color. Place the number at the bottom left of a left page and bottom right of a right or single page, aligned to the padded text area. Only existing book pages receive numbers. With numbers enabled, measure bottom padding from the number row. With numbers disabled, measure it from the inside of the bottom frame. |
 | READ-05 | Forward and backward move by the number of visible pages and stay within the book. Recalculate wrapping, page count and progress when layout or terminal size changes. Keep the previously visible reading passage on the new current page when reflowing text. |
 | READ-06 | Use gocui for the terminal interface. On startup, apply the last confirmed supported theme from the journal, or Gruvbox Dark if none is saved. Press `t` to open the theme picker, sorted by display name. Up and Down preview the highlighted theme across the reader. Enter confirms and records that theme. Esc restores the theme that was active when the picker opened. |
-| READ-07 | Press `o` with a book open to show the `[Chapters]` tab first in the centered book dialog. Keep the chapter list above the framed `[Preview]`. Use 10 rows for the preview when space permits, including its rounded frame in the theme's focus color. Place the preview's bottom frame immediately above the dialog's bottom frame. At small terminal heights, prioritize the chapter list. Configure the four inner chapter-list margins independently. Each defaults to 1. Measure the top margin from the tab labels. |
+| READ-07 | Press `c` with a book open to show the centered [chapter modal](chapter-modal.md). Keep the chapter list above the framed `[Preview]`. Use 10 rows for the preview when space permits, including its rounded frame in the theme's focus color. Place the preview's bottom frame immediately above the modal's bottom frame. At small terminal heights, prioritize the chapter list. Configure the four inner chapter-list margins independently. Each defaults to 1. Measure the top margin from the top frame. |
 | READ-08 | List chapter titles in reading order with dotted leaders and right-aligned starting page numbers from the current reading layout. Keep the highlighted entry visible as Up and Down change the selection. Keep the last interior row for the chapter-list footer. Show ↑ and ↓ at the right edge when more entries are available above or below. Preview the selected chapter from its heading using the active book theme and the preview pane's available text area. Leave exactly one blank row between the preview's top frame and the chapter heading. |
 | READ-09 | Press `/` to enter a case-insensitive regular expression. Enter runs the search forward from the selection with wraparound. `n` repeats forward and `N` repeats backward. Report an invalid pattern or no match in the list pane. With the search prompt closed, Enter opens the selected chapter's page. Esc dismisses the dialog and keeps the previous reading position. Left-align `Enter - Select` and `Esc - Close` in the bottom frame. |
 | READ-10 | Append an event when a book opens and when the reader turns a page or selects a chapter. Reopening the same book path restores its last saved text position in the current pagination. A resize or layout change keeps the saved position and adds no event. |
@@ -22,9 +22,10 @@
 | `l` | Toggle single page and spread |
 | `t` | Open the theme picker |
 | `o` | Open the book dialog on its first available tab |
+| `c` | Open Chapters when a book is open |
 | `s` | Start or stop reading the visible text aloud when a [Piper voice](speech-planning.md) is configured |
 | `Space` | Pause or resume narration |
-| `?` | Open or close the shortcut list for the reader, active book tab, chapter search or theme picker |
+| `?` | Open or close the shortcut list for the reader, Chapters, chapter search, active book tab or theme picker |
 | `q` or Ctrl+C | Quit |
 
 ## Reading history
@@ -51,7 +52,7 @@ When a new record would grow the journal beyond 1 MB (1,000,000 bytes), replace 
 4. Use a theme with page numbers disabled. Check that their row returns to the text area and that footer progress remains visible. On an odd final spread, the unused right page has no number.
 5. Press `t` and move through the themes. Verify that the page, frame and footer colors change while the reading position stays the same. Press Esc to restore the starting theme. Open the picker again, highlight another theme, and press Enter to record it. Restart Ader and check that the chosen theme is active.
 
-6. Open an FB2 book with several chapters, press `o`, and check that Chapters is the first tab and its list shows dotted leaders and page numbers. Move down and verify that the preview shows the selected heading with one blank row above it. Switch to another tab and back, then press Esc and check that the reader stays on the original page.
+6. Open an FB2 book with several chapters and press `c`. Check that the standalone Chapters window lists dotted leaders and page numbers. Move down and verify that the preview shows the selected heading with one blank row above it. Press Esc and check that the reader stays on the original page. Press `o` and check that the book dialog has no Chapters tab.
 7. Open the dialog again and enter a chapter title or pattern after `/`. The first Enter selects the match and updates the preview. The second opens the page shown beside the title. Change the reading layout and confirm that reopening the dialog uses the new page numbers.
 8. Turn several pages or select a chapter, quit, and launch with no arguments in a terminal with different dimensions. Check that the last opened book appears and the page contains the saved passage. Open a different book and check that it has its own reading position and ID.
 

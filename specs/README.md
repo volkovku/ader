@@ -27,6 +27,7 @@ Ader is a Go terminal book reader built with gocui. This baseline records the pr
 | Author and series search and book lookup | [Library author and series lookup](library-author-series.md) |
 | Search within the selected author or series and restore the originating tab | [Author and series group search](library-group-search.md) |
 | Page layout, navigation and progress | [Reading session](reading-session.md) |
+| Standalone chapter list, preview and search | [Chapter modal](chapter-modal.md) |
 | Typography, pagination and color | [Themes and typesetting](typesetting.md) |
 | Text preparation for speech synthesis | [Speech planning](speech-planning.md) |
 

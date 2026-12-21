@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,36 +10,72 @@ import (
 
 	"ader/internal/book"
 	"ader/internal/history"
+	"ader/internal/library"
 	"github.com/mattn/go-runewidth"
 )
 
 func TestBookDialogTabs(t *testing.T) {
 	for _, tc := range []struct {
-		hasBook, hasRecents, hasLibraries bool
-		want                              []bookTab
+		name                     string
+		hasRecents, hasLibraries bool
+		loaded                   bool
+		want                     []bookTab
 	}{
-		{false, false, false, []bookTab{filesTab}},
-		{false, true, false, []bookTab{recentsTab, filesTab}},
-		{true, false, false, []bookTab{chaptersTab, filesTab}},
-		{true, true, false, []bookTab{chaptersTab, recentsTab, filesTab}},
-		{false, false, true, []bookTab{filesTab, librariesTab}},
-		{false, true, true, []bookTab{recentsTab, filesTab, librariesTab}},
-		{true, false, true, []bookTab{chaptersTab, filesTab, librariesTab}},
-		{true, true, true, []bookTab{chaptersTab, recentsTab, filesTab, librariesTab}},
+		{"files only", false, false, false, []bookTab{filesTab}},
+		{"recents", true, false, false, []bookTab{recentsTab, filesTab}},
+		{"libraries", false, true, false, []bookTab{filesTab, librariesTab}},
+		{"loaded with recents and libraries", true, true, true, []bookTab{recentsTab, filesTab, librariesTab}},
+		{"loaded without extras", false, false, true, []bookTab{filesTab}},
 	} {
-		tabs := availableBookTabs(tc.hasBook, tc.hasRecents, tc.hasLibraries)
-		if !slices.Equal(tabs, tc.want) {
-			t.Fatalf("tabs with book=%t, recents=%t, libraries=%t: got %v, want %v", tc.hasBook, tc.hasRecents, tc.hasLibraries, tabs, tc.want)
-		}
-		dialog := bookDialog{tabs: tabs, tab: tabs[0]}
-		dialog.switchTab(-1)
-		if last := tabs[len(tabs)-1]; dialog.tab != last {
-			t.Fatalf("moving left from %v selected %v, want %v", tabs[0], dialog.tab, last)
-		}
-		dialog.switchTab(1)
-		if dialog.tab != tabs[0] {
-			t.Fatalf("moving right from last tab selected %v, want %v", dialog.tab, tabs[0])
-		}
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			for _, key := range []string{"XDG_STATE_HOME", "XDG_CONFIG_HOME", "HOME", "LOCALAPPDATA", "USERPROFILE"} {
+				t.Setenv(key, home)
+			}
+			dir := t.TempDir()
+			if tc.hasRecents {
+				session, _, err := history.OpenBook(book.Location{Path: filepath.Join(dir, "recent.fb2")}, "Author", "Recent")
+				if err != nil {
+					t.Fatalf("record recent book: %v", err)
+				}
+				if err := session.Close(); err != nil {
+					t.Fatalf("close history session: %v", err)
+				}
+			}
+			var entries []library.RegistryEntry
+			if tc.hasLibraries {
+				entries = []library.RegistryEntry{{Name: "Fixture", Path: filepath.Join(dir, "library")}}
+			}
+			r := reader{
+				workingDir: dir,
+				loaded:     tc.loaded,
+				opener: bookDialog{
+					registry: libraryRegistryStub{list: func(context.Context) ([]library.RegistryEntry, error) {
+						return entries, nil
+					}},
+				},
+			}
+			if err := r.showBookDialog(nil, nil); err != nil {
+				t.Fatalf("showBookDialog: %v", err)
+			}
+			tabs := r.opener.tabs
+			if !slices.Equal(tabs, tc.want) {
+				t.Fatalf("tabs with recents=%t, libraries=%t, loaded=%t: got %v, want %v",
+					tc.hasRecents, tc.hasLibraries, tc.loaded, tabs, tc.want)
+			}
+			if r.opener.tab != tabs[0] {
+				t.Fatalf("opened tab = %v, want first tab %v", r.opener.tab, tabs[0])
+			}
+			r.opener.switchTab(-1)
+			if last := tabs[len(tabs)-1]; r.opener.tab != last {
+				t.Fatalf("moving left from %v selected %v, want %v", tabs[0], r.opener.tab, last)
+			}
+			r.opener.switchTab(1)
+			if r.opener.tab != tabs[0] {
+				t.Fatalf("moving right from last tab selected %v, want %v", r.opener.tab, tabs[0])
+			}
+		})
 	}
 }
 

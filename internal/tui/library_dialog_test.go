@@ -246,17 +246,10 @@ func TestTC04_FailedWriteCanRetryAndFailedLoadClearsOldEntries(t *testing.T) {
 	}
 }
 
-func TestTC05_ChapterSearchAndIndependentLibraryNavigation(t *testing.T) {
-	r := reader{bookPath: "/book/current.txt", loaded: true}
+func TestTC05_IndependentLibraryNavigation(t *testing.T) {
+	r := reader{}
 	d := &r.opener
-	d.active, d.tab = true, chaptersTab
-	d.chapters.searching = true
-	r.editChapterSearch(nil, 0, 'a', gocui.ModNone)
-	if d.chapters.query != "a" || d.libraryAdd != nil {
-		t.Fatalf("chapter search query = %q, modal = %+v", d.chapters.query, d.libraryAdd)
-	}
-
-	d.tab = filesTab
+	d.active, d.tab = true, filesTab
 	d.beginLibraryAdd()
 	if d.libraryAdd != nil || d.message != "No current directory" {
 		t.Fatalf("missing directory left modal %+v and message %q", d.libraryAdd, d.message)

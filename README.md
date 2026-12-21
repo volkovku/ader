@@ -13,7 +13,7 @@ go build -o ader ./cmd/ader
 ./ader path/to/book.epub
 ```
 
-Run `./ader` without a book path to resume the last book you opened. Press `o` to open the book dialog and switch between Chapters, Recents, File System, and any saved Libraries. Use `./ader -dir path/to/books` to start the file browser in a specific folder.
+Run `./ader` without a book path to resume the last book you opened. Press `o` to open the book dialog and switch between Recents, File System, and any saved Libraries. Use `./ader -dir path/to/books` to start the file browser in a specific folder.
 
 ## Add and search a library
 
@@ -30,7 +30,7 @@ Book results show the title, author, and series and number when available. Match
 
 - **Pages:** Read one page at a time or in a two-page spread. Text reflows when you resize the terminal, and Ader keeps your place. It saves your place for each book, including books opened from library archives.
 - **Images:** Covers and illustrations in PNG, JPEG, and GIF display through Kitty Graphics in supported terminals such as Kitty, Ghostty, and WezTerm. In other terminals, including inside tmux, Ader draws them with colored half-blocks.
-- **Chapters:** Open the table of contents for a text preview, or press `/` there to search with a regular expression. The reading progress bar marks where chapters start.
+- **Chapters:** Press `c` while reading to open the table of contents with a text preview. Press `/` in the chapter window to search with a regular expression. The reading progress bar marks where chapters start.
 - **Themes and browsing:** Preview themes before applying them. In File System, `m` switches between author/title and filename labels, `h` goes to your home folder, `Backspace` goes up a folder, and `c` returns to the folder where you launched Ader. Your theme and file label preference are saved locally.
 
 | Key | Action in the reader |
@@ -62,7 +62,7 @@ See the [Piper setup guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/do
 
 ## Try it with Alice
 
-Download the EPUB3 edition of [Alice's Adventures in Wonderland from Project Gutenberg](https://www.gutenberg.org/ebooks/11) and open it with `./ader pg11-images-3.epub`. Look for the cover at the start. Then press `o` to open **Chapters**, press `/`, type `rabbit-hole`, and press `Enter` to find the chapter. Press `Enter` again to start reading it.
+Download the EPUB3 edition of [Alice's Adventures in Wonderland from Project Gutenberg](https://www.gutenberg.org/ebooks/11) and open it with `./ader pg11-images-3.epub`. Look for the cover at the start. Then press `c` to open **Chapters**, press `/`, type `rabbit-hole`, and press `Enter` to find the chapter. Press `Enter` again to start reading it.
 
 ![The cover of Alice's Adventures in Wonderland drawn with colored terminal half-blocks](docs/images/ader-cover.png)
 

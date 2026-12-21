@@ -18,6 +18,140 @@ import (
 
 const previewView = "chapter-preview"
 
+const (
+	chapterView            = "chapters"
+	chapterDialogMinWidth  = 8
+	chapterDialogMinHeight = 7
+)
+
+func (r *reader) openChapterDialog(g *gocui.Gui, _ *gocui.View) error {
+	if g == nil || !r.loaded || r.chapterModal != nil {
+		return nil
+	}
+	if r.opener.active || r.libraryScreen != nil || r.themePicker != nil || r.helpOpen || r.narration.modal() {
+		return nil
+	}
+	w, h := g.Size()
+	if w < chapterDialogMinWidth || h < chapterDialogMinHeight {
+		return nil
+	}
+	d := r.initialChapterDialog()
+	r.chapterModal = &d
+	if err := r.drawChapterDialog(g, r.activeTheme()); err != nil {
+		r.chapterModal = nil
+		return err
+	}
+	_, err := g.SetCurrentView(chapterView)
+	return err
+}
+
+func (r *reader) closeChapterDialog(g *gocui.Gui) error {
+	if r.chapterModal == nil {
+		return nil
+	}
+	r.chapterModal = nil
+	if g == nil {
+		r.helpOpen = false
+		return nil
+	}
+	if r.helpOpen {
+		r.helpOpen = false
+		if err := deleteDialogPane(g, helpView); err != nil {
+			return err
+		}
+	}
+	if _, err := g.SetCurrentView("status"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	if err := deleteDialogPane(g, previewView); err != nil {
+		return err
+	}
+	if err := deleteDialogPane(g, chapterView); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r *reader) bindChapterDialog(g *gocui.Gui) error {
+	for _, binding := range []struct {
+		key     any
+		handler func(*gocui.Gui, *gocui.View) error
+	}{
+		{gocui.KeyEsc, func(g *gocui.Gui, _ *gocui.View) error {
+			if r.helpOpen {
+				return r.closeHelp(g, nil)
+			}
+			return r.closeChapterDialog(g)
+		}},
+		{gocui.KeyEnter, func(g *gocui.Gui, _ *gocui.View) error {
+			if r.helpOpen {
+				return nil
+			}
+			return r.selectChapter(g)
+		}},
+		{gocui.KeyArrowUp, func(*gocui.Gui, *gocui.View) error {
+			if !r.helpOpen {
+				r.moveChapter(-1)
+			}
+			return nil
+		}},
+		{gocui.KeyArrowDown, func(*gocui.Gui, *gocui.View) error {
+			if !r.helpOpen {
+				r.moveChapter(1)
+			}
+			return nil
+		}},
+		{gocui.KeyBackspace, func(_ *gocui.Gui, v *gocui.View) error {
+			r.editChapterSearch(v, gocui.KeyBackspace, 0, gocui.ModNone)
+			return nil
+		}},
+		{gocui.KeyBackspace2, func(_ *gocui.Gui, v *gocui.View) error {
+			r.editChapterSearch(v, gocui.KeyBackspace2, 0, gocui.ModNone)
+			return nil
+		}},
+	} {
+		if err := g.SetKeybinding(chapterView, binding.key, gocui.ModNone, binding.handler); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *reader) drawChapterDialog(g *gocui.Gui, theme Theme) error {
+	if r.chapterModal == nil || g == nil {
+		return nil
+	}
+	w, h := g.Size()
+	width, height := min(w, 88), min(h, max(8, h*3/4))
+	x, y := (w-width)/2, (h-height)/2
+	footer := " Enter - Select │ / Search │ Esc - Close "
+	view, err := dialogPane(g, chapterView, "[Chapters]", footer,
+		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	if err != nil {
+		return err
+	}
+	view.Editable = true
+	view.Editor = gocui.EditorFunc(r.editChapterSearch)
+	if _, err := g.SetCurrentView(chapterView); err != nil {
+		return err
+	}
+	interiorRows := height - 2
+	previewHeight := min(10, interiorRows-2)
+	if len(r.chapters) == 0 || previewHeight < 4 {
+		r.drawChapterList(view, interiorRows, theme.ChapterListPadding)
+		return deleteDialogPane(g, previewView)
+	}
+	r.drawChapterList(view, interiorRows-previewHeight, theme.ChapterListPadding)
+	preview, err := dialogPane(g, previewView, "[Preview]", "",
+		x+1, y+height-1-previewHeight, width-2, previewHeight,
+		theme.PageText, theme.PageBackground, theme.FocusColor)
+	if err != nil {
+		return err
+	}
+	r.drawChapterPreview(preview, theme)
+	return nil
+}
+
 type chapterEntry struct {
 	title          string
 	source, offset int
@@ -127,7 +261,10 @@ func (r *reader) initialChapterDialog() chapterDialog {
 }
 
 func (r *reader) selectChapter(g *gocui.Gui) error {
-	d := &r.opener.chapters
+	d := r.chapterModal
+	if d == nil {
+		return nil
+	}
 	if d.searching {
 		d.searching = false
 		if d.query != "" || d.pattern == nil {
@@ -149,12 +286,12 @@ func (r *reader) selectChapter(g *gocui.Gui) error {
 	if err := r.goToPage(r.pageAtPosition(position), position); err != nil {
 		return err
 	}
-	return r.closeBookDialog(g)
+	return r.closeChapterDialog(g)
 }
 
 func (r *reader) moveChapter(step int) {
-	d := &r.opener.chapters
-	if !d.searching && len(r.chapters) > 0 {
+	d := r.chapterModal
+	if d != nil && !d.searching && len(r.chapters) > 0 {
 		d.selected = min(max(0, d.selected+step), len(r.chapters)-1)
 		d.message = ""
 	}
@@ -164,7 +301,10 @@ func (r *reader) editChapterSearch(_ *gocui.View, key gocui.Key, ch rune, _ gocu
 	if r.helpOpen {
 		return
 	}
-	d := &r.opener.chapters
+	d := r.chapterModal
+	if d == nil {
+		return
+	}
 	if d.searching {
 		switch {
 		case key == gocui.KeyBackspace || key == gocui.KeyBackspace2:
@@ -188,8 +328,8 @@ func (r *reader) editChapterSearch(_ *gocui.View, key gocui.Key, ch rune, _ gocu
 }
 
 func (r *reader) drawChapterPreview(preview *gocui.View, theme Theme) {
-	d := &r.opener.chapters
-	if len(r.chapters) == 0 {
+	d := r.chapterModal
+	if d == nil || len(r.chapters) == 0 {
 		return
 	}
 	pw, ph := preview.Size()
@@ -249,7 +389,10 @@ func dialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg
 }
 
 func (r *reader) drawChapterList(v *gocui.View, h int, padding Padding) {
-	d := &r.opener.chapters
+	d := r.chapterModal
+	if d == nil {
+		return
+	}
 	w, _ := v.Size()
 	padding = padding.fit(w, h-1)
 	width := w - padding.Left - padding.Right
@@ -291,8 +434,11 @@ func (r *reader) drawChapterList(v *gocui.View, h int, padding Padding) {
 	footerWidth := w - runewidth.StringWidth(indicators)
 	footerLeft := min(padding.Left, footerWidth)
 	promptWidth := min(width, footerWidth-footerLeft)
-	prompt = runewidth.Truncate(prompt, promptWidth, "")
-	footer := runewidth.FillRight(strings.Repeat(" ", footerLeft)+prompt, footerWidth) + indicators
+	display := prompt
+	if runewidth.StringWidth(display) > promptWidth {
+		display = runewidth.Truncate(display, promptWidth, "")
+	}
+	footer := runewidth.FillRight(strings.Repeat(" ", footerLeft)+display, footerWidth) + indicators
 	fmt.Fprint(v, paneCells(footer))
 }
 

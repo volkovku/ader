@@ -24,8 +24,7 @@ const openView = "open-book"
 type bookTab int
 
 const (
-	chaptersTab bookTab = iota
-	recentsTab
+	recentsTab bookTab = iota
 	filesTab
 	librariesTab
 )
@@ -45,7 +44,6 @@ type bookDialog struct {
 	active        bool
 	tab           bookTab
 	tabs          []bookTab
-	chapters      chapterDialog
 	recents       []history.RecentBook
 	files         []fileEntry
 	recentsList   openList
@@ -72,10 +70,13 @@ func (r *reader) readerKey(ch rune, handler func(*gocui.Gui, *gocui.View) error)
 		if r.themePicker != nil || r.helpOpen {
 			return nil
 		}
-		if r.opener.active {
-			if r.opener.tab == chaptersTab && r.opener.chapters.searching {
-				r.opener.chapters.query += string(ch)
+		if r.chapterModal != nil {
+			if r.chapterModal.searching {
+				r.chapterModal.query += string(ch)
 			}
+			return nil
+		}
+		if r.opener.active {
 			return nil
 		}
 		return handler(g, v)
@@ -105,13 +106,12 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 				d.switchTab(step)
 				r.refreshBookTab()
 			case 'a', 'c', 'h', 'm':
-				if d.tab == chaptersTab && d.chapters.searching {
-					d.chapters.query += string(key.(rune))
-				} else if key == 'a' {
+				if key == 'a' {
 					d.beginLibraryAdd()
 					// gocui can dispatch another key before running the layout.
 					return r.drawLibraryAdd(g, r.activeTheme())
-				} else if key == 'c' {
+				}
+				if key == 'c' {
 					d.tab = filesTab
 					d.browse(r.workingDir)
 				} else if d.tab == filesTab && key == 'm' {
@@ -125,9 +125,7 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 					d.browse(home)
 				}
 			case gocui.KeyBackspace, gocui.KeyBackspace2:
-				if d.tab == chaptersTab {
-					r.editChapterSearch(nil, key.(gocui.Key), 0, gocui.ModNone)
-				} else if parent := filepath.Dir(d.dir); d.tab == filesTab && d.dir != "" && parent != d.dir {
+				if parent := filepath.Dir(d.dir); d.tab == filesTab && d.dir != "" && parent != d.dir {
 					d.browse(parent)
 				}
 			case gocui.KeyArrowUp, gocui.KeyArrowDown:
@@ -135,15 +133,8 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 				if key == gocui.KeyArrowUp {
 					step = -1
 				}
-				if d.tab == chaptersTab {
-					r.moveChapter(step)
-				} else {
-					d.move(step)
-				}
+				d.move(step)
 			case gocui.KeyEnter:
-				if d.tab == chaptersTab {
-					return r.selectChapter(g)
-				}
 				return r.selectBook(g)
 			}
 			return nil
@@ -154,16 +145,16 @@ func (r *reader) bindBookDialog(g *gocui.Gui) error {
 	return nil
 }
 
-func (r *reader) showBookDialog(_ *gocui.Gui, _ *gocui.View) error {
+func (r *reader) showBookDialog(g *gocui.Gui, _ *gocui.View) error {
+	if r.chapterModal != nil {
+		return nil
+	}
 	d := &r.opener
 	recents, historyErr := history.Recents()
 	d.recents, d.recentsList = recents, openList{}
 	registryErr := d.loadLibraries()
-	d.tabs = availableBookTabs(r.loaded, len(recents) > 0, len(d.libraries) > 0)
+	d.tabs = availableBookTabs(len(recents) > 0, len(d.libraries) > 0)
 	d.active, d.tab = true, d.tabs[0]
-	if r.loaded {
-		d.chapters = r.initialChapterDialog()
-	}
 	r.refreshBookTab()
 	if d.message == "" {
 		if historyErr != nil {
@@ -172,17 +163,17 @@ func (r *reader) showBookDialog(_ *gocui.Gui, _ *gocui.View) error {
 			d.message = registryErr.Error()
 		}
 	}
-	if d.tab == chaptersTab {
-		d.chapters.message = displayOpenText(d.message)
+	if g != nil {
+		w, h := g.Size()
+		if w >= bookDialogMinWidth && h >= bookDialogMinHeight {
+			return r.drawBookDialog(g, r.activeTheme())
+		}
 	}
 	return nil
 }
 
-func availableBookTabs(hasBook, hasRecents, hasLibraries bool) []bookTab {
+func availableBookTabs(hasRecents, hasLibraries bool) []bookTab {
 	var tabs []bookTab
-	if hasBook {
-		tabs = append(tabs, chaptersTab)
-	}
 	if hasRecents {
 		tabs = append(tabs, recentsTab)
 	}
@@ -426,8 +417,6 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 	x, y := (w-width)/2, (h-height)/2
 	footer := " Tab Switch  Enter Open  c Launch dir"
 	switch d.tab {
-	case chaptersTab:
-		footer = " Enter - Select │ / Search │ Esc - Close │ Tab Switch "
 	case filesTab:
 		add := " a Add library"
 		if width-2 < len(add) {
@@ -449,41 +438,24 @@ func (r *reader) drawBookDialog(g *gocui.Gui, theme Theme) error {
 	if err != nil {
 		return err
 	}
-	view.Editable = d.tab == chaptersTab
-	view.Editor = gocui.EditorFunc(r.editChapterSearch)
 	if _, err := g.SetCurrentView(openView); err != nil {
 		return err
 	}
 	d.drawTabs(view)
 	contentRows := height - 3 // Frame and tabs.
-	if d.tab != chaptersTab {
-		fmt.Fprintln(view, " ")
-		libraryTop := d.librariesList.top
-		d.drawBookList(g, view, contentRows-2, theme.PageBorder)
-		if r.libraryScreen != nil {
-			d.librariesList.top = libraryTop
-		}
-		return deleteDialogPane(g, previewView)
+	fmt.Fprintln(view, " ")
+	libraryTop := d.librariesList.top
+	d.drawBookList(g, view, contentRows-2, theme.PageBorder)
+	if r.libraryScreen != nil {
+		d.librariesList.top = libraryTop
 	}
-	previewHeight := min(10, contentRows-2)
-	if previewHeight < 4 {
-		r.drawChapterList(view, contentRows, theme.ChapterListPadding)
-		return deleteDialogPane(g, previewView)
-	}
-	r.drawChapterList(view, contentRows-previewHeight, theme.ChapterListPadding)
-	preview, err := dialogPane(g, previewView, "[Preview]", "",
-		x+1, y+2+contentRows-previewHeight, width-2, previewHeight, theme.PageText, theme.PageBackground, theme.FocusColor)
-	if err != nil {
-		return err
-	}
-	r.drawChapterPreview(preview, theme)
-	return nil
+	return deleteDialogPane(g, previewView)
 }
 
 func (d *bookDialog) drawTabs(v *gocui.View) {
 	w, _ := v.Size()
 	width := w - 2
-	labels := [...]string{"[Chapters]", "[Recents]", "[File System]", "[Libraries]"}
+	labels := [...]string{"[Recents]", "[File System]", "[Libraries]"}
 	tabs := d.tabs
 	namesWidth := len(tabs) - 1
 	for _, tab := range tabs {

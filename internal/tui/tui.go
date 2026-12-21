@@ -29,6 +29,7 @@ type reader struct {
 	libraryScreen                   *libraryScreen
 	libraryDirectories              map[string]*library.Directory
 	chapters                        []chapterEntry
+	chapterModal                    *chapterDialog
 	subheadingColor, quotationColor gocui.Attribute
 	pageForeground                  gocui.Attribute
 	loaded                          bool
@@ -135,6 +136,9 @@ func (r *reader) bindKeys(g *gocui.Gui) error {
 	if err := r.bindBookDialog(g); err != nil {
 		return err
 	}
+	if err := r.bindChapterDialog(g); err != nil {
+		return err
+	}
 	if err := r.bindLibraryAdd(g); err != nil {
 		return err
 	}
@@ -185,6 +189,7 @@ func (r *reader) bindKeys(g *gocui.Gui) error {
 	}{
 		{gocui.KeyCtrlC, quit},
 		{'o', r.readerKey('o', r.showBookDialog)},
+		{'c', r.readerKey('c', r.openChapterDialog)},
 		{'q', r.readerKey('q', quit)},
 		{'l', r.readerKey('l', r.toggleLayout)},
 		{'t', r.readerKey('t', r.openThemePicker)},
@@ -200,7 +205,7 @@ func (r *reader) bindKeys(g *gocui.Gui) error {
 			step = -1
 		}
 		turn := func(*gocui.Gui, *gocui.View) error {
-			if r.libraryScreen == nil && !r.opener.active && r.themePicker == nil && !r.helpOpen && r.currentPage > 0 {
+			if r.libraryScreen == nil && !r.opener.active && r.themePicker == nil && !r.helpOpen && r.chapterModal == nil && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
 				if next <= r.totalPages && next != r.currentPage {
 					return r.goToPage(next, r.pagePosition(next))
@@ -306,15 +311,23 @@ func (r *reader) layout(g *gocui.Gui) error {
 			return err
 		}
 	}
+	if r.chapterModal != nil && (w < chapterDialogMinWidth || h < chapterDialogMinHeight) {
+		if err := r.closeChapterDialog(g); err != nil {
+			return err
+		}
+	}
 	if r.themePicker != nil && (w < themePickerMinWidth || h < themePickerMinHeight) {
 		if err := r.closeThemePicker(g); err != nil {
 			return err
 		}
 	}
-	if r.helpOpen && !helpFits(w, h) {
+	if r.helpOpen && !r.helpFitsFor(w, h) {
 		if err := r.closeHelp(g, nil); err != nil {
 			return err
 		}
+	}
+	if job := r.narration.job; job != nil {
+		r.attemptNarrationPreview(g, job)
 	}
 	theme := r.activeTheme()
 	g.FgColor, g.BgColor = theme.PageText, theme.Background
@@ -422,6 +435,9 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if err := r.drawBookDialog(g, theme); err != nil {
 		return err
 	}
+	if err := r.drawChapterDialog(g, theme); err != nil {
+		return err
+	}
 	if err := r.drawThemePicker(g, theme); err != nil {
 		return err
 	}
@@ -441,7 +457,7 @@ func (r *reader) layout(g *gocui.Gui) error {
 		return err
 	}
 	if r.graphics != nil {
-		if r.opener.active || r.libraryScreen != nil || r.themePicker != nil || r.helpOpen || r.narration.modal() {
+		if r.opener.active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.helpOpen || r.narration.modal() {
 			placements = nil
 		}
 		r.graphics.show(r.bookPath, w, h, placements, r.images, func(draw func()) {

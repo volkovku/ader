@@ -34,15 +34,19 @@ type narration struct {
 }
 
 type narrationJob struct {
-	cancel          context.CancelFunc
-	download        *narrationDownload
-	spinnerFrame    int
-	playing         bool
-	playback        *piper.Playback
-	previewStyle    gocui.Attribute
-	highlight       tts.Span
-	highlightUpdate uint64
-	phraseOffset    int
+	cancel           context.CancelFunc
+	download         *narrationDownload
+	spinnerFrame     int
+	playing          bool
+	playback         *piper.Playback
+	previewStyle     gocui.Attribute
+	previewReady     bool
+	previewDeferred  bool
+	previewScheduled bool
+	previewDone      <-chan struct{}
+	highlight        tts.Span
+	highlightUpdate  uint64
+	phraseOffset     int
 }
 
 func (job *narrationJob) synthesisMessage() string {
@@ -235,10 +239,13 @@ func (r *reader) toggleNarrationPause(g *gocui.Gui, v *gocui.View) error {
 		modal.edit(gocui.KeySpace, 0)
 		return nil
 	}
-	if r.opener.active {
-		if r.opener.tab == chaptersTab && !r.narration.modal() {
+	if r.chapterModal != nil {
+		if !r.helpOpen && !r.narration.modal() {
 			r.editChapterSearch(v, gocui.KeySpace, 0, gocui.ModNone)
 		}
+		return nil
+	}
+	if r.opener.active {
 		return nil
 	}
 	job := r.narration.job
@@ -259,7 +266,7 @@ func (r *reader) narrationOptions() tts.Options {
 
 func (r *reader) seekNarration(g *gocui.Gui, step int) error {
 	job := r.narration.job
-	if job == nil || job.download != nil || r.opener.active || r.helpOpen || r.themePicker != nil {
+	if job == nil || job.download != nil || r.opener.active || r.chapterModal != nil || r.helpOpen || r.themePicker != nil {
 		return nil
 	}
 	phrase, ok := narrationPhrase(r.sourceLines, job.phraseOffset, step, r.narrationOptions())
@@ -283,6 +290,7 @@ func (r *reader) previewNarration(g *gocui.Gui, phrase tts.Span) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &narrationJob{
 		cancel: cancel, phraseOffset: phrase.Start, highlight: phrase, previewStyle: gocui.AttrReverse,
+		previewDone: ctx.Done(),
 	}
 	n.job = job
 
@@ -308,15 +316,80 @@ func (r *reader) previewNarration(g *gocui.Gui, phrase tts.Span) {
 			return
 		case <-timer.C:
 		}
-		g.Update(func(g *gocui.Gui) error {
+		g.Update(func(*gocui.Gui) error {
 			if n.job == job {
-				n.stop()
-				_, rowStart := narrationSourceRow(r.sourceLines, phrase.Start)
-				r.startNarration(g, rowStart, phrase.Start)
+				job.previewReady = true
 			}
 			return nil
 		})
 	}()
+}
+
+func (r *reader) narrationPreviewEligible() bool {
+	return r.chapterModal == nil && !r.opener.active && r.opener.libraryAdd == nil &&
+		r.libraryScreen == nil && r.themePicker == nil && !r.helpOpen && !r.narration.modal()
+}
+
+func (r *reader) attemptNarrationPreview(g *gocui.Gui, job *narrationJob) {
+	n := &r.narration
+	if g == nil || n.job != job || !job.previewReady || job.previewStyle == 0 {
+		return
+	}
+	if !r.narrationPreviewEligible() {
+		job.previewDeferred = true
+		return
+	}
+	if job.previewDeferred {
+		r.scheduleNarrationPreview(g, job)
+		return
+	}
+	r.startNarrationPreview(g, job)
+}
+
+func (r *reader) scheduleNarrationPreview(g *gocui.Gui, job *narrationJob) {
+	if job.previewScheduled {
+		return
+	}
+	job.previewScheduled = true
+	n := &r.narration
+	n.workers.Add(1)
+	go func() {
+		defer n.workers.Done()
+		timer := time.NewTimer(narrationSelectionFade)
+		defer timer.Stop()
+		select {
+		case <-job.previewDone:
+			return
+		case <-timer.C:
+		}
+		g.Update(func(*gocui.Gui) error {
+			if n.job != job {
+				return nil
+			}
+			job.previewScheduled = false
+			if !job.previewReady || job.previewStyle == 0 || !r.narrationPreviewEligible() {
+				if job.previewReady && job.previewStyle != 0 {
+					job.previewDeferred = true
+				}
+				return nil
+			}
+			r.startNarrationPreview(g, job)
+			return nil
+		})
+	}()
+}
+
+func (r *reader) startNarrationPreview(g *gocui.Gui, job *narrationJob) {
+	n := &r.narration
+	if g == nil || n.job != job || !job.previewReady || job.previewStyle == 0 || !r.narrationPreviewEligible() {
+		return
+	}
+	job.previewScheduled = false
+	job.previewReady, job.previewDeferred = false, false
+	phrase := job.highlight
+	n.stop()
+	_, rowStart := narrationSourceRow(r.sourceLines, phrase.Start)
+	r.startNarration(g, rowStart, phrase.Start)
 }
 
 func (r *reader) startNarration(g *gocui.Gui, rowOffset, phraseOffset int) {
