@@ -164,7 +164,7 @@ func (r *reader) helpContentLayoutForWidth(width int) helpContentLayout {
 	}
 	var keys []string
 	if r.loaded {
-		keys = append(keys, "j / → / PgDn    Next page or spread", "k / ← / PgUp    Previous page or spread", "c               Open chapters")
+		keys = append(keys, "j / → / PgDn    Next page or spread", "k / ← / PgUp    Previous page or spread", "c               Open chapters", "v               Select visible text")
 		if r.narration.engine.Available() {
 			keys = append(keys, "s               Read aloud / stop", "Space           Pause / resume speech", "Tab / Shift+Tab Next / previous phrase")
 		}

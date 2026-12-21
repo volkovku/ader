@@ -25,6 +25,99 @@ func TestPaginateAndResize(t *testing.T) {
 	}
 }
 
+func TestWrapKeepsSelectionGraphemesIntact(t *testing.T) {
+	for _, tc := range []struct {
+		name, text            string
+		first, second         string
+		width, boundaryColumn int
+		chapter               bool
+	}{
+		{"combining mark", "abce\u0301z", "abc", "e\u0301z", 4, 2, false},
+		{"space with combining mark", "ab \u0301c", "ab", " \u0301c", 3, 2, false},
+		{"wide joined emoji", "ab👩‍💻z", "ab", "👩‍💻z", 6, 5, false},
+		{"joined emoji in chapter", "ab👩‍💻z", "ab", "👩‍💻z", 8, 5, true},
+		{"space with combining mark in chapter", "ab \u0301c", "ab", " \u0301c", 4, 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := reader{sourceLines: []sourceLine{{text: tc.text, chapter: tc.chapter, chapterStart: tc.chapter}}}
+			r.paginate(tc.width, 1, 1, Theme{})
+			if r.totalPages != 2 || r.lines[0].text != tc.first || r.lines[1].text != tc.second {
+				t.Fatalf("wrap at %d cells: got %+v, want %q followed by %q", tc.width, r.lines, tc.first, tc.second)
+			}
+			if got := r.pagePosition(2).Offset; got != len(tc.first) {
+				t.Fatalf("second page offset = %d, want %d", got, len(tc.first))
+			}
+			stops := selectionStops(r.lines[1].text, tc.width)
+			want := selectionStop{offset: len(tc.second) - len("z"), column: tc.boundaryColumn}
+			if len(stops) != 3 || stops[1] != want {
+				t.Fatalf("second page stops = %v, want one step over the entire first cluster to %+v", stops, want)
+			}
+		})
+	}
+}
+
+func TestJustificationDoesNotSplitSpaceAndCombiningMark(t *testing.T) {
+	r := reader{sourceLines: []sourceLine{{text: "ab \u0301c d long", paragraph: true}}}
+	r.paginate(8, 2, 1, Theme{Paragraph: ParagraphStyle{Alignment: AlignJustify}})
+	if got := r.pageText(1, 8); got != "ab \u0301c  d\nlong" {
+		t.Fatalf("justified page = %q, want expansion only at the standalone space", got)
+	}
+}
+
+func TestPageClipsOverwideGraphemeWithoutSplittingIt(t *testing.T) {
+	const cluster = "e\u0301"
+	for _, tc := range []struct {
+		name, second string
+		role         titleRole
+		width        int
+		theme        Theme
+	}{
+		{name: "one-cell page", second: "z", width: 1},
+		{
+			name: "right title indent", second: "z", role: bookTitleText, width: 4,
+			theme: Theme{BookTitle: TitleStyle{Indent: 3, Alignment: AlignRight}},
+		},
+		{
+			name: "left author indent", second: "   z", role: authorText, width: 4,
+			theme: Theme{Author: TitleStyle{Indent: 3, Alignment: AlignLeft}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := reader{sourceLines: []sourceLine{{text: cluster + "z", titleRole: tc.role}}}
+			r.paginate(tc.width, 1, 1, tc.theme)
+			first, second := r.pageText(1, tc.width), r.pageText(2, tc.width)
+			if r.totalPages != 2 || strings.TrimSpace(first) != "" || second != tc.second {
+				t.Fatalf("want a blank clipped row followed by %q, got %d pages: %q, %q",
+					tc.second, r.totalPages, first, second)
+			}
+			text, _ := r.formattedPageLine(r.lines[0], tc.width)
+			if stops := selectionStops(text, tc.width); len(stops) != 0 {
+				t.Fatalf("clipped cluster must not be selectable, got stops %v", stops)
+			}
+			if got := r.pagePosition(2).Offset; got != len(cluster) {
+				t.Fatalf("following page offset = %d, want %d", got, len(cluster))
+			}
+		})
+	}
+}
+
+func TestChapterClipsUppercasedGraphemeAsOneUnit(t *testing.T) {
+	const cluster = "α\u0345"
+	r := reader{sourceLines: []sourceLine{{text: cluster + "z", chapter: true, chapterStart: true}}}
+	r.paginate(1, 1, 1, Theme{Chapter: ChapterStyle{Uppercase: true}})
+	first, second := r.pageText(1, 1), r.pageText(2, 1)
+	if r.totalPages != 2 || first != "" || second != "Z" {
+		t.Fatalf("want a blank clipped row followed by Z, got %d pages: %q, %q", r.totalPages, first, second)
+	}
+	text, _ := r.formattedPageLine(r.lines[0], 1)
+	if stops := selectionStops(text, 1); len(stops) != 0 {
+		t.Fatalf("clipped heading cluster must not be selectable, got stops %v", stops)
+	}
+	if got := r.pagePosition(2).Offset; got != len(cluster) {
+		t.Fatalf("following chapter row offset = %d, want %d", got, len(cluster))
+	}
+}
+
 func TestThemePreviewRecolorsWithoutReflow(t *testing.T) {
 	r := reader{themeIndex: themeIndexForID(defaultThemeID), sourceLines: []sourceLine{
 		{text: "Book", titleRole: bookTitleText},

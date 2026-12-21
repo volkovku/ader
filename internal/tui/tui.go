@@ -52,6 +52,7 @@ type reader struct {
 	spread                          bool
 	themeIndex                      int
 	themePicker                     *themePicker
+	selection                       *textSelection
 	helpOpen                        bool
 	helpTop                         int
 	textLength                      int
@@ -151,35 +152,38 @@ func (r *reader) bindKeys(g *gocui.Gui) error {
 	if err := r.bindHelp(g); err != nil {
 		return err
 	}
+	if err := r.bindTextSelection(g); err != nil {
+		return err
+	}
 	if r.narration.engine.Available() {
-		if err := g.SetKeybinding("", 's', gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error {
+		if err := g.SetKeybinding("", 's', gocui.ModNone, r.withoutTextSelection(func(g *gocui.Gui, v *gocui.View) error {
 			if r.libraryScreen != nil {
 				return nil
 			}
 			return r.withoutNarrationModal(r.readerKey('s', r.toggleNarration))(g, v)
-		}); err != nil {
+		})); err != nil {
 			return err
 		}
 		if err := r.bindNarrationDialog(g); err != nil {
 			return err
 		}
-		if err := g.SetKeybinding("", gocui.KeySpace, gocui.ModNone, r.toggleNarrationPause); err != nil {
+		if err := g.SetKeybinding("", gocui.KeySpace, gocui.ModNone, r.withoutTextSelection(r.toggleNarrationPause)); err != nil {
 			return err
 		}
-		if err := g.SetKeybinding("", gocui.KeyTab, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+		if err := g.SetKeybinding("", gocui.KeyTab, gocui.ModNone, r.withoutTextSelection(func(g *gocui.Gui, _ *gocui.View) error {
 			if r.libraryScreen != nil {
 				return nil
 			}
 			return r.seekNarration(g, 1)
-		}); err != nil {
+		})); err != nil {
 			return err
 		}
-		if err := g.SetKeybinding("", gocui.KeyBacktab, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+		if err := g.SetKeybinding("", gocui.KeyBacktab, gocui.ModNone, r.withoutTextSelection(func(g *gocui.Gui, _ *gocui.View) error {
 			if r.libraryScreen != nil {
 				return nil
 			}
 			return r.seekNarration(g, -1)
-		}); err != nil {
+		})); err != nil {
 			return err
 		}
 	}
@@ -195,16 +199,27 @@ func (r *reader) bindKeys(g *gocui.Gui) error {
 		{'t', r.readerKey('t', r.openThemePicker)},
 		{'?', r.toggleHelp},
 	} {
-		if err := g.SetKeybinding("", binding.key, gocui.ModNone, r.withoutNarrationModal(binding.handler)); err != nil {
+		handler := r.withoutNarrationModal(binding.handler)
+		if binding.key != gocui.KeyCtrlC {
+			handler = r.withoutTextSelection(handler)
+		}
+		if err := g.SetKeybinding("", binding.key, gocui.ModNone, handler); err != nil {
 			return err
 		}
 	}
 	for _, key := range []any{gocui.KeyArrowRight, gocui.KeyPgdn, 'j', gocui.KeyArrowLeft, gocui.KeyPgup, 'k'} {
+		arrow, _ := key.(gocui.Key)
 		step := 1
 		if key == gocui.KeyArrowLeft || key == gocui.KeyPgup || key == 'k' {
 			step = -1
 		}
 		turn := func(*gocui.Gui, *gocui.View) error {
+			if s := r.selection; s != nil {
+				if arrow == gocui.KeyArrowLeft || arrow == gocui.KeyArrowRight {
+					s.move(arrow, false)
+				}
+				return nil
+			}
 			if r.libraryScreen == nil && !r.opener.active && r.themePicker == nil && !r.helpOpen && r.chapterModal == nil && r.currentPage > 0 {
 				next := max(1, r.currentPage+step*r.visible)
 				if next <= r.totalPages && next != r.currentPage {
@@ -298,6 +313,23 @@ func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
 	return nil
 }
 
+func (r *reader) readingViewport(w, h int) (pages, pageHeight, progressBottom int) {
+	progressBottom = h
+	if h > 1 {
+		progressBottom--
+	}
+	pageHeight = progressBottom - 1
+	switch {
+	case w < 5 || pageHeight < 3:
+		pages = 0
+	case r.spread && w >= 12:
+		pages = 2
+	default:
+		pages = 1
+	}
+	return
+}
+
 func (r *reader) layout(g *gocui.Gui) error {
 	w, h := g.Size()
 	var placements []imagePlacement
@@ -329,27 +361,20 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if job := r.narration.job; job != nil {
 		r.attemptNarrationPreview(g, job)
 	}
+	if s := r.selection; s != nil && (w != s.width || h != s.height || r.currentPage != s.page || r.narration.modal()) {
+		if err := r.stopTextSelection(g, nil); err != nil {
+			return err
+		}
+	}
 	theme := r.activeTheme()
 	g.FgColor, g.BgColor = theme.PageText, theme.Background
 
-	progressBottom := h
-	if h > 1 {
-		progressBottom--
-	}
-	pageHeight := progressBottom - 1
-	pages := 1
-	if r.spread && w >= 12 {
-		pages = 2
-	}
-	if w < 5 || pageHeight < 3 {
-		pages = 0
-	}
+	pages, pageHeight, progressBottom := r.readingViewport(w, h)
 	pageWidth := min(72, w-2)
 	if pages == 2 {
 		pageWidth = w / 2
 	}
-	names := []string{"left", "right"}
-	for i, name := range names {
+	for i, name := range readingPageViews {
 		if i >= pages {
 			for _, view := range []string{name, name + "-frame", name + "-number"} {
 				if err := g.DeleteView(view); err != nil && err != gocui.ErrUnknownView {
@@ -386,7 +411,12 @@ func (r *reader) layout(g *gocui.Gui) error {
 				r.paginate(textWidth, textHeight, pages, theme)
 			}
 			v.Clear()
-			fmt.Fprint(v, r.pageText(r.currentPage+i, textWidth))
+			text := r.pageText(r.currentPage+i, textWidth)
+			if strings.HasPrefix(text, "\n") {
+				// gocui needs an initial cell to retain the first blank row.
+				fmt.Fprint(v, " ")
+			}
+			fmt.Fprint(v, text)
 			if r.graphics != nil {
 				placements = r.pageImages(placements, r.currentPage+i, left+1, padding.Top+1, textWidth)
 			}
@@ -417,6 +447,10 @@ func (r *reader) layout(g *gocui.Gui) error {
 				fmt.Fprint(number, label)
 			}
 		}
+	}
+
+	if err := r.drawTextCaret(g); err != nil {
+		return err
 	}
 
 	status, err := g.SetView("status", -1, pageHeight-1, w, progressBottom)

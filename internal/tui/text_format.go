@@ -221,6 +221,10 @@ func projectStyles(source, formatted string, styles []textStyle) []textStyle {
 }
 
 func styledLine(text string, row line, color, foreground gocui.Attribute, highlights []textStyle) string {
+	return styledLineWithSelection(text, row, color, foreground, highlights, 0, 0)
+}
+
+func styledLineWithSelection(text string, row line, color, foreground gocui.Attribute, highlights []textStyle, start, end int) string {
 	var styles []textStyle
 	if row.styles != nil {
 		styles = *row.styles
@@ -228,25 +232,28 @@ func styledLine(text string, row line, color, foreground gocui.Attribute, highli
 	if len(highlights) != 0 {
 		styles = mergeSpeechStyles(row.text, styles, highlights)
 	}
-	if len(styles) == 0 {
+	if len(styles) == 0 && start == end {
 		return ansiText(text, color)
 	}
 	styles = projectStyles(row.text, text, styles)
 	if len(highlights) != 0 {
 		styles = fillSpeechWhitespace(text, styles, highlights[0].attributes)
 	}
+	if start != end {
+		styles = mergeSpeechStyles(text, styles, []textStyle{{start, end, gocui.AttrReverse}})
+	}
 	var output strings.Builder
-	start := 0
+	at := 0
 	for _, style := range styles {
-		output.WriteString(ansiText(text[start:style.start], color))
+		output.WriteString(ansiText(text[at:style.start], color))
 		base := color
 		if base == gocui.ColorDefault {
 			base = foreground
 		}
 		output.WriteString(ansiText(text[style.start:style.end], base|style.attributes))
-		start = style.end
+		at = style.end
 	}
-	output.WriteString(ansiText(text[start:], color))
+	output.WriteString(ansiText(text[at:], color))
 	return output.String()
 }
 

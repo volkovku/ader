@@ -23,6 +23,7 @@
 | `t` | Open the theme picker |
 | `o` | Open the book dialog on its first available tab |
 | `c` | Open Chapters when a book is open |
+| `v` | Enter [visible text selection](text-selection.md) when there is selectable text |
 | `s` | Start or stop reading the visible text aloud when a [Piper voice](speech-planning.md) is configured |
 | `Space` | Pause or resume narration |
 | `?` | Open or close the shortcut list for the reader, Chapters, chapter search, active book tab or theme picker |

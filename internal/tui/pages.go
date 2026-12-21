@@ -9,7 +9,7 @@ import (
 	"ader/internal/history"
 
 	"github.com/jroimartin/gocui"
-	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 )
 
 type titleRole uint8
@@ -304,8 +304,9 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 			lines = append(lines, line{offset: offset})
 		}
 		for start := 0; start < len(paragraph); {
-			first, _ := utf8.DecodeRuneInString(paragraph[start:])
-			room := max(0, lineWidth-max(1, runewidth.RuneWidth(first)))
+			cluster, rest, _, state := uniseg.FirstGraphemeClusterInString(paragraph[start:], -1)
+			size := paneTextWidth(cluster)
+			room := max(0, lineWidth-size)
 			left, right := row.inset, 0
 			switch {
 			case row.preformatted:
@@ -317,17 +318,17 @@ func wrap(source []sourceLine, width, spacing, indent int, theme Theme) []line {
 			padding := min(left, room)
 			limit := lineWidth - min(right, room-padding)
 			end, cells, space := start, padding, -1
-			for end < len(paragraph) {
-				ch, n := utf8.DecodeRuneInString(paragraph[end:])
-				if ch == ' ' && !row.preformatted {
+			for cluster != "" {
+				if cluster == " " && !row.preformatted {
 					space = end
 				}
-				size := max(1, runewidth.RuneWidth(ch))
 				if end > start && cells+size > limit {
 					break
 				}
-				end += n
+				end += len(cluster)
 				cells += size
+				cluster, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+				size = paneTextWidth(cluster)
 			}
 			next := end
 			if end < len(paragraph) && space > start {
@@ -501,7 +502,7 @@ func (r *reader) pageAtPosition(position history.Position) int {
 
 func (l line) aligned(width int, alignment Alignment) string {
 	text := l.text
-	free := width - runewidth.StringWidth(text)
+	free := width - paneTextWidth(text)
 	if free <= 0 {
 		return text
 	}
@@ -519,26 +520,92 @@ func (l line) aligned(width int, alignment Alignment) string {
 					words = words[size+1:]
 				}
 			}
-			gaps := strings.Count(words, " ")
-			if gaps > 0 {
-				var out strings.Builder
-				out.WriteString(text[:len(text)-len(words)])
-				extra, remainder := free/gaps, free%gaps
-				for _, ch := range words {
-					out.WriteRune(ch)
-					if ch == ' ' {
-						out.WriteString(strings.Repeat(" ", extra))
-						if remainder > 0 {
-							out.WriteByte(' ')
-							remainder--
-						}
+			clusters := uniseg.NewGraphemes(words)
+			gaps := 0
+			for clusters.Next() {
+				if clusters.Str() == " " {
+					gaps++
+				}
+			}
+			if gaps == 0 {
+				return text
+			}
+			var out strings.Builder
+			out.Grow(len(text) + free)
+			out.WriteString(text[:len(text)-len(words)])
+			extra, remainder := free/gaps, free%gaps
+			clusters.Reset()
+			for clusters.Next() {
+				cluster := clusters.Str()
+				out.WriteString(cluster)
+				if cluster == " " {
+					for i := 0; i < extra; i++ {
+						out.WriteByte(' ')
+					}
+					if remainder > 0 {
+						out.WriteByte(' ')
+						remainder--
 					}
 				}
-				return out.String()
 			}
+			return out.String()
 		}
 	}
 	return text
+}
+
+func clipPageText(text string, width int) string {
+	if len(text) <= width || paneTextWidth(text) <= width {
+		return text
+	}
+	clusters := uniseg.NewGraphemes(text)
+	for clusters.Next() {
+		width -= paneTextWidth(clusters.Str())
+		if width < 0 {
+			start, _ := clusters.Positions()
+			return text[:start]
+		}
+	}
+	return text
+}
+
+func (r *reader) formattedPageLine(row line, width int) (text string, color gocui.Attribute) {
+	text = row.text
+	switch {
+	case row.titleRole != ordinaryText:
+		style := r.bookTitleStyle
+		if row.titleRole == authorText {
+			style = r.authorStyle
+		}
+		margin := style.edgeIndent(width)
+		row.text = clipPageText(row.text, width-margin)
+		text = row.aligned(width-margin, style.Alignment)
+		if style.Alignment == AlignLeft {
+			text = strings.Repeat(" ", margin) + text
+		}
+		return text, style.Color
+	case row.chapter:
+		// An overwide heading row contains one source cluster. Uppercasing
+		// may turn it into multiple rendered clusters; omit the whole row.
+		if len(text) > width && paneTextWidth(text) > width {
+			return "", r.chapterStyle.Color
+		}
+		return row.aligned(width, r.chapterStyle.Alignment), r.chapterStyle.Color
+	case row.separator:
+		text = row.aligned(width, AlignCenter)
+		color = r.quotationColor
+	case row.subheading:
+		color = r.subheadingColor
+	case row.quotation:
+		color = r.quotationColor
+		if row.paragraph {
+			text = row.aligned(width, r.paragraphStyle.Alignment)
+		}
+	case row.paragraph:
+		text = row.aligned(width, r.paragraphStyle.Alignment)
+		color = r.paragraphStyle.Color
+	}
+	return clipPageText(text, width), color
 }
 
 func (r *reader) pageText(page, width int) string {
@@ -546,7 +613,8 @@ func (r *reader) pageText(page, width int) string {
 		return ""
 	}
 	var rows []string
-	lines := r.lines[r.pageStarts[page-1]:r.pageStarts[page]]
+	first := r.pageStarts[page-1]
+	lines := r.lines[first:r.pageStarts[page]]
 	showArt := r.graphics == nil && !r.opener.active && r.themePicker == nil && !r.helpOpen && r.chapterModal == nil
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
@@ -561,37 +629,7 @@ func (r *reader) pageText(page, width int) string {
 				continue
 			}
 		}
-		text := line.text
-		var color gocui.Attribute
-		switch {
-		case line.titleRole != ordinaryText:
-			style := r.bookTitleStyle
-			if line.titleRole == authorText {
-				style = r.authorStyle
-			}
-			margin := style.edgeIndent(width)
-			text = line.aligned(width-margin, style.Alignment)
-			if style.Alignment == AlignLeft {
-				text = strings.Repeat(" ", margin) + text
-			}
-			color = style.Color
-		case line.chapter:
-			text = line.aligned(width, r.chapterStyle.Alignment)
-			color = r.chapterStyle.Color
-		case line.separator:
-			text = line.aligned(width, AlignCenter)
-			color = r.quotationColor
-		case line.subheading:
-			color = r.subheadingColor
-		case line.quotation:
-			color = r.quotationColor
-			if line.paragraph {
-				text = line.aligned(width, r.paragraphStyle.Alignment)
-			}
-		case line.paragraph:
-			text = line.aligned(width, r.paragraphStyle.Alignment)
-			color = r.paragraphStyle.Color
-		}
+		text, color := r.formattedPageLine(line, width)
 		var highlights []textStyle
 		if job := r.narration.job; job != nil {
 			style := job.previewStyle
@@ -600,7 +638,12 @@ func (r *reader) pageText(page, width int) string {
 			}
 			highlights = line.speechStyles(job.highlight, style)
 		}
-		text = styledLine(text, line, color, r.pageForeground, highlights)
+		if s := r.selection; s != nil {
+			start, end := s.span(first + i)
+			text = styledLineWithSelection(text, line, color, r.pageForeground, highlights, start, end)
+		} else {
+			text = styledLine(text, line, color, r.pageForeground, highlights)
+		}
 		rows = append(rows, paneCells(text))
 	}
 	return strings.Join(rows, "\n")

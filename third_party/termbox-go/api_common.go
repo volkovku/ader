@@ -127,10 +127,11 @@ const (
 	KeyCtrl8          Key = 0x7F
 )
 
-// Alt modifier constant, see Event.Mod field and SetInputMode function.
+// Input modifier bits, see Event.Mod and SetInputMode.
 const (
 	ModAlt Modifier = 1 << iota
 	ModMotion
+	ModShift
 )
 
 // Cell colors, you can combine a color with multiple attributes using bitwise

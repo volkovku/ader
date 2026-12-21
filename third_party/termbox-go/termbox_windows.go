@@ -798,6 +798,12 @@ func key_event_record_to_event(r *key_event_record) (Event, bool) {
 		}
 
 		if e.Key != 0 {
+			switch e.Key {
+			case KeyArrowUp, KeyArrowDown, KeyArrowLeft, KeyArrowRight:
+				if !ctrlpressed && e.Mod == 0 && r.control_key_state&(shift_pressed|left_alt_pressed|right_alt_pressed) == shift_pressed {
+					e.Mod = ModShift
+				}
+			}
 			return e, true
 		}
 	}

@@ -489,8 +489,28 @@ func parse_mouse_event(event *Event, buf string) (int, bool) {
 	return 0, false
 }
 
+const shiftedArrowPrefix = "\x1b[1;2"
+
 func parse_escape_sequence(event *Event, buf []byte) (int, bool) {
 	bufstr := string(buf)
+	if len(bufstr) > len(shiftedArrowPrefix) && strings.HasPrefix(bufstr, shiftedArrowPrefix) {
+		var key Key
+		switch bufstr[len(shiftedArrowPrefix)] {
+		case 'A':
+			key = KeyArrowUp
+		case 'B':
+			key = KeyArrowDown
+		case 'C':
+			key = KeyArrowRight
+		case 'D':
+			key = KeyArrowLeft
+		}
+		if key != 0 {
+			event.Ch, event.Key = 0, key
+			event.Mod |= ModShift
+			return len(shiftedArrowPrefix) + 1, true
+		}
+	}
 	if strings.HasPrefix(bufstr, "\x1b[Z") {
 		event.Ch = 0
 		event.Key = KeyBacktab
@@ -544,8 +564,8 @@ func extract_event(inbuf []byte, event *Event, allow_esc_wait bool) extract_even
 			}
 		}
 
-		// possible partially read escape sequence; trigger a wait if appropriate
-		if enable_wait_for_escape_sequence() && allow_esc_wait {
+		// macOS also waits for other escape sequences, notably mouse input.
+		if allow_esc_wait && (enable_wait_for_escape_sequence() || strings.HasPrefix(shiftedArrowPrefix, string(inbuf))) {
 			event.N = 0
 			return esc_wait
 		}

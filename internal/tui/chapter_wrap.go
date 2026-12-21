@@ -5,7 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 )
 
 // A part is a word, or a character cluster in a word that exceeds the line limit.
@@ -40,10 +40,10 @@ func wrapChapter(source []sourceLine, width, offset int, style ChapterStyle) ([]
 	text, parts := chapterParts(raw.String(), limit, style.Uppercase)
 	styles := projectStyles(raw.String(), text, rawStyles)
 	speech := chapterSpeechRuns(source, raw.String(), text, parts, offset)
-	if runewidth.StringWidth(text) <= limit {
+	if paneTextWidth(text) <= limit {
 		framed := style.Prefix + text + style.Suffix
 		padding := 0
-		if text != "" && runewidth.StringWidth(framed) <= limit {
+		if text != "" && paneTextWidth(framed) <= limit {
 			padding = len(style.Prefix)
 		} else {
 			framed = text
@@ -79,14 +79,15 @@ func wrapChapter(source []sourceLine, width, offset int, style ChapterStyle) ([]
 
 func chapterSpeechRuns(source []sourceLine, raw, rendered string, parts []chapterPart, base int) []speechRun {
 	var runs []speechRun
-	row, rawBase := 0, 0
+	row, rawBase, previousEnd := 0, 0, 0
 	for _, part := range parts {
 		position, start := part.offset, part.start
-		if start > 0 && rendered[start-1] == ' ' {
-			start--
+		if start > previousEnd {
+			start = previousEnd
 			_, size := utf8.DecodeLastRuneInString(raw[:position])
 			position -= size
 		}
+		previousEnd = part.end
 		for i, ch := range rendered[start:part.end] {
 			for position >= rawBase+len(source[row].text)+1 {
 				rawBase += len(source[row].text) + 1
@@ -109,9 +110,8 @@ func chapterSpeechRuns(source []sourceLine, raw, rendered string, parts []chapte
 func chapterParts(source string, limit int, uppercase bool) (string, []chapterPart) {
 	var text strings.Builder
 	var parts []chapterPart
-	column, offset := 0, 0
-	for _, word := range strings.Fields(source) {
-		offset += strings.Index(source[offset:], word)
+	column := 0
+	appendWord := func(word string, offset int) {
 		if text.Len() > 0 {
 			text.WriteByte(' ')
 			column++
@@ -120,7 +120,7 @@ func chapterParts(source string, limit int, uppercase bool) (string, []chapterPa
 		if uppercase {
 			shown = strings.ToUpper(word)
 		}
-		cells := runewidth.StringWidth(shown)
+		cells := paneTextWidth(shown)
 		if cells <= limit {
 			start := text.Len()
 			text.WriteString(shown)
@@ -130,25 +130,41 @@ func chapterParts(source string, limit int, uppercase bool) (string, []chapterPa
 			column += cells
 		} else {
 			// Only allow a break inside a word when the word alone exceeds the limit.
-			first := len(parts)
-			for i, ch := range word {
-				if uppercase {
-					ch = unicode.ToUpper(ch)
-				}
-				size := runewidth.RuneWidth(ch)
+			state := -1
+			for rest := word; rest != ""; {
+				i := len(word) - len(rest)
+				var cluster string
+				cluster, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
 				start := text.Len()
-				text.WriteRune(ch)
-				if size == 0 && len(parts) > first {
-					parts[len(parts)-1].end = text.Len()
-					continue
+				if uppercase {
+					for _, ch := range cluster {
+						text.WriteRune(unicode.ToUpper(ch))
+					}
+				} else {
+					text.WriteString(cluster)
 				}
+				size := paneTextWidth(text.String()[start:])
 				parts = append(parts, chapterPart{
 					start: start, end: text.Len(), left: column, right: column + size, offset: offset + i,
 				})
 				column += size
 			}
 		}
-		offset += len(word)
+	}
+	start := 0
+	clusters := uniseg.NewGraphemes(source)
+	for clusters.Next() {
+		if strings.TrimSpace(clusters.Str()) != "" {
+			continue
+		}
+		left, right := clusters.Positions()
+		if start < left {
+			appendWord(source[start:left], start)
+		}
+		start = right
+	}
+	if start < len(source) {
+		appendWord(source[start:], start)
 	}
 	return text.String(), parts
 }

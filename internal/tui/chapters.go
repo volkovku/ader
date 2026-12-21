@@ -456,6 +456,18 @@ func chapterListLine(title string, page, width int) string {
 	return title + " " + strings.Repeat(".", room-runewidth.StringWidth(title)-2) + " " + number
 }
 
+// paneTextWidth measures text with the same cell layout as paneCells.
+func paneTextWidth(text string) int {
+	width := 0
+	for _, ch := range text {
+		width++
+		if ch >= 0x80 && runewidth.RuneWidth(ch) == 2 {
+			width++
+		}
+	}
+	return width
+}
+
 // gocui advances one cell per rune. Leave the extra cell that termbox skips
 // when it paints a wide character so the following text stays visible.
 func paneCells(text string) string {

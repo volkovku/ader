@@ -22,7 +22,7 @@ A theme controls the appearance of a logical book in either reading layout. Hori
 | TYPE-14 | Inline typography | Show emphasis in italics on terminals that support it. Combine bold and italic when both styles apply. Preserve styles through wrapping and alignment. Render superscript as `^{text}` and subscript as `_{text}` in EPUB and FB2 when they contain visible content. Compare printed titles and bylines with catalog metadata using their logical text. |
 | TYPE-15 | Thematic breaks | Center `***` at explicit EPUB thematic breaks. Use the number of asterisks that fits on a narrow page. Let chapter headings mark transitions between chapters, spine documents and FB2 bodies. Recognize a matching chapter heading after a leading thematic break and start its chapter preview at the heading. |
 
-Reduce insets and omit a list marker when needed to leave room for text on a narrow page. List markers, script delimiters and rendered thematic breaks are display formatting and add no bytes to the logical reading position.
+Reduce insets and omit a list marker when needed to leave room for text on a narrow page. When wrapping or justifying text, keep each grapheme cluster intact, including in chapter headings. If a cluster is wider than the text area, preserve its reading position but do not display a fragment of it. List markers, script delimiters and rendered thematic breaks are display formatting and add no bytes to the logical reading position.
 
 **Known discrepancy for TYPE-02.** Both shipped Gruvbox presets currently set `ParagraphIndent` to 2. The existing indent test exercises an explicit value of 4. It does not verify the preset default. [Theme presets](../internal/tui/theme.go) · [Pagination tests](../internal/tui/pages_test.go)
 
@@ -58,6 +58,7 @@ The other presets use the default dark Cyberdream, medium-contrast dark Everfore
 | A book contains a title, a chapter, a subheading and a quotation | Switch between the dark and light themes | The title and chapter remain bold green, the subheading bold yellow and the quotation muted, using the respective palette above. |
 | An EPUB list item wraps and contains a nested list | Render in a narrow text area | The outer text starts at cell 4 and nested text at cell 7 when space permits. Each item has one dash, and its continuation aligns with its text. |
 | A preformatted block has leading spaces, an empty line and a long line | Reflow the page at a narrower width | The whitespace remains visible and the long line wraps inside the insets. |
+| An unbroken word contains a letter with a combining accent at the wrap boundary | Narrow the text area so the cluster no longer fits on the row | The letter and its accent wrap together. |
 | A styled passage wraps across two pages and a subsequent chapter begins in a new spine document | Resize and open the chapter from Chapters | The inline styles follow the text. The chapter uses the standard heading layout with no automatic separator. |
 
 Run `go test ./internal/tui` for paragraph layout, dialogue, title-page rendering and chapter break examples. Inspect a real book in both themes for terminal color and frame rendering. [Typesetting tests](../internal/tui/pages_test.go)
