@@ -19,6 +19,9 @@ and stop if the tests fail to compile or fail for an unrelated reason.
 # Test-Only Review Fixes (`qa`, GPT-6 Luna medium)
 Read the approved spec and assigned findings. Edit only the assigned `*_test.go`
 files; do not broaden coverage beyond the findings or change assertions to conceal
-a production defect. Report the changed scenarios and the package and test
-selection for the parent to run with `pipeline_test`. Do not repeat the source.
+a production defect. At every handoff, including retries, report the changed
+scenarios, exact local Go package, and anchored `run` pattern for the affected
+test functions (one package and pattern per affected package). The main session
+runs `pipeline_test` with those selectors immediately after the handoff and
+before the race gate. Do not run tests or repeat the source.
 

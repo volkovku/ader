@@ -105,11 +105,18 @@ Follow these stages in order for Go changes assigned to the full pipeline.
    approval.
 6. **Review fixes.** Route `[Dev]` blockers to a fresh `dev`; route only
    `[QA]` test blockers to a fresh `qa`. Send only the spec, assigned files and
-   findings. Do not let the reviewer fix its own findings. After the fixes,
-   run focused checks with `pipeline_test` (`package` and `run`) and repeat the
-   race gate (`pipeline_green` start then
-   verify). Launch a new reviewer for the updated changes. Stop after two
-   review iterations without approval and report the unresolved findings.
+   findings. Do not let the reviewer fix its own findings.
+   - After each `qa` handoff, including retries, run `pipeline_test` in the
+     main session outside GREEN with the affected `package` and an anchored
+     `run` pattern for the affected Go tests. Complete any `dev` fix those
+     tests depend on before the `qa` handoff. If the check fails, route the
+     diagnostic to the appropriate repair role and rerun the focused check.
+     Do not start GREEN or a new review until the check passes.
+   - Run the focused checks for `dev` fixes with `pipeline_test` unless the
+     `qa` checks already exercised them. Once all focused checks pass, repeat
+     the race gate (`pipeline_green` start then verify). Launch a new reviewer
+     for the updated changes. Stop after two review iterations without
+     approval and report the unresolved findings.
 
 ### Full-pipeline write policy
 

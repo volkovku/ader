@@ -27,8 +27,12 @@ workflow, not the book reader.
    a writable temporary directory and disposable build cache. Missing
    prerequisites fail the check rather than running it outside the sandbox.
 5. The main session uses `pipeline_test` for RED or focused checks outside
-   GREEN. Both test tools show failed tests and build or runtime diagnostics,
-   omit passing and skipped tests, and preserve the Go test exit status.
+   GREEN. After each `qa` review-fix handoff, including retries, the main
+   session immediately checks the named package and tests using `package`
+   and `run`. A failure or compilation error must be resolved and the
+   focused check rerun before starting the next protected race gate or review.
+   Both test tools show failed tests and build or runtime diagnostics, omit
+   passing and skipped tests, and preserve the Go test exit status.
 
 ## Acceptance cases
 
@@ -39,4 +43,5 @@ workflow, not the book reader.
 | Race run succeeds | GREEN ends and reports success. |
 | `dev` requests protected verification or arbitrary shell access | Only protected verification runs, through the read-only sandbox. |
 | `qa` writes a test or implementation, or `reviewer` attempts a write | Only the QA test write is allowed. |
+| `qa` returns a test repair | The main session runs the named package and tests immediately; a failure blocks the next race gate and review until the focused check passes. |
 | Tests pass, fail, or cannot compile | Success returns one status line. Test and build failures retain their diagnostics and error status. |
