@@ -2,21 +2,41 @@
 
 ## Scope
 
-The OMP `dev` agent, including retries, must fix implementation code without changing the tests it runs. The Analyst and `qa` keep their existing permissions. This changes the OMP workflow, not the book reader.
+Specs, contracts, RED tests, and first GREEN stay in the main OMP session.
+GREEN and the `dev` review-fix role cannot change tests. This changes the OMP
+workflow, not the book reader.
 
 ## Rules
 
-1. `dev` can read, search, and list tests. `edit` and `write` may target only ordinary `.go` files inside the checkout, excluding `*_test.go` and files under `testdata/`. The guard checks every source and destination before an edit, including in a multi-file call. It rejects unresolved targets, internal URLs, paths outside the checkout, and filesystem links for writes.
-2. The only shell command `dev` may request is `go test -v -race ./...`. OMP replaces it with a fixed Bubblewrap invocation that runs fresh race tests with the checkout mounted read-only, without network access, and with a disposable build cache. Tests retain a writable temporary directory. Go and Bubblewrap must be available, and dependencies must already be cached by the earlier stages. A setup or test failure is reported as an error; no unprotected command runs.
-3. Other mutation and execution tools, including MCP tools, are not available to `dev`. The guard checks the agent role, not the test result, so retries apply the same policy.
+1. After RED, run `pipeline_green` with `action: "start"` before touching the
+   implementation. GREEN is recorded for the session and restored on resume.
+   Ordinary main-session work outside GREEN is unaffected.
+2. During GREEN and in `dev`, `edit` and `write` can target only ordinary
+   implementation `.go` files inside the checkout. The guard checks every
+   target, including in multi-file edits. Tests, `testdata`, filesystem links,
+   unresolved destinations, and paths outside the checkout are rejected.
+   `qa` can edit and write only `*_test.go` files outside `testdata`; the
+   `reviewer` can only inspect. Arbitrary execution tools are blocked for all
+   protected stages.
+3. In the main session, `pipeline_green` with `action: "verify"` runs the
+   Go race suite against a read-only checkout. Only a successful run ends
+   GREEN. Failure or cancellation leaves it active. An operator may run
+   `/pipeline-abort-green` while idle to abandon the phase without a pass.
+4. `dev` also uses `pipeline_green` with `action: "verify"` to run the race
+   suite. Both race checks run fresh in Bubblewrap without network access, with
+   a writable temporary directory and disposable build cache. Missing
+   prerequisites fail the check rather than running it outside the sandbox.
+5. The main session uses `pipeline_test` for RED or focused checks outside
+   GREEN. Both test tools show failed tests and build or runtime diagnostics,
+   omit passing and skipped tests, and preserve the Go test exit status.
 
 ## Acceptance cases
 
 | Case | Expected result |
 | --- | --- |
-| TC-01: `dev` reads a test and edits a regular implementation file | Both calls are allowed. |
-| TC-02: `dev` writes a new test, edits an existing test, or targets `testdata/` | The call is rejected before any write. |
-| TC-03: An edit mixes implementation and test targets, or tries to rename a file into a test | The entire edit is rejected. |
-| TC-04: `dev` uses an alias through a link, an outside path, an internal URL, an arbitrary shell command, or another execution tool | The call is rejected. |
-| TC-05: `dev` requests the race suite | The suite runs with the checkout read-only. Its actual exit status reaches the agent. If the sandbox is unavailable, the command fails without running outside it. |
-| TC-06: `qa` edits a test; a fresh `dev` retry attempts the same edit | The QA call is allowed; the retry call is rejected. |
+| Main session enters GREEN and edits implementation | The Go edit is allowed. A test or fixture edit, including a mixed edit, is blocked. |
+| Resume GREEN or retry after a failed race run | The same restrictions still apply. |
+| Race run succeeds | GREEN ends and reports success. |
+| `dev` requests protected verification or arbitrary shell access | Only protected verification runs, through the read-only sandbox. |
+| `qa` writes a test or implementation, or `reviewer` attempts a write | Only the QA test write is allowed. |
+| Tests pass, fail, or cannot compile | Success returns one status line. Test and build failures retain their diagnostics and error status. |

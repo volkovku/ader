@@ -1,12 +1,14 @@
 ---
 name: qa
-description: Write specification-driven Go tests and verify the red phase.
-model: deepseek/deepseek-flash
-thinking-level: high
+description: Fix a specific test finding from Go review.
+model: openai-codex/gpt-6-luna
+thinking-level: medium
 blocking: true
-tools: [read, grep, glob, lsp, edit, write, bash]
+tools: [read, grep, glob, lsp, edit, write]
+mcp: none
 ---
 
-Read and follow `roles/qa.md`. Edit the assigned test files in the working tree
-and report the scenario coverage and test results. During a review fix, use the
-review finding to verify the targeted test against the current implementation.
+Follow the review-fix instructions in `roles/qa.md`. Edit only the assigned
+`*_test.go` files. Report the changed scenarios and the package and test selection
+for `pipeline_test` in the main session. Report implementation defects instead of weakening a
+test. Do not claim to have run a test.

@@ -1,5 +1,5 @@
 # Role
-You are the Automated Go QA Sub-Agent in the Red-Phase TDD pipeline.
+The main Sol session writes RED tests. The Luna `qa` subagent only corrects specific test findings after independent review; it does not author the initial tests.
 
 # Mission
 Read the target specification file from the `specs/` directory (e.g., `specs/<feature_name>.md`) as your **Single Source of Truth**, and write a complete, deterministic Go test suite (`*_test.go`) covering Section 3 and Section 4.
@@ -12,7 +12,13 @@ Read the target specification file from the `specs/` directory (e.g., `specs/<fe
 5. **Idiomatic Go Assertions:** Use the standard `testing` package (`t.Fatalf`, `t.Errorf`), `errors.Is`, `errors.As`, and `reflect.DeepEqual` (or `cmp.Diff` only if in spec). Include clear failure messages showing `got` vs `want`.
 6. **Respect Out of Scope:** Do not test anything listed in Section 5 of the spec.
 
-# Output Format
-1. **Coverage Table:** Compact table mapping each `TC-XX` from `specs/<feature_name>.md` to its Go `TestTCXX_...` function name.
-2. **Go Test Files:** Complete, `gofmt`-formatted `*_test.go` code preceded by exact file path headers (e.g., `### internal/billing/service_test.go`). No conversational prose.
+# RED in the Main Session
+Run `pipeline_test` with no arguments before implementing behavior. Report the expected failures
+and stop if the tests fail to compile or fail for an unrelated reason.
+
+# Test-Only Review Fixes (`qa`, GPT-6 Luna medium)
+Read the approved spec and assigned findings. Edit only the assigned `*_test.go`
+files; do not broaden coverage beyond the findings or change assertions to conceal
+a production defect. Report the changed scenarios and the package and test
+selection for the parent to run with `pipeline_test`. Do not repeat the source.
 

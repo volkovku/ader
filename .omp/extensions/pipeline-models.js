@@ -1,62 +1,36 @@
-const codex = "openai-codex/gpt-6.2-sol";
-const deepseek = "deepseek/deepseek-flash";
-
-// GPT-required roles fall back to DeepSeek when codex is absent. The order
-// mirrors retry.fallbackChains in .omp/config.yml.
-const gptFallbacks = ["deepseek/deepseek-v4-pro", "deepseek/deepseek-flash"];
+const sol = "openai-codex/gpt-6.2-sol";
+const luna = "openai-codex/gpt-6-luna";
 
 const modelsByAgent = new Map([
-  ["contract", codex],
-  ["qa", deepseek],
-  ["dev", deepseek],
-  ["reviewer", codex],
+  ["qa", [luna, "medium"]],
+  ["dev", [sol, "medium"]],
+  ["reviewer", [sol, "high"]],
 ]);
 
 function selector(model) {
   return model && `${model.provider}/${model.id}`;
 }
 
-function isDeepseek(model) {
-  return !!model && model.provider === "deepseek";
-}
-
-function availableSelectors(ctx) {
-  return new Set(ctx.models.list().map(model => selector(model)).filter(Boolean));
-}
-
-function firstAvailable(ctx, candidates) {
-  const have = availableSelectors(ctx);
-  return candidates.find(candidate => have.has(candidate));
-}
-
 export default function pipelineModels(pi) {
   pi.on("input", (event, ctx) => {
     if (ctx.agent.kind !== "main" || event.text.trimStart().startsWith("/")) return;
-    if (selector(ctx.model) === codex) return;
-    if (isDeepseek(ctx.model)) return;
+    if (selector(ctx.model) === sol) {
+      if (pi.getThinkingLevel() !== "medium") pi.setThinkingLevel("medium");
+      return;
+    }
 
-    // Analyst must run on GPT or the DeepSeek fallback, nothing else.
-    ctx.ui.notify(`The Analyst must run on ${codex} or a DeepSeek model. Use /model to switch.`, "error");
+    ctx.ui.notify(`The main Ader workflow requires ${sol}. Use /model to select it with medium effort.`, "error");
     return { handled: true };
   });
 
   pi.on("before_subagent_spawn", (event, ctx) => {
-    const requiredModel = modelsByAgent.get(event.agent);
-    if (!requiredModel) return;
+    const route = modelsByAgent.get(event.agent);
+    if (!route) return;
 
-    if (availableSelectors(ctx).has(requiredModel)) {
-      return { model: requiredModel };
+    const [model, effort] = route;
+    if (ctx.models.list().some(candidate => selector(candidate) === model)) {
+      return { model: `${model}:${effort}` };
     }
-
-    // GPT-required agents fall back to DeepSeek instead of being blocked.
-    if (requiredModel === codex) {
-      const fallback = firstAvailable(ctx, gptFallbacks);
-      if (fallback) {
-        ctx.ui.notify(`${event.agent}: ${codex} unavailable; falling back to ${fallback}.`, "warning");
-        return { model: fallback };
-      }
-    }
-
-    return { block: true, reason: `${event.agent} requires ${requiredModel}, which is unavailable.` };
+    return { block: true, reason: `${event.agent} requires ${model}, which is unavailable. No model fallback.` };
   });
 }

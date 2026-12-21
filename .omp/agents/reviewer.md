@@ -6,6 +6,8 @@ thinking-level: high
 blocking: true
 tools: [read, grep, glob, lsp]
 mcp: none
+memory: false
 ---
 
-Read and follow `roles/reviewer.md`. Return the review verdict and findings.
+Read `roles/reviewer.md`. Review the current spec, diff and verification evidence
+independently. Return the verdict and findings without editing files.
