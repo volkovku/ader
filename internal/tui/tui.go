@@ -23,8 +23,9 @@ import (
 )
 
 type terminalView struct {
-	readerView reader.ReaderView
-	bindings   *routeBindings
+	readerView      reader.ReaderView
+	translationView translation.TranslationView
+	bindings        *routeBindings
 	*AppPresenter
 
 	bookRevision uint64
@@ -84,7 +85,8 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		case route.Name == ChapterPane:
 			return chapters.ChapterView{View: screen}
 		case route.Name == translation.TranslationPane:
-			return translation.TranslationView{View: screen}
+			r.translationView.View = screen
+			return &r.translationView
 		case route.Name == ThemePickerPane:
 			return themepicker.ThemePickerView{View: screen}
 		case route.Name == HelpPane:
@@ -270,6 +272,7 @@ func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
 	hadTranslation := r.translationModal != nil
 	r.Resize(width, height)
 	if hadTranslation && r.translationModal == nil {
+		r.translationView.Source = nil
 		if err := ui.DeleteDialogPane(g, translation.TranslationPane); err != nil {
 			return err
 		}

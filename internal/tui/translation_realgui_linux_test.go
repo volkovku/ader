@@ -14,6 +14,7 @@ import (
 	"ader/internal/piper"
 	"ader/internal/tts"
 	"ader/internal/tui/translation"
+	"ader/internal/tui/ui"
 
 	"github.com/jroimartin/gocui"
 	"golang.org/x/sys/unix"
@@ -132,6 +133,63 @@ func checkNoTranslationRequest(t *testing.T, calls <-chan string) {
 	}
 }
 
+func TestTranslationPreservesSourceLayout(t *testing.T) {
+	if os.Getenv(translationRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 32, 24, []string{translationRealGUIEnv + "=1"}, true)
+		return
+	}
+	rows := []SourceLine{
+		{Text: "heading", Chapter: true, ChapterStart: true, ChapterEnd: true},
+		{Text: "body source", Paragraph: true, IndentFirstLine: true},
+		{},
+		{Text: "quoted", Paragraph: true, Quotation: true, Inset: 3},
+		{Text: "listed ending", Paragraph: true, Bullet: true, Inset: 3, SpaceBefore: true},
+	}
+	r, _ := chapterModalReaderFromRows(t, rows, 0)
+	r.Reader.Spread = false
+	Themes[r.themeIndex].Chapter = ui.ChapterStyle{Alignment: ui.AlignCenter}
+	calls := make(chan string, 2)
+	result := "Titre\naa 界界 bb cccccccccccccccc\n\nQuote\nList"
+	fallback := "alpha\u00a0beta cc dddddddddddddddddd\n\n" + strings.Repeat("界", 15) + "  fin"
+	replies := make(chan string, 2)
+	replies <- result
+	replies <- fallback
+	r.translate = func(_ context.Context, text string) (translation.Result, error) {
+		calls <- text
+		return translation.Result{Text: <-replies, Source: "en", Target: "fr"}, nil
+	}
+	gui := startChapterModalGUI(t, r)
+	pane := func() string { return realGUIFrameText(gui.g, translation.TranslationPane) }
+	wait := func(label string, ready func() bool) { waitRealGUI(t, gui.g, gui.loop, label, ready) }
+	wait("reader is focused", func() bool { return chapterCurrentViewName(gui.g) == "status" })
+	gui.send(t, "v"+chapterModalRight+strings.Repeat("\x1b[1;2C", 34)+"t", "translate from part of the heading through part of a list item")
+	wait("translated source block layout", func() bool { return strings.Contains(pane(), "List") })
+	wantRequest := "eading\nbody source\n\nquoted\nlisted"
+	if got := <-calls; got != wantRequest {
+		t.Fatalf("translation request = %q, want %q", got, wantRequest)
+	}
+	want := strings.Join([]string{
+		strings.Repeat(" ", 11) + "Titre",
+		"  aa" + strings.Repeat(" ", 9) + "界 界 " + strings.Repeat(" ", 9) + "bb",
+		"cccccccccccccccc", " ", "   Quote", " ", " - List",
+	}, "\n")
+	if got := realGUIUpdate(t, gui.g, gui.loop, "read translated blocks", pane); got != want {
+		t.Fatalf("translation layout = %q, want %q", got, want)
+	}
+	gui.send(t, chapterModalEsc+"t", "open the translation with changed paragraph boundaries")
+	wait("alternate response is visible", func() bool { return strings.Contains(pane(), "fin") })
+	if got := <-calls; got != wantRequest {
+		t.Fatalf("fallback request = %q, want %q", got, wantRequest)
+	}
+	want = strings.Join([]string{
+		"  alpha\u00a0beta" + strings.Repeat(" ", 14) + "cc",
+		"dddddddddddddddddd", " ", strings.Repeat("界 ", 15), "fin",
+	}, "\n")
+	if got := realGUIUpdate(t, gui.g, gui.loop, "read unmatched translated lines", pane); got != want {
+		t.Fatalf("fallback layout = %q, want %q", got, want)
+	}
+}
+
 func TestTranslationModalRetryScrollAndQuit(t *testing.T) {
 	if os.Getenv(translationRealGUIEnv) != "1" {
 		runRealGUITest(t, t.Name(), 80, 24, []string{translationRealGUIEnv + "=1"}, true)
@@ -147,6 +205,7 @@ func TestTranslationModalRetryScrollAndQuit(t *testing.T) {
 		return chapterCurrentViewName(gui.g) == translation.TranslationPane && strings.Contains(pane(), "Translating")
 	})
 	first := nextTranslationAttempt(t, requests, "a")
+	checkTranslationAnimation(t, gui)
 	gui.send(t, "tе"+chapterModalEnter+chapterModalRight+"q", "unrelated keys during loading")
 	checkNoTranslationAttempt(t, requests)
 	first.reply <- translationReply{err: context.DeadlineExceeded}
@@ -155,6 +214,7 @@ func TestTranslationModalRetryScrollAndQuit(t *testing.T) {
 	})
 	gui.send(t, chapterModalEnter+chapterModalEnter, "retry the failed request with two queued Enter keys")
 	second := nextTranslationAttempt(t, requests, "a")
+	checkTranslationAnimation(t, gui)
 	checkNoTranslationAttempt(t, requests)
 	second.reply <- translationReply{err: errors.New("Google Translate returned HTTP 429")}
 	wait("service rate limit allows retry", func() bool {
@@ -168,7 +228,8 @@ func TestTranslationModalRetryScrollAndQuit(t *testing.T) {
 	}
 	third.reply <- translationReply{result: translation.Result{Text: text.String(), Source: "en", Target: "ru"}}
 	wait("long translation starts at its first row", func() bool {
-		return strings.HasPrefix(pane(), "Row 01") && translationOrigin(gui.g) == 0
+		firstRow, _, _ := strings.Cut(pane(), "\n")
+		return strings.HasPrefix(firstRow, "  Row") && strings.HasSuffix(firstRow, "01") && translationOrigin(gui.g) == 0
 	})
 	gui.send(t, chapterModalDown, "scroll down one visual row")
 	wait("Down moves the modal one visual row", func() bool { return translationOrigin(gui.g) == 1 })
@@ -183,6 +244,9 @@ func TestTranslationModalRetryScrollAndQuit(t *testing.T) {
 	gui.send(t, strings.Repeat(chapterModalPgUp, 20), "return to the top")
 	wait("Page Up reaches the top", func() bool { return translationOrigin(gui.g) == 0 })
 
+	gui.send(t, chapterModalEsc+"t", "open a pending translation before quitting")
+	quitting := nextTranslationAttempt(t, requests, "a")
+	checkTranslationAnimation(t, gui)
 	writeRealGUIInput(t, gui.master, "\x03", "quit with the modal Ctrl+C convention")
 	select {
 	case <-gui.loop.done:
@@ -192,6 +256,8 @@ func TestTranslationModalRetryScrollAndQuit(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Ctrl+C did not quit from Translation")
 	}
+	r.Close()
+	checkTranslationCancelled(t, quitting)
 }
 
 func TestTranslationCancelAndResize(t *testing.T) {
@@ -240,6 +306,211 @@ func TestTranslationCancelAndResize(t *testing.T) {
 	gui.send(t, "t", "use the reader bindings after the modal is dismissed")
 	wait("late completion does not reopen the modal", func() bool {
 		return chapterCurrentViewName(gui.g) == ThemePickerPane && pane() == ""
+	})
+}
+
+func TestTranslationNarrowListMarker(t *testing.T) {
+	if os.Getenv(translationRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 20, 12, []string{translationRealGUIEnv + "=1"}, true)
+		return
+	}
+	r, _ := chapterModalReaderFromRows(t, []SourceLine{{Text: "abcd", Inset: 3, Bullet: true, Paragraph: true}}, 0)
+	calls := make(chan string, 3)
+	replies := make(chan string, 3)
+	r.translate = func(_ context.Context, text string) (translation.Result, error) {
+		calls <- text
+		return translation.Result{Text: <-replies, Source: "en", Target: "ru"}, nil
+	}
+	gui := startChapterModalGUI(t, r)
+	wait := func(label string, ready func() bool) { waitRealGUI(t, gui.g, gui.loop, label, ready) }
+	pane := func() string { return realGUIFrameText(gui.g, translation.TranslationPane) }
+	input := "v}t"
+	for _, test := range []struct{ word, rendered string }{
+		{"abcdefghijklmn", " - \n  abcdefghijklmn"},
+		{"abcdefghijklmnop", " - \nabcdefghijklmnop"},
+		{"abcdefghijklmnopqr", " - \nabcdefghijklmnopqr"},
+	} {
+		replies <- test.word
+		gui.send(t, input, "translate a list item with a long first word")
+		wait("translated list item", func() bool { return strings.Contains(pane(), test.word) })
+		checkTranslationRequest(t, calls, "abcd")
+		if got := realGUIUpdate(t, gui.g, gui.loop, "read translated list item", pane); got != test.rendered {
+			t.Fatalf("list rendering = %q, want %q", got, test.rendered)
+		}
+		input = chapterModalEsc + "t"
+	}
+	gui.send(t, strings.Repeat(chapterModalRight, 4), "pan to the end of the overlong list word")
+	wait("overlong list item remains readable", func() bool {
+		row := sampleRealGUIRow(gui.g, translation.TranslationPane, 1)
+		return strings.HasSuffix(realGUICellsText(row.cells), "qr")
+	})
+}
+
+func TestTranslationFooterInEastAsianWidthMode(t *testing.T) {
+	if os.Getenv(translationRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 18, 8, []string{translationRealGUIEnv + "=1", "RUNEWIDTH_EASTASIAN=1"}, true)
+		return
+	}
+	if ui.PaneTextWidth("←") != 2 {
+		t.Fatal("expected ambiguous arrows to use two cells")
+	}
+	gui, _, requests := startControlledTranslation(t)
+	gui.send(t, "v\x1b[1;2Ct", "translate in an East Asian width terminal")
+	attempt := nextTranslationAttempt(t, requests, "a")
+	attempt.reply <- translationReply{result: translation.Result{
+		Text:   "First\nabcdefghijklmnopqr\nThird\nFourth\nFifth\nSixth\nLast",
+		Source: "en", Target: "ru",
+	}}
+	waitRealGUI(t, gui.g, gui.loop, "translation result is ready", func() bool {
+		return strings.Contains(realGUIFrameText(gui.g, translation.TranslationPane), "Last")
+	})
+	got := realGUIUpdate(t, gui.g, gui.loop, "read width-safe footer", func() string {
+		row := sampleRealGUIRow(gui.g, translation.TranslationPane+"-frame", 7)
+		var footer strings.Builder
+		for _, cell := range row.cells {
+			footer.WriteRune(cell.ch)
+		}
+		return footer.String()
+	})
+	if want := "╰ Esc ^v Pg^v <> ╯"; got != want {
+		t.Fatalf("footer = %q, want %q", got, want)
+	}
+}
+
+func TestTranslationFittingWordsWithProviderSpaces(t *testing.T) {
+	if os.Getenv(translationRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 20, 12, []string{translationRealGUIEnv + "=1"}, true)
+		return
+	}
+	gui, _, requests := startControlledTranslation(t)
+	gui.send(t, "v\x1b[1;2Ct", "translate a passage with padded provider lines")
+	attempt := nextTranslationAttempt(t, requests, "a")
+	word := "abcdefghijklmnop"
+	joined := "abcdefgh\u00a0ijklmno"
+	attempt.reply <- translationReply{result: translation.Result{
+		Text:   strings.Join([]string{"    " + word, word + "    ", strings.Repeat(" ", 20), "pre " + joined, "   short   "}, "\n"),
+		Source: "en", Target: "ru",
+	}}
+	waitRealGUI(t, gui.g, gui.loop, "translation result is ready", func() bool {
+		return strings.Contains(realGUIFrameText(gui.g, translation.TranslationPane), "short")
+	})
+	check := func() {
+		want := strings.Join([]string{word, word, strings.Repeat(" ", 16), "  pre", joined, "     short   "}, "\n")
+		got := realGUIUpdate(t, gui.g, gui.loop, "read fitting lines", func() string {
+			return realGUIFrameText(gui.g, translation.TranslationPane)
+		})
+		if got != want {
+			t.Fatalf("translation lines = %q, want %q", got, want)
+		}
+	}
+	check()
+	gui.send(t, chapterModalRight, "attempt to pan right on fitting content")
+	if hints := realGUIUpdate(t, gui.g, gui.loop, "verify panning is unnecessary", func() bool {
+		view, err := gui.g.View(translation.TranslationPane)
+		if err != nil {
+			return false
+		}
+		left, _ := view.Origin()
+		return left == 0 && !strings.Contains(realGUIFrameText(gui.g, translation.TranslationPane+"-frame"), "←→")
+	}); !hints {
+		t.Fatal("horizontal panning was available for fitting words")
+	}
+}
+
+func TestTranslationViewportAtMinimumSize(t *testing.T) {
+	if os.Getenv(translationRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 18, 8, []string{translationRealGUIEnv + "=1"}, true)
+		return
+	}
+	gui, r, requests := startControlledTranslation(t)
+	wait := func(label string, ready func() bool) { waitRealGUI(t, gui.g, gui.loop, label, ready) }
+	frame := func() string { return realGUIFrameText(gui.g, translation.TranslationPane+"-frame") }
+	row := func(number int) string {
+		sample := sampleRealGUIRow(gui.g, translation.TranslationPane, number)
+		return realGUICellsText(sample.cells)
+	}
+	resize := func(width, height uint16) {
+		t.Helper()
+		if err := unix.IoctlSetWinsize(int(os.Stdin.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: width, Row: height}); err != nil {
+			t.Fatalf("resize terminal: %v", err)
+		}
+	}
+	gui.send(t, "v\x1b[1;2Ct", "open Translation from the reader")
+	attempt := nextTranslationAttempt(t, requests, "a")
+	attempt.reply <- translationReply{result: translation.Result{
+		Text:   "First\n" + strings.Repeat("界", 11) + "END\nThird\nFourth\nFifth\nSixth\nLast",
+		Source: "en", Target: "ru",
+	}}
+	wait("first translation row is painted", func() bool { return strings.Contains(row(0), "First") })
+	gui.send(t, chapterModalDown+chapterModalUp, "scroll by one row in both directions before resize")
+	wait("Arrow scrolling preserves the selected book text", func() bool {
+		return translationOrigin(gui.g) == 0 && r.CurrentPage == 1 && r.Selection().Text == "a"
+	})
+	frameRow := func(number int) []realGUICell {
+		return sampleRealGUIRow(gui.g, translation.TranslationPane+"-frame", number).cells
+	}
+	checkScrollbar := func(want string) bool {
+		var rightBorder strings.Builder
+		for number := 1; number < 7; number++ {
+			cells := frameRow(number)
+			if len(cells) != 18 {
+				return false
+			}
+			rightBorder.WriteRune(cells[17].ch)
+		}
+		return rightBorder.String() == want
+	}
+	wait("the scrollbar starts at the top and the text has padding on every edge", func() bool {
+		top, bottom := frameRow(1), frameRow(6)
+		wide := frameRow(3)
+		blank := "│" + strings.Repeat(" ", 16) + "│"
+		return checkScrollbar("│▓▓░░│") && translationOrigin(gui.g) == 0 &&
+			realGUICellsText(top) == blank && realGUICellsText(bottom) == blank &&
+			wide[1].ch == ' ' && wide[2].ch == '界' && wide[16].ch == ' '
+	})
+	gui.send(t, chapterModalPgDn, "move the scrollbar to the bottom")
+	wait("the thumb reaches the bottom beside the final row", func() bool {
+		return checkScrollbar("│░░▓▓│") && strings.Contains(row(3), "Last")
+	})
+	gui.send(t, chapterModalPgUp, "return to the top before resizing")
+	wait("the thumb returns to the top", func() bool { return checkScrollbar("│▓▓░░│") })
+	resize(18, 5)
+	wait("compact frame shows vertical and page keys over the first row", func() bool {
+		return r.Height == 5 && !r.Selecting() && strings.Contains(frame(), "Esc ↑↓ Pg↑↓") && !strings.Contains(frame(), "←→")
+	})
+	gui.send(t, chapterModalDown, "bring the overlong row into the one-row viewport")
+	wait("Down exposes the long word and horizontal keys", func() bool {
+		return translationOrigin(gui.g) == 1 && strings.Contains(frame(), "←→")
+	})
+	gui.send(t, chapterModalRight, "pan one cell over the edge of a wide glyph")
+	wait("wide glyphs are clipped before they can overwrite the frame", func() bool {
+		return row(0) == " "+strings.Repeat("界", 6)+" "
+	})
+	gui.send(t, strings.Repeat(chapterModalRight, 20), "pan through the overlong word")
+	wait("the end of the overlong word is visible", func() bool {
+		return strings.HasSuffix(row(0), "END") && translationOrigin(gui.g) == 1
+	})
+	gui.send(t, strings.Repeat(chapterModalLeft, 20), "pan back to the start of the overlong word")
+	wait("the overlong word returns to the left edge", func() bool { return row(0) == strings.Repeat("界", 7) })
+	gui.send(t, chapterModalPgDn, "move down one viewport")
+	wait("Page Down advances by one row in the minimum viewport", func() bool {
+		return translationOrigin(gui.g) == 2 && strings.Contains(row(0), "Third") && !strings.Contains(frame(), "←→")
+	})
+	gui.send(t, strings.Repeat(chapterModalDown, 5), "reach the final row")
+	wait("Down stops at the final row", func() bool {
+		return translationOrigin(gui.g) == 6 && strings.Contains(row(0), "Last")
+	})
+	gui.send(t, chapterModalUp, "move up one row")
+	wait("Up lands on the preceding row", func() bool { return translationOrigin(gui.g) == 5 })
+	gui.send(t, strings.Repeat(chapterModalPgUp, 6), "page back to the top")
+	wait("Page Up reaches the first row and stays there", func() bool { return translationOrigin(gui.g) == 0 })
+	gui.send(t, strings.Repeat(chapterModalPgDn, 6), "return to the lower bound before enlarging the viewport")
+	wait("translation is at the lower bound", func() bool { return translationOrigin(gui.g) == 6 })
+	resize(32, 12)
+	wait("resize clamps the origin and hides the scrollbar when the result fits", func() bool {
+		return r.Width == 32 && translationOrigin(gui.g) == 0 && strings.Contains(row(1), "END") &&
+			strings.Contains(row(6), "Last") && !strings.ContainsAny(frame(), "▓░") &&
+			!strings.Contains(frame(), "←→") && r.CurrentPage == 1
 	})
 }
 
@@ -311,6 +582,20 @@ func checkTranslationCancelled(t *testing.T, attempt translationAttempt) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("translation was not cancelled")
 	}
+}
+
+func checkTranslationAnimation(t *testing.T, gui *chapterModalGUI) {
+	t.Helper()
+	pane := func() string { return realGUIFrameText(gui.g, translation.TranslationPane) }
+	var first string
+	waitRealGUI(t, gui.g, gui.loop, "first pending frame", func() bool {
+		first = pane()
+		return strings.Contains(first, "Translating…")
+	})
+	waitRealGUI(t, gui.g, gui.loop, "spinner frame advances without key input", func() bool {
+		frame := pane()
+		return frame != first && strings.Contains(frame, "Translating…")
+	})
 }
 
 func translationOrigin(g *gocui.Gui) int {

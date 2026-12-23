@@ -45,8 +45,35 @@ type copyPoint struct {
 	byteInLine int
 }
 
+// SelectedPassage contains the source text and layout of the selected lines.
+type SelectedPassage struct {
+	Text  string
+	Lines []SourceLine
+}
+
+// SelectionPassage captures the selection and its source layout for translation.
+func (r *ReaderPresenter) SelectionPassage(theme ui.Theme) SelectedPassage {
+	var passage SelectedPassage
+	passage.Text = r.selectionText(theme, func(row SourceLine, text string) {
+		for _, line := range strings.Split(text, "\n") {
+			passage.Lines = append(passage.Lines, SourceLine{
+				Text: line, Chapter: row.Chapter, ChapterEnd: row.ChapterEnd,
+				Subheading: row.Subheading, Preformatted: row.Preformatted,
+				Inset: row.Inset, Bullet: row.Bullet, TitleRole: row.TitleRole,
+				SpaceBefore: row.SpaceBefore, IndentFirstLine: row.IndentFirstLine, Paragraph: row.Paragraph,
+			})
+			row.SpaceBefore, row.IndentFirstLine, row.Bullet = false, false, false
+		}
+	})
+	return passage
+}
+
 // SelectionText returns the half-open selection as source text in book order.
 func (r *ReaderPresenter) SelectionText(theme ui.Theme) string {
+	return r.selectionText(theme, nil)
+}
+
+func (r *ReaderPresenter) selectionText(theme ui.Theme, capture func(SourceLine, string)) string {
 	s := r.selection
 	if s == nil || s.Caret == s.Anchor {
 		return ""
@@ -87,11 +114,14 @@ func (r *ReaderPresenter) SelectionText(theme ui.Theme) string {
 			if snap {
 				end = copyGraphemeStart(text, end)
 			}
-			if out.Len() == 0 {
-				return text[start:end]
+			if capture != nil {
+				capture(row, text[start:end])
 			}
 			out.WriteString(text[start:end])
 			break
+		}
+		if capture != nil {
+			capture(row, text[start:])
 		}
 		out.WriteString(text[start:])
 		out.WriteByte('\n')

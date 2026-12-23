@@ -17,7 +17,8 @@ func (r *terminalView) openTranslation(g *gocui.Gui, _ *gocui.View) error {
 	if r.translate == nil || route == nil || route.Name != readerRoute || !r.Selecting() {
 		return nil
 	}
-	text := r.Reader.SelectionText(r.activeTheme())
+	passage := r.Reader.SelectionPassage(r.activeTheme())
+	text := passage.Text
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -36,12 +37,14 @@ func (r *terminalView) openTranslation(g *gocui.Gui, _ *gocui.View) error {
 	}
 	r.Reader.SetSelectionDiagnostic("")
 	r.translationModal = translation.NewPresenter(text, r.translate, r.post)
+	r.translationView = translation.TranslationView{Source: passage.Lines}
 	r.pushRoute(translation.TranslationPane, r.translationModal)
 	return nil
 }
 
 func (r *terminalView) closeTranslation(g *gocui.Gui, _ *gocui.View) error {
 	r.dismissTranslation()
+	r.translationView.Source = nil
 	return ui.DeleteDialogPane(g, translation.TranslationPane)
 }
 
@@ -51,10 +54,13 @@ func (r *AppPresenter) dismissTranslation() {
 }
 
 func (r *terminalView) bindTranslation(g *gocui.Gui) error {
-	return (translation.TranslationView{}).Bind(r.routeBinder(g, translation.TranslationPane), r.closeTranslation,
-		func(*gocui.Gui, *gocui.View) error {
+	return r.translationView.Bind(r.routeBinder(g, translation.TranslationPane), r.closeTranslation,
+		func(_ *gocui.Gui, view *gocui.View) error {
+			if r.translationModal.State().Err == nil {
+				return nil
+			}
 			r.translationModal.Retry()
-			return nil
+			return view.SetOrigin(0, 0)
 		})
 }
 
@@ -62,5 +68,5 @@ func (r *terminalView) drawTranslation(g *gocui.Gui, theme Theme) error {
 	if r.translationModal == nil {
 		return nil
 	}
-	return (translation.TranslationView{}).Draw(g, theme, r.translationModal)
+	return r.translationView.Draw(g, theme, r.translationModal)
 }

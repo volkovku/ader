@@ -332,27 +332,7 @@ func LibraryIndexBuildingLabel(columns int, percent uint8) string {
 }
 
 func DrawLibraryResultsScrollbar(rows, top, count int) []string {
-	if rows <= 0 {
-		return nil
-	}
-	bar := make([]string, rows)
-	if count <= rows {
-		return bar
-	}
-	thumbHeight := max(1, rows*rows/count)
-	maxTop := count - rows
-	thumbTop := 0
-	if maxTop > 0 {
-		thumbTop = top * (rows - thumbHeight) / maxTop
-	}
-	for row := 0; row < rows; row++ {
-		if row >= thumbTop && row < thumbTop+thumbHeight {
-			bar[row] = "▓"
-		} else {
-			bar[row] = "░"
-		}
-	}
-	return bar
+	return ui.VerticalScrollbar(rows, top, count)
 }
 
 func LibraryStyledCellCount(text string) int {

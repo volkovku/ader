@@ -2,11 +2,14 @@ package translation
 
 import (
 	"context"
+	"time"
 
 	"ader/internal/translation"
 )
 
 const TranslationPane = "translation"
+
+const spinnerFrames = "|/-\\"
 
 // Result contains the translated text and source and target language codes.
 type Result = translation.Result
@@ -16,9 +19,10 @@ type TranslateFunc func(context.Context, string) (Result, error)
 
 // State describes the current request and the outcome available to the view.
 type State struct {
-	Loading bool
-	Result  Result
-	Err     error
+	Loading      bool
+	SpinnerFrame int
+	Result       Result
+	Err          error
 }
 
 // TranslationPresenter owns a translation request for one selected passage.
@@ -48,6 +52,7 @@ func (p *TranslationPresenter) Enter() { p.start() }
 func (p *TranslationPresenter) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel, p.state = cancel, State{Loading: true}
+	go p.animate(ctx)
 	go func() {
 		result, err := p.translate(ctx, p.text)
 		p.post(func() {
@@ -58,6 +63,23 @@ func (p *TranslationPresenter) start() {
 			p.cancel, p.state = nil, State{Result: result, Err: err}
 		})
 	}()
+}
+
+func (p *TranslationPresenter) animate(ctx context.Context) {
+	ticker := time.NewTicker(120 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			p.post(func() {
+				if ctx.Err() == nil {
+					p.state.SpinnerFrame = (p.state.SpinnerFrame + 1) % len(spinnerFrames)
+				}
+			})
+		}
+	}
 }
 
 func (*TranslationPresenter) Suspend() {}
