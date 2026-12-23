@@ -147,7 +147,7 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	if err := r.readerView.Bind(r.routeBinder(g, readerRoute), reader.Actions{
 		OpenBook: r.showBookDialog, OpenChapters: r.openChapterDialog, OpenThemes: r.openThemePicker,
 		ToggleLayout: r.toggleLayout, Quit: quit, TurnPage: r.TurnPage, Selecting: r.Selecting, Select: r.SelectionInput,
-		Copy: r.copyTextSelection, Translate: r.openTranslation,
+		Copy: r.copyTextSelection, Translate: r.openTranslation, TranslateInBrowser: r.TranslateSelectionInBrowser,
 	}); err != nil {
 		return err
 	}
@@ -168,7 +168,12 @@ func (r *terminalView) toggleLayout(*gocui.Gui, *gocui.View) error {
 }
 
 func (r *terminalView) layout(g *gocui.Gui) error {
-	return r.layoutScreen(g, true)
+	if err := r.layoutScreen(g, true); err != nil {
+		return err
+	}
+	// Layout follows the current batch of keys and applies the terminal size.
+	r.openResolvedBrowserTranslation()
+	return nil
 }
 
 func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {

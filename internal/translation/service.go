@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -37,13 +38,49 @@ func NewService(layouts LayoutLanguages, client *http.Client) *Service {
 	return &Service{layouts: layouts, google: newGoogleClient(client)}
 }
 
+// BrowserURL builds a Google Translate URL for the passage and its chosen languages.
+func (s *Service) BrowserURL(ctx context.Context, text string) (string, error) {
+	const website = "https://translate.google.com/"
+	const maxQueryURL = 16 * 1024
+
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	source, target, err := s.languages(ctx, text)
+	if err != nil {
+		return "", err
+	}
+	query := url.Values{"sl": {source}, "tl": {target}, "text": {text}, "op": {"translate"}}
+	address := website + "?" + query.Encode()
+	if len(address) < maxQueryURL {
+		return address, nil
+	}
+
+	// Fragments stay in the browser, keeping the initial request below Google's limit.
+	// Google's language/text fragment decodes the text twice.
+	escaped := strings.ReplaceAll(url.QueryEscape(text), "+", "%20")
+	return website + "#" + url.PathEscape(source) + "/" + target + "/" + url.QueryEscape(escaped), nil
+}
+
 func (s *Service) Translate(ctx context.Context, text string) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
+	source, target, err := s.languages(ctx, text)
+	if err != nil {
+		return Result{}, err
+	}
+	translated, err := s.google.translate(ctx, text, source, target)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Text: translated, Source: source, Target: target}, nil
+}
+
+func (s *Service) languages(ctx context.Context, text string) (string, string, error) {
 	layouts, err := s.layouts(ctx)
 	if err != nil {
-		return Result{}, ErrLayoutsUnavailable
+		return "", "", ErrLayoutsUnavailable
 	}
 	var candidates []string
 	for _, layout := range layouts {
@@ -52,25 +89,20 @@ func (s *Service) Translate(ctx context.Context, text string) (Result, error) {
 		}
 	}
 	if len(candidates) == 0 {
-		return Result{}, ErrNoTarget
+		return "", "", ErrNoTarget
 	}
 
 	source, err := s.google.detect(ctx, text)
 	if err != nil {
-		return Result{}, err
+		return "", "", err
 	}
 	detected := languageCode(source)
 	for _, target := range candidates {
-		if target == detected {
-			continue
+		if target != detected {
+			return source, target, nil
 		}
-		translated, err := s.google.translate(ctx, text, source, target)
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Text: translated, Source: source, Target: target}, nil
 	}
-	return Result{}, ErrNoTarget
+	return "", "", ErrNoTarget
 }
 
 func languageCode(code string) string {

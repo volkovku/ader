@@ -315,16 +315,20 @@ type SelectionState struct {
 	Text              string
 }
 
-// SelectionInput applies a text selection action.
-func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, theme ui.Theme) {
+// SelectionInput applies a text selection action and reports whether the range changed.
+func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, theme ui.Theme) bool {
 	switch action {
 	case StartSelection:
+		previous := r.selection
 		r.beginSelection(theme)
+		return r.selection != previous
 	case EndSelection:
+		wasSelecting := r.selection != nil
 		r.selection = nil
+		return wasSelecting
 	default:
 		if r.selection == nil {
-			return
+			return false
 		}
 		next := *r.selection
 		point, collapsing := next.collapse(action, extend)
@@ -342,18 +346,20 @@ func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, th
 		}
 		row, _, page := r.selectionRowForStop(next.Caret.Row, next.Caret.Stop, theme)
 		if next.Caret.Stop >= len(row.Stops) {
-			return
+			return false
 		}
 		if collapsing {
 			next.GoalColumn = row.Stops[next.Caret.Stop].Column
 		}
 		if page != r.CurrentPage {
 			if err := r.setReadingPage(page, r.PagePosition(page)); err != nil {
-				return
+				return false
 			}
 		}
 		next.Page = r.CurrentPage
+		changed := r.selection.Anchor != next.Anchor || r.selection.Caret != next.Caret
 		*r.selection = next
+		return changed
 	}
 }
 

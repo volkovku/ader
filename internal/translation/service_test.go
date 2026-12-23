@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 
 	"ader/internal/translation"
 )
@@ -84,6 +85,101 @@ func TestServiceReportsUnavailableLayoutsAndNoTarget(t *testing.T) {
 			_, err := service.Translate(context.Background(), "Good morning.")
 			if !errors.Is(err, tc.wantErr) || calls.Load() != tc.calls {
 				t.Fatalf("Translate error = %v, %d requests, want %v and %d requests", err, calls.Load(), tc.wantErr, tc.calls)
+			}
+		})
+	}
+}
+
+func TestBrowserURLUsesDetectionAndReportsLanguageErrors(t *testing.T) {
+	tests := []struct {
+		name        string
+		layouts     []string
+		layoutError error
+		detected    string
+		wantError   error
+		calls       int32
+	}{
+		{"unavailable layouts", nil, errors.New("session bus unavailable"), "", translation.ErrLayoutsUnavailable, 0},
+		{"no supported layouts", []string{"zza"}, nil, "", translation.ErrNoTarget, 0},
+		{"same language only", []string{"he", "heb-IL"}, nil, "iw", translation.ErrNoTarget, 1},
+		{"first different language", []string{"he", "nb-NO", "fr"}, nil, "iw", nil, 1},
+	}
+	const text = "שלום &+? #50%\nHello"
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			client := googleFixture(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				calls.Add(1)
+				checkGoogleRequest(t, req, text)
+				if q := req.URL.Query(); q.Get("dt") != "ld" || q.Get("sl") != "auto" {
+					t.Errorf("detection query = %s", req.URL.RawQuery)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]string{"src": tc.detected})
+			}))
+			service := translation.NewService(func(context.Context) ([]string, error) {
+				return tc.layouts, tc.layoutError
+			}, client)
+			address, err := service.BrowserURL(context.Background(), text)
+			if !errors.Is(err, tc.wantError) || calls.Load() != tc.calls {
+				t.Fatalf("BrowserURL error = %v, %d requests, want %v and %d requests", err, calls.Load(), tc.wantError, tc.calls)
+			}
+			if tc.wantError != nil {
+				return
+			}
+			parsed, err := url.Parse(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			query := parsed.Query()
+			if parsed.Scheme != "https" || parsed.Host != "translate.google.com" || parsed.Path != "/" ||
+				query.Get("sl") != "iw" || query.Get("tl") != "no" || query.Get("text") != text || query.Get("op") != "translate" {
+				t.Fatalf("BrowserURL = %q, want the original passage translated from iw to no", address)
+			}
+		})
+	}
+}
+
+func TestBrowserURLCarriesLongPassagesInTheFragment(t *testing.T) {
+	tests := []struct {
+		name, character, suffix string
+	}{
+		{"CJK", "界", " /?#&=+ %2F\n你好"},
+		{"supplementary Unicode", "𠮷", " /?#&=+ %2F\n😀"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			text := strings.Repeat(tc.character, 5_000-utf8.RuneCountInString(tc.suffix)) + tc.suffix
+			client := googleFixture(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				checkGoogleRequest(t, req, text)
+				if q := req.URL.Query(); q.Get("dt") != "ld" || q.Get("sl") != "auto" {
+					t.Errorf("detection query = %s", req.URL.RawQuery)
+				}
+				fmt.Fprint(w, `{"src":"zh-CN"}`)
+			}))
+			service := translation.NewService(func(context.Context) ([]string, error) {
+				return []string{"en-US"}, nil
+			}, client)
+			address, err := service.BrowserURL(context.Background(), text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := url.Parse(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parsed.Scheme != "https" || parsed.Host != "translate.google.com" || parsed.RequestURI() != "/" {
+				t.Fatalf("the initial Google request should carry only /, got %s with a %d-byte request target",
+					parsed.Host, len(parsed.RequestURI()))
+			}
+			// net/url decodes the fragment once. Google's language/text route
+			// reads the last segment and decodes that segment once more.
+			parts := strings.SplitN(parsed.Fragment, "/", 3)
+			if len(parts) != 3 || parts[0] != "zh-CN" || parts[1] != "en" {
+				t.Fatalf("unexpected Google Translate fragment route: %q", parsed.Fragment[:min(32, len(parsed.Fragment))])
+			}
+			decoded, err := url.PathUnescape(parts[2])
+			if err != nil || decoded != text {
+				t.Fatalf("fragment decoded to %d bytes, want %d exact bytes, error %v", len(decoded), len(text), err)
 			}
 		})
 	}

@@ -45,6 +45,10 @@ type AppPresenter struct {
 	themePicker        *themePicker
 	translate          translation.TranslateFunc
 	translationModal   *translation.TranslationPresenter
+
+	browserTranslationURL func(context.Context, string) (string, error)
+	openBrowser           func(context.Context, string) error
+	browserTranslation    *browserTranslationRequest
 }
 
 // StartupOptions describes how the reader starts.
@@ -55,6 +59,11 @@ type StartupOptions struct {
 	PlayNarration              NarrationPlayer
 	Speech                     tts.Options
 	Translate                  translation.TranslateFunc
+
+	// BrowserTranslationURL resolves the selected text to the URL to open.
+	BrowserTranslationURL func(context.Context, string) (string, error)
+	// OpenBrowser hands the URL off to the default browser.
+	OpenBrowser func(context.Context, string) error
 }
 
 type ReaderState = reader.State
@@ -72,8 +81,15 @@ func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
 	if startup.ThemeID == "" {
 		startup.ThemeID = DefaultThemeID
 	}
+	translator := translationservice.NewService(translationservice.KDELanguages, nil)
 	if options.Translate == nil {
-		options.Translate = translationservice.NewService(translationservice.KDELanguages, nil).Translate
+		options.Translate = translator.Translate
+	}
+	if options.BrowserTranslationURL == nil {
+		options.BrowserTranslationURL = translator.BrowserURL
+	}
+	if options.OpenBrowser == nil {
+		options.OpenBrowser = openDefaultBrowser
 	}
 	r := &AppPresenter{Reader: Reader{Spread: true},
 		workingDir: options.WorkingDir, startDir: options.StartDir,
@@ -82,6 +98,9 @@ func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
 		opener:     bookDialog{BookFilesPresenter: BookFilesPresenter{ShowFilename: startup.ShowFilename}},
 		translate:  options.Translate,
 		narration:  narration{Engine: options.Engine, Options: options.Speech, Play: options.PlayNarration},
+
+		browserTranslationURL: options.BrowserTranslationURL,
+		openBrowser:           options.OpenBrowser,
 	}
 	location := book.Location{Path: options.Path}
 	if options.Resume {
@@ -98,6 +117,7 @@ func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
 
 // Close releases the presenter's model resources.
 func (r *AppPresenter) Close() {
+	r.cancelBrowserTranslation()
 	r.stack.Close()
 	r.events.mu.Lock()
 	r.events.closed, r.events.pending, r.events.wake = true, nil, nil
@@ -121,6 +141,9 @@ func (r *AppPresenter) Resize(width, height int) {
 	r.dismissUndersizedDialogs(width, height)
 	r.advanceNarrationPreview()
 	r.Reader.Reflow(r.activeTheme())
+	if !r.Selecting() {
+		r.cancelBrowserTranslation()
+	}
 	if r.narration.Modal() {
 		r.SelectionInput(EndSelection, false)
 	}
@@ -289,6 +312,7 @@ func (r *AppPresenter) useBook(location book.Location, b *book.Book) error {
 		r.narration.Language = tts.BookLanguage(b)
 	}
 	r.bookLabel = bookStatusLabel(author, b.Title, LocationFallbackTitle(location))
+	r.cancelBrowserTranslation()
 	r.SetBook(b, position)
 	r.bookRevision++
 	r.chapters = TocChapters(r.SourceLines, b.TOC)
@@ -301,6 +325,9 @@ func (r *AppPresenter) useBook(location book.Location, b *book.Book) error {
 func (r *AppPresenter) goToPage(page int, position history.Position) error {
 	if err := r.SetReadingPage(page, position); err != nil {
 		return err
+	}
+	if !r.Selecting() {
+		r.cancelBrowserTranslation()
 	}
 	r.narration.Stop()
 	return nil

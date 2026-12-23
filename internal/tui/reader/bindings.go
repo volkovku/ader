@@ -9,6 +9,7 @@ import (
 // Actions connects reader shortcuts to reader actions and other routes.
 type Actions struct {
 	OpenBook, OpenChapters, OpenThemes, ToggleLayout, Quit, Copy, Translate func(*gocui.Gui, *gocui.View) error
+	TranslateInBrowser                                                      func()
 	TurnPage                                                                func(int) error
 	Selecting                                                               func() bool
 	Select                                                                  func(SelectionAction, bool)
@@ -63,6 +64,16 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 		return nil
 	}); err != nil {
 		return err
+	}
+	for _, key := range []rune{'T', 'Е'} {
+		if err := bind("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
+			if actions.Selecting() {
+				actions.TranslateInBrowser()
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	for _, shortcut := range []struct {
 		key       any

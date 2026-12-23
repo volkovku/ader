@@ -76,7 +76,9 @@ func (r *AppPresenter) SelectionInput(action SelectionAction, extend bool) {
 		return
 	}
 	page := r.CurrentPage
-	r.Reader.SelectionInput(action, extend, r.activeTheme())
+	if r.Reader.SelectionInput(action, extend, r.activeTheme()) {
+		r.cancelBrowserTranslation()
+	}
 	if r.CurrentPage != page {
 		r.narration.Stop()
 	}

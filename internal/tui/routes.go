@@ -97,6 +97,7 @@ func (r *AppPresenter) startNavigation() {
 
 func (r *AppPresenter) pushRoute(name string, presenter navigation.Presenter) {
 	r.startNavigation()
+	r.cancelBrowserTranslation()
 	r.stack.Push(r.newRoute(name, presenter))
 }
 

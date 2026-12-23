@@ -30,6 +30,7 @@ func (r *terminalView) stopTextSelection(g *gocui.Gui, _ *gocui.View) error {
 func (r *terminalView) copyTextSelection(g *gocui.Gui, _ *gocui.View) error {
 	theme := r.activeTheme()
 	if r.Reader.CopySelection(writeSystemClipboard, theme) {
+		r.cancelBrowserTranslation()
 		if err := clearTextCaret(g); err != nil {
 			return err
 		}
