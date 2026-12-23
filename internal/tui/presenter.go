@@ -13,10 +13,12 @@ import (
 	"ader/internal/history"
 	"ader/internal/library"
 	"ader/internal/piper"
+	translationservice "ader/internal/translation"
 	"ader/internal/tts"
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/reader"
+	"ader/internal/tui/translation"
 )
 
 // AppPresenter coordinates reader interactions and model operations. The client
@@ -41,6 +43,8 @@ type AppPresenter struct {
 	events             presenterEvents
 	themeIndex         int
 	themePicker        *themePicker
+	translate          translation.TranslateFunc
+	translationModal   *translation.TranslationPresenter
 }
 
 // StartupOptions describes how the reader starts.
@@ -50,6 +54,7 @@ type StartupOptions struct {
 	Engine                     piper.Engine
 	PlayNarration              NarrationPlayer
 	Speech                     tts.Options
+	Translate                  translation.TranslateFunc
 }
 
 type ReaderState = reader.State
@@ -67,11 +72,15 @@ func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
 	if startup.ThemeID == "" {
 		startup.ThemeID = DefaultThemeID
 	}
+	if options.Translate == nil {
+		options.Translate = translationservice.NewService(translationservice.KDELanguages, nil).Translate
+	}
 	r := &AppPresenter{Reader: Reader{Spread: true},
 		workingDir: options.WorkingDir, startDir: options.StartDir,
 		version:    buildVersion(),
 		themeIndex: ThemeIndexForID(startup.ThemeID),
 		opener:     bookDialog{BookFilesPresenter: BookFilesPresenter{ShowFilename: startup.ShowFilename}},
+		translate:  options.Translate,
 		narration:  narration{Engine: options.Engine, Options: options.Speech, Play: options.PlayNarration},
 	}
 	location := book.Location{Path: options.Path}
@@ -130,6 +139,9 @@ func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
 	if r.themePicker != nil && (width < ThemePickerMinWidth || height < ThemePickerMinHeight) {
 		r.closeThemeRoute()
 	}
+	if r.translationModal != nil && (width < translation.MinWidth || height < translation.MinHeight) {
+		r.dismissTranslation()
+	}
 	if r.HelpOpen && !r.helpFitsFor(width, height) {
 		r.HelpOpen = false
 		r.popRoute(HelpPane)
@@ -138,7 +150,7 @@ func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
 
 // TurnPage moves by one page or spread in the requested direction.
 func (r *AppPresenter) TurnPage(direction int) error {
-	if r.Selecting() || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil ||
+	if r.Selecting() || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil || r.translationModal != nil ||
 		r.HelpOpen || r.chapterModal != nil || r.narration.Modal() || r.CurrentPage == 0 {
 		return nil
 	}
@@ -185,7 +197,7 @@ func (r *AppPresenter) BookDialog(action BookDialogAction) error {
 func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(func())) error {
 	d := &r.opener
 	if r.libraryScreen != nil || d.LibraryAdd != nil || r.chapterModal != nil ||
-		r.themePicker != nil || r.HelpOpen || r.Selecting() || r.narration.Modal() {
+		r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.Selecting() || r.narration.Modal() {
 		return nil
 	}
 	if action == ShowBookDialog {
@@ -216,7 +228,7 @@ func (r *AppPresenter) Chapter(action ChapterAction, character rune) error {
 	switch action {
 	case ShowChapters:
 		if r.Loaded && r.chapterModal == nil && !r.opener.Active && r.libraryScreen == nil &&
-			r.themePicker == nil && !r.narration.Modal() &&
+			r.themePicker == nil && r.translationModal == nil && !r.narration.Modal() &&
 			r.Width >= ChapterDialogMinWidth && r.Height >= ChapterDialogMinHeight {
 			d := r.initialChapterDialog()
 			r.chapterModal = &d

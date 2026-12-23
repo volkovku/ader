@@ -2,7 +2,7 @@ package tui
 
 // ThemePicker applies a theme picker action.
 func (r *AppPresenter) ThemePicker(action ThemeAction) {
-	if r.HelpOpen || r.narration.Modal() || r.Selecting() {
+	if r.HelpOpen || r.narration.Modal() || r.Selecting() || r.translationModal != nil {
 		return
 	}
 	list := r.themePicker
@@ -45,7 +45,7 @@ func (r *AppPresenter) HelpInput(action HelpAction) {
 }
 
 func (r *AppPresenter) helpInput(action HelpAction, enqueue func(func())) {
-	if r.Selecting() || r.narration.Modal() {
+	if r.Selecting() || r.narration.Modal() || r.translationModal != nil {
 		return
 	}
 	if action == ToggleHelp && (r.libraryScreen != nil || r.opener.LibraryAdd != nil) {
@@ -72,7 +72,7 @@ func (r *AppPresenter) Help() string {
 
 func (r *AppPresenter) SelectionInput(action SelectionAction, extend bool) {
 	if action == StartSelection && (r.opener.Active || r.libraryScreen != nil || r.chapterModal != nil ||
-		r.themePicker != nil || r.HelpOpen || r.narration.Modal()) {
+		r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.narration.Modal()) {
 		return
 	}
 	page := r.CurrentPage

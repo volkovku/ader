@@ -28,7 +28,7 @@ func (r *AppPresenter) NarrationInput(action NarrationAction) error {
 		r.narration.Stop()
 		return nil
 	}
-	if r.Selecting() {
+	if r.Selecting() || r.translationModal != nil {
 		return nil
 	}
 	switch action {
@@ -56,6 +56,8 @@ func (r *AppPresenter) connectNarration() {
 		} else {
 			r.pushRoute(NarrationDialogView, prompt)
 		}
+	}, func() bool {
+		return r.translationModal == nil
 	})
 }
 

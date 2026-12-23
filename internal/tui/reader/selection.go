@@ -16,7 +16,7 @@ type TextSelection struct {
 	Width, Height int
 	Page          int
 	wordStarts    []int
-	copyFailed    bool
+	diagnostic    string
 	rowCount      int
 	rowAt         func(int) SelectionRow
 }

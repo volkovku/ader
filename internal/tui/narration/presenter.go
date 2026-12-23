@@ -49,17 +49,18 @@ const (
 )
 
 type NarrationPresenter struct {
-	reader   *reader.ReaderPresenter
-	post     func(func())
-	eligible func() bool
-	onPrompt func(*NarrationPromptPresenter)
-	Language string
-	Engine   piper.Engine
-	Play     NarrationPlayer
-	Options  tts.Options
-	Job      *Job
-	Status   string
-	Workers  sync.WaitGroup
+	reader      *reader.ReaderPresenter
+	post        func(func())
+	eligible    func() bool
+	onPrompt    func(*NarrationPromptPresenter)
+	followPages func() bool
+	Language    string
+	Engine      piper.Engine
+	Play        NarrationPlayer
+	Options     tts.Options
+	Job         *Job
+	Status      string
+	Workers     sync.WaitGroup
 }
 
 func (n *NarrationPresenter) Available() bool {
@@ -424,7 +425,8 @@ func (n *NarrationPresenter) UpdateHighlight(span tts.Span) {
 		n.Job.PhraseOffset = span.Start
 		position := history.Position{Offset: span.Start}
 		page := n.reader.PageAtPosition(position)
-		if page >= n.reader.CurrentPage+n.reader.Visible && page <= n.reader.TotalPages {
+		if page >= n.reader.CurrentPage+n.reader.Visible && page <= n.reader.TotalPages &&
+			(n.followPages == nil || n.followPages()) {
 			if err := n.reader.SetReadingPage(page, position); err != nil {
 				n.Stop()
 				n.Status = "TTS: " + ui.SanitizeText(err.Error())
@@ -506,12 +508,14 @@ func (n *NarrationPresenter) State() NarrationState {
 	return state
 }
 
-// Connect supplies the reader and event queue used by all playback actions.
-func (n *NarrationPresenter) Connect(r *reader.ReaderPresenter, post func(func()), eligible func() bool, onPrompt func(*NarrationPromptPresenter)) {
+// Connect supplies the reader, event queue, and navigation policy for playback.
+// A nil followPages callback permits normal page following.
+func (n *NarrationPresenter) Connect(r *reader.ReaderPresenter, post func(func()), eligible func() bool,
+	onPrompt func(*NarrationPromptPresenter), followPages func() bool) {
 	if n.reader != nil {
 		return
 	}
-	n.reader, n.post, n.eligible, n.onPrompt = r, post, eligible, onPrompt
+	n.reader, n.post, n.eligible, n.onPrompt, n.followPages = r, post, eligible, onPrompt, followPages
 }
 
 func (n *NarrationPresenter) AdvancePreview() {

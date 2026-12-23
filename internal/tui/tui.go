@@ -16,6 +16,8 @@ import (
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/reader"
 	"ader/internal/tui/themepicker"
+	"ader/internal/tui/translation"
+	"ader/internal/tui/ui"
 
 	"github.com/jroimartin/gocui"
 )
@@ -81,6 +83,8 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			return libraryui.LibraryBookMenuView{View: screen}
 		case route.Name == ChapterPane:
 			return chapters.ChapterView{View: screen}
+		case route.Name == translation.TranslationPane:
+			return translation.TranslationView{View: screen}
 		case route.Name == ThemePickerPane:
 			return themepicker.ThemePickerView{View: screen}
 		case route.Name == HelpPane:
@@ -118,6 +122,9 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	if err := r.bindLibraryScreen(g); err != nil {
 		return err
 	}
+	if err := r.bindTranslation(g); err != nil {
+		return err
+	}
 	if err := r.bindThemePicker(g); err != nil {
 		return err
 	}
@@ -138,7 +145,7 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	if err := r.readerView.Bind(r.routeBinder(g, readerRoute), reader.Actions{
 		OpenBook: r.showBookDialog, OpenChapters: r.openChapterDialog, OpenThemes: r.openThemePicker,
 		ToggleLayout: r.toggleLayout, Quit: quit, TurnPage: r.TurnPage, Selecting: r.Selecting, Select: r.SelectionInput,
-		Copy: r.copyTextSelection,
+		Copy: r.copyTextSelection, Translate: r.openTranslation,
 	}); err != nil {
 		return err
 	}
@@ -200,6 +207,9 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 	if err := r.drawChapterDialog(g, theme); err != nil {
 		return err
 	}
+	if err := r.drawTranslation(g, theme); err != nil {
+		return err
+	}
 	if err := r.drawThemePicker(g, theme); err != nil {
 		return err
 	}
@@ -228,7 +238,7 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 				r.bookRevision = r.AppPresenter.bookRevision
 				graphics.Clear()
 			}
-			if r.opener.Active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.HelpOpen || r.narration.Modal() {
+			if r.opener.Active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.narration.Modal() {
 				placements = nil
 			} else if !notice.Empty() {
 				placements = slices.DeleteFunc(placements, func(p reader.ImagePlacement) bool {
@@ -257,7 +267,13 @@ func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
 	hadLibrary, hadBookDialog := r.libraryScreen != nil, r.opener.Active
 	hadChapters, hadThemePicker := r.chapterModal != nil, r.themePicker != nil
 	hadHelp, hadSelection := r.HelpOpen, r.Selecting()
+	hadTranslation := r.translationModal != nil
 	r.Resize(width, height)
+	if hadTranslation && r.translationModal == nil {
+		if err := ui.DeleteDialogPane(g, translation.TranslationPane); err != nil {
+			return err
+		}
+	}
 	if hadLibrary && r.libraryScreen == nil {
 		if err := r.clearLibraryScreen(g); err != nil {
 			return err
@@ -284,7 +300,7 @@ func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
 			return err
 		}
 	}
-	if hadSelection && !r.Selecting() {
+	if hadSelection && !r.Selecting() && r.translationModal == nil {
 		return clearTextCaret(g)
 	}
 	return nil

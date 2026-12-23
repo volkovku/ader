@@ -12,12 +12,12 @@ import (
 // selection ended. Rendering adds no text to the payload, and a real source
 // space or newline alone is copyable.
 func (r *ReaderPresenter) CopySelection(write func(string) error, theme ui.Theme) bool {
-	text := r.selectionCopyText(theme)
+	text := r.SelectionText(theme)
 	if text == "" {
 		return false
 	}
 	if err := write(text); err != nil {
-		r.selection.copyFailed = true
+		r.SetSelectionDiagnostic("Clipboard unavailable · c Retry · Esc Cancel")
 		return false
 	}
 	r.SelectionInput(EndSelection, false, theme)
@@ -26,10 +26,17 @@ func (r *ReaderPresenter) CopySelection(write func(string) error, theme ui.Theme
 
 // SelectionDiagnostic describes a retryable selection error, if any.
 func (r *ReaderPresenter) SelectionDiagnostic() string {
-	if r.selection != nil && r.selection.copyFailed {
-		return "Clipboard unavailable · c Retry · Esc Cancel"
+	if r.selection != nil {
+		return r.selection.diagnostic
 	}
 	return ""
+}
+
+// SetSelectionDiagnostic sets the message shown while the selection is active.
+func (r *ReaderPresenter) SetSelectionDiagnostic(message string) {
+	if r.selection != nil {
+		r.selection.diagnostic = message
+	}
 }
 
 type copyPoint struct {
@@ -38,7 +45,8 @@ type copyPoint struct {
 	byteInLine int
 }
 
-func (r *ReaderPresenter) selectionCopyText(theme ui.Theme) string {
+// SelectionText returns the half-open selection as source text in book order.
+func (r *ReaderPresenter) SelectionText(theme ui.Theme) string {
 	s := r.selection
 	if s == nil || s.Caret == s.Anchor {
 		return ""

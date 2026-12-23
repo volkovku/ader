@@ -295,7 +295,7 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
 	wait("initial reader focus", func() bool { return chapterCurrentViewName(gui.g) == "status" })
 
-	gui.send(t, "v\x1b[1;2Cq\x03? s\t"+chapterModalPgDn+"jctol", "reader shortcuts during selection")
+	gui.send(t, "v\x1b[1;2Cq\x03? s\t"+chapterModalPgDn+"jcol", "reader shortcuts during selection")
 	wait("selection owns reader input", func() bool {
 		state := r.Selection()
 		return textSelectionCaretAt(gui.g, "left", 1, 0) && state.Text == "a" &&

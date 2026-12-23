@@ -25,6 +25,7 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | [`themepicker`](internal/tui/themepicker) | Theme preview and confirmation |
 | [`help`](internal/tui/help) | Context-sensitive shortcut help |
 | [`narration`](internal/tui/narration) | Playback, phrase navigation, and synthesis or download prompts |
+| [`translation`](internal/tui/translation) | Selected-text translation, request lifecycle, and result scrolling |
 | [`navigation`](internal/tui/navigation) | The terminal-independent route stack and lifecycle contracts |
 | [`ui`](internal/tui/ui) | Shared terminal components, styles, and binding helpers |
 

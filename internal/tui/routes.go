@@ -5,6 +5,7 @@ import (
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
+	"ader/internal/tui/translation"
 	"ader/internal/tui/ui"
 
 	"github.com/jroimartin/gocui"
@@ -74,7 +75,7 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
-	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane)
+	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, translation.TranslationPane)
 	for _, route := range quitRoutes {
 		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
 			return err
@@ -145,6 +146,8 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 	}
 	theme := r.activeTheme()
 	switch name {
+	case translation.TranslationPane:
+		return r.drawTranslation(g, theme)
 	case ThemePickerPane:
 		return r.drawThemePicker(g, theme)
 	case HelpPane:

@@ -3,9 +3,12 @@ package reader
 import "github.com/jroimartin/gocui"
 
 func (view *ReaderView) DrawTextCaret(g *gocui.Gui, r *ReaderPresenter) error {
+	if !r.active {
+		return nil
+	}
 	state := r.selectionCaret()
 	if !state.Active {
-		if r.active && g.Cursor {
+		if g.Cursor {
 			return view.Focus(g, r)
 		}
 		return nil

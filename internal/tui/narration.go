@@ -35,7 +35,7 @@ func (r *AppPresenter) togglePlaybackPause(enqueue func(func())) error {
 
 func (r *AppPresenter) narrationPreviewEligible() bool {
 	return r.chapterModal == nil && !r.opener.Active && r.opener.LibraryAdd == nil &&
-		r.libraryScreen == nil && r.themePicker == nil && !r.HelpOpen && !r.narration.Modal()
+		r.libraryScreen == nil && r.themePicker == nil && r.translationModal == nil && !r.HelpOpen && !r.narration.Modal()
 }
 
 func (r *terminalView) bindNarrationDialog(g *gocui.Gui) error {
