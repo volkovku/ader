@@ -15,6 +15,9 @@ type TextSelection struct {
 	GoalColumn    int
 	Width, Height int
 	Page          int
+	wordStarts    []int
+	rowCount      int
+	rowAt         func(int) SelectionRow
 }
 
 type SelectionRow struct {
@@ -28,6 +31,18 @@ type SelectionStop struct {
 
 type SelectionPoint struct {
 	Row, Stop int
+}
+
+func (p SelectionPoint) before(other SelectionPoint) bool {
+	return p.Row < other.Row || p.Row == other.Row && p.Stop < other.Stop
+}
+
+func (s *TextSelection) jump(point SelectionPoint, extend bool) {
+	s.Caret = point
+	s.GoalColumn = s.row(point.Row).Stops[point.Stop].Column
+	if !extend {
+		s.Anchor = point
+	}
 }
 
 var ReadingPageViews = [...]string{"left", "right"}
@@ -65,47 +80,103 @@ func SelectionStops(text string, width int) []SelectionStop {
 	return stops
 }
 
+// Keep justification spaces attached to their source space so that moving a
+// page between panes cannot shift the caret to a different grapheme.
+func justifiedSelectionStops(source, text string, stops []SelectionStop) []SelectionStop {
+	if len(stops) < 2 {
+		return stops
+	}
+	remaining := strings.TrimLeft(source, " ")
+	projected := stops[:1]
+	previous := stops[0].Offset
+	for _, stop := range stops[1:] {
+		cluster := text[previous:stop.Offset]
+		previous = stop.Offset
+		if strings.HasPrefix(remaining, cluster) {
+			remaining = remaining[len(cluster):]
+			projected = append(projected, stop)
+		} else if cluster == " " {
+			projected[len(projected)-1] = stop
+		}
+	}
+	return projected
+}
+
 func (s *TextSelection) Bounds() (first, last SelectionPoint) {
 	first, last = s.Anchor, s.Caret
-	if last.Row < first.Row || (last.Row == first.Row && last.Stop < first.Stop) {
+	if last.before(first) {
 		return last, first
 	}
 	return first, last
+}
+
+func (s *TextSelection) row(index int) SelectionRow {
+	if s.rowAt != nil {
+		return s.rowAt(index)
+	}
+	return s.Rows[index]
+}
+
+func (s *TextSelection) adjacent(index, direction int) (int, bool) {
+	count := s.rowCount
+	if s.rowAt == nil {
+		count = len(s.Rows)
+	}
+	for i := index + direction; i >= 0 && i < count; i += direction {
+		if len(s.row(i).Stops) != 0 {
+			return i, true
+		}
+	}
+	return index, false
+}
+
+func (s *TextSelection) collapse(key SelectionAction, extend bool) (SelectionPoint, bool) {
+	if extend || s.Anchor == s.Caret || key != SelectionLeft && key != SelectionRight {
+		return SelectionPoint{}, false
+	}
+	first, last := s.Bounds()
+	if key == SelectionLeft {
+		return first, true
+	}
+	return last, true
 }
 
 func (s *TextSelection) Move(key SelectionAction, extend bool) {
 	p := s.Caret
 	switch key {
 	case SelectionLeft, SelectionRight:
-		if !extend && s.Anchor != p {
-			first, last := s.Bounds()
-			p = first
-			if key == SelectionRight {
-				p = last
-			}
+		if edge, ok := s.collapse(key, extend); ok {
+			p = edge
 		} else if key == SelectionLeft {
 			if p.Stop > 0 {
 				p.Stop--
-			} else if p.Row > 0 {
-				p.Row--
-				p.Stop = len(s.Rows[p.Row].Stops) - 1
+			} else if row, ok := s.adjacent(p.Row, -1); ok {
+				p = SelectionPoint{Row: row, Stop: len(s.row(row).Stops) - 1}
 			}
-		} else if p.Stop+1 < len(s.Rows[p.Row].Stops) {
+		} else if p.Stop+1 < len(s.row(p.Row).Stops) {
 			p.Stop++
-		} else if p.Row+1 < len(s.Rows) {
-			p = SelectionPoint{Row: p.Row + 1}
+		} else if row, ok := s.adjacent(p.Row, 1); ok {
+			p = SelectionPoint{Row: row}
 		}
-		s.GoalColumn = s.Rows[p.Row].Stops[p.Stop].Column
+		s.GoalColumn = s.row(p.Row).Stops[p.Stop].Column
 	case SelectionUp, SelectionDown:
-		target := p.Row + 1
+		direction := 1
 		if key == SelectionUp {
-			target = p.Row - 1
+			direction = -1
 		}
-		if target >= 0 && target < len(s.Rows) {
-			stops := s.Rows[target].Stops
+		if row, ok := s.adjacent(p.Row, direction); ok {
+			stops := s.row(row).Stops
 			stop := sort.Search(len(stops), func(i int) bool { return stops[i].Column > s.GoalColumn }) - 1
-			p = SelectionPoint{Row: target, Stop: max(0, stop)}
+			p = SelectionPoint{Row: row, Stop: max(0, stop)}
 		}
+	case SelectionLineStart:
+		p.Stop = 0
+		s.jump(p, extend)
+		return
+	case SelectionLineEnd:
+		p.Stop = len(s.row(p.Row).Stops) - 1
+		s.jump(p, extend)
+		return
 	}
 	s.Caret = p
 	if !extend {
@@ -118,61 +189,107 @@ func (s *TextSelection) Span(line int) (start, end int) {
 		return 0, 0
 	}
 	first, last := s.Bounds()
-	if line < s.Rows[first.Row].Line || line > s.Rows[last.Row].Line {
+	i := sort.Search(len(s.Rows), func(i int) bool { return s.Rows[i].Line >= line })
+	if i < first.Row || i > last.Row || s.Rows[i].Line != line {
 		return 0, 0
 	}
-	i := first.Row + sort.Search(last.Row-first.Row+1, func(i int) bool {
-		return s.Rows[first.Row+i].Line >= line
-	})
-	row := s.Rows[i]
-	if row.Line != line {
+	return selectionRowSpan(i, s.Rows[i].Stops, first, last)
+}
+
+func selectionRowSpan(index int, stops []SelectionStop, first, last SelectionPoint) (start, end int) {
+	if len(stops) == 0 {
 		return 0, 0
 	}
-	from, to := 0, len(row.Stops)-1
-	if i == first.Row {
-		from = first.Stop
+	from, to := 0, len(stops)-1
+	if index == first.Row {
+		from = min(first.Stop, to)
 	}
-	if i == last.Row {
-		to = last.Stop
+	if index == last.Row {
+		to = min(last.Stop, to)
 	}
-	return row.Stops[from].Offset, row.Stops[to].Offset
+	return stops[from].Offset, stops[to].Offset
+}
+
+// selectionViewport returns the start of the viewport reached by turning
+// toward a page in the current layout. A visible page keeps its viewport.
+func (r *ReaderPresenter) selectionViewport(page int) int {
+	current, visible := r.CurrentPage, max(1, r.Visible)
+	if page < current {
+		return max(1, current-(current-page+visible-1)/visible*visible)
+	}
+	return current + (page-current)/visible*visible
+}
+
+func (r *ReaderPresenter) selectionPage(line int) int {
+	return sort.Search(len(r.PageStarts), func(i int) bool { return r.PageStarts[i] > line })
+}
+
+func (r *ReaderPresenter) selectionRow(line int, theme ui.Theme) (SelectionRow, string) {
+	page := r.selectionPage(line)
+	return r.selectionRowInViewport(line, page, r.selectionViewport(page), theme)
+}
+
+func (r *ReaderPresenter) selectionRowForStop(line, stop int, theme ui.Theme) (SelectionRow, string, int) {
+	page := r.selectionPage(line)
+	viewport := r.selectionViewport(page)
+	row, text := r.selectionRowInViewport(line, page, viewport, theme)
+	if stop >= len(row.Stops) && r.Visible == 2 && r.Width%2 != 0 && viewport == page && page > 1 {
+		// In an odd-width spread the right pane can render a grapheme that
+		// would be clipped on the left. Keep the saved stop in that case.
+		otherRow, otherText := r.selectionRowInViewport(line, page, page-1, theme)
+		if len(otherRow.Stops) > len(row.Stops) {
+			return otherRow, otherText, page - 1
+		}
+	}
+	return row, text, viewport
+}
+
+func (r *ReaderPresenter) selectionRowInViewport(line, page, viewport int, theme ui.Theme) (SelectionRow, string) {
+	source := r.Lines[line]
+	if source.ImageBlockRows > 0 || source.Separator || source.Text == "" {
+		return SelectionRow{}, ""
+	}
+	y := line - r.PageStarts[page-1]
+	pages, pageHeight, _ := r.ReadingViewport(r.Width, r.Height)
+	_, _, left, right, top, bottom, _ := r.PageGeometry(r.Width, pages, page-viewport, pageHeight, theme)
+	if y >= bottom-top-1 {
+		return SelectionRow{}, ""
+	}
+	width := right - left - 1
+	text := r.ReadingRowText(source, width)
+	stops := SelectionStops(text, width)
+	if source.Paragraph && source.Continues && !source.Subheading &&
+		source.TitleRole == OrdinaryText && !source.Chapter && r.ParagraphStyle.Alignment == ui.AlignJustify {
+		stops = justifiedSelectionStops(source.Text, text, stops)
+	}
+	return SelectionRow{Line: line, Page: page, Y: y, Stops: stops}, text
 }
 
 func (r *ReaderPresenter) beginSelection(theme ui.Theme) {
-	if r.selection != nil || !r.Loaded || r.CurrentPage < 1 {
+	if r.selection != nil || !r.Loaded || r.CurrentPage < 1 || r.Visible < 1 {
 		return
 	}
-	width, height := r.Width, r.Height
-	pages, pageHeight, _ := r.ReadingViewport(width, height)
-	s := TextSelection{Width: width, Height: height, Page: r.CurrentPage}
-	for i := 0; i < pages && r.CurrentPage+i <= r.TotalPages; i++ {
-		_, _, left, right, top, bottom, _ := r.PageGeometry(width, pages, i, pageHeight, theme)
-		columns, rows := right-left-1, bottom-top-1
-		page := r.CurrentPage + i
-		first, end := r.PageStarts[page-1], r.PageStarts[page]
-		for n := first; n < end && n-first < rows; n++ {
-			row := r.Lines[n]
-			if row.ImageBlockRows > 0 {
-				n += row.ImageBlockRows - 1
-				continue
-			}
-			if row.Separator || row.Text == "" {
-				continue
-			}
-			text := r.ReadingRowText(row, columns)
-			if stops := SelectionStops(text, columns); len(stops) > 0 {
-				s.Rows = append(s.Rows, SelectionRow{Line: n, Page: i, Y: n - first, Stops: stops})
-			}
+	first := r.PageStarts[r.CurrentPage-1]
+	end := r.PageStarts[min(r.TotalPages, r.CurrentPage+r.Visible-1)]
+	for line := first; line < end; line++ {
+		row, _ := r.selectionRow(line, theme)
+		if len(row.Stops) == 0 {
+			continue
 		}
-	}
-	if len(s.Rows) == 0 {
+		p := SelectionPoint{Row: line}
+		r.selection = &TextSelection{
+			Caret: p, Anchor: p, GoalColumn: row.Stops[0].Column,
+			Width: r.Width, Height: r.Height, Page: r.CurrentPage, rowCount: len(r.Lines),
+			rowAt: func(line int) SelectionRow {
+				row, _, _ := r.selectionRowForStop(line, 0, theme)
+				return row
+			},
+		}
 		return
 	}
-	s.GoalColumn = s.Rows[0].Stops[0].Column
-	r.selection = &s
 }
 
-// SelectionAction describes a visible text selection operation.
+// SelectionAction describes a text selection operation.
 type SelectionAction uint8
 
 const (
@@ -182,16 +299,22 @@ const (
 	SelectionRight
 	SelectionUp
 	SelectionDown
+	SelectionWordLeft
+	SelectionWordRight
+	SelectionParagraphStart
+	SelectionParagraphEnd
+	SelectionLineStart
+	SelectionLineEnd
 )
 
-// SelectionState describes the visible text selection and its caret.
+// SelectionState describes the selected text and the caret on the current viewport.
 type SelectionState struct {
 	Active            bool
 	Page, Row, Column int
 	Text              string
 }
 
-// SelectionInput applies a visible text selection action.
+// SelectionInput applies a text selection action.
 func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, theme ui.Theme) {
 	switch action {
 	case StartSelection:
@@ -199,36 +322,81 @@ func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, th
 	case EndSelection:
 		r.selection = nil
 	default:
-		if r.selection != nil {
-			r.selection.Move(action, extend)
+		if r.selection == nil {
+			return
 		}
+		next := *r.selection
+		point, collapsing := next.collapse(action, extend)
+		if collapsing {
+			next.Anchor, next.Caret = point, point
+		} else {
+			switch action {
+			case SelectionWordLeft, SelectionWordRight:
+				r.moveSelectionWord(&next, action, extend, theme)
+			case SelectionParagraphStart, SelectionParagraphEnd:
+				r.moveSelectionParagraph(&next, action, extend)
+			default:
+				next.Move(action, extend)
+			}
+		}
+		row, _, page := r.selectionRowForStop(next.Caret.Row, next.Caret.Stop, theme)
+		if next.Caret.Stop >= len(row.Stops) {
+			return
+		}
+		if collapsing {
+			next.GoalColumn = row.Stops[next.Caret.Stop].Column
+		}
+		if page != r.CurrentPage {
+			if err := r.setReadingPage(page, r.PagePosition(page)); err != nil {
+				return
+			}
+		}
+		next.Page = r.CurrentPage
+		*r.selection = next
 	}
 }
 
-// Selection returns the selected text and caret location.
-func (r *ReaderPresenter) Selection(theme ui.Theme) SelectionState {
+func (r *ReaderPresenter) selectionCaret() SelectionState {
 	s := r.selection
 	if s == nil {
 		return SelectionState{}
 	}
-	caretRow := s.Rows[s.Caret.Row]
-	state := SelectionState{
-		Active: true, Page: r.CurrentPage + caretRow.Page, Row: caretRow.Y,
-		Column: caretRow.Stops[s.Caret.Stop].Column,
+	row, _ := r.selectionRow(s.Caret.Row, r.PageTheme)
+	if s.Caret.Stop >= len(row.Stops) {
+		return SelectionState{}
+	}
+	stop := row.Stops[s.Caret.Stop]
+	return SelectionState{Active: true, Page: row.Page, Row: row.Y, Column: stop.Column}
+}
+
+// Selection returns the selected text and caret location.
+func (r *ReaderPresenter) Selection(theme ui.Theme) SelectionState {
+	state := r.selectionCaret()
+	s := r.selection
+	if s == nil || s.Caret == s.Anchor {
+		return state
 	}
 	first, last := s.Bounds()
-	var parts []string
-	pages, pageHeight, _ := r.ReadingViewport(r.Width, r.Height)
-	for _, row := range s.Rows[first.Row : last.Row+1] {
-		start, end := s.Span(row.Line)
+	var text strings.Builder
+	for line := first.Row; line <= last.Row; line++ {
+		stop := 0
+		if line == first.Row {
+			stop = first.Stop
+		}
+		if line == last.Row {
+			stop = last.Stop
+		}
+		row, rendered, _ := r.selectionRowForStop(line, stop, theme)
+		start, end := selectionRowSpan(line, row.Stops, first, last)
 		if end <= start {
 			continue
 		}
-		_, _, left, right, _, _, _ := r.PageGeometry(r.Width, pages, row.Page, pageHeight, theme)
-		text := r.ReadingRowText(r.Lines[row.Line], right-left-1)
-		parts = append(parts, text[start:end])
+		if text.Len() != 0 {
+			text.WriteByte('\n')
+		}
+		text.WriteString(rendered[start:end])
 	}
-	state.Text = strings.Join(parts, "\n")
+	state.Text = text.String()
 	return state
 }
 
@@ -241,8 +409,14 @@ func (r *ReaderPresenter) CheckSelectionGeometry() {
 }
 
 func (r *ReaderPresenter) SelectionSpan(line int) (start, end int) {
-	if r.selection == nil {
+	s := r.selection
+	if s == nil || s.Caret == s.Anchor {
 		return 0, 0
 	}
-	return r.selection.Span(line)
+	first, last := s.Bounds()
+	if line < first.Row || line > last.Row {
+		return 0, 0
+	}
+	row, _ := r.selectionRow(line, r.PageTheme)
+	return selectionRowSpan(line, row.Stops, first, last)
 }

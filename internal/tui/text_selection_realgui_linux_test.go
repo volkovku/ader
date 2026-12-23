@@ -3,11 +3,14 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"ader/internal/book"
+	"ader/internal/history"
 	"ader/internal/piper"
 	"ader/internal/tts"
 
@@ -164,13 +167,9 @@ func TestTC03_TextSelectionRealTerminal(t *testing.T) {
 		width, _ := gui.g.Size()
 		return width == 82 && !gui.g.Cursor && chapterCurrentViewName(gui.g) == "status" && len(saves.snapshot()) == 1
 	})
-	gui.send(t, "lv"+strings.Repeat(chapterModalDown, 25), "open selection and move in one batch")
-	wait("same-batch movement clamps on left page", func() bool {
-		if r.Visible != 1 || r.CurrentPage < 1 {
-			return false
-		}
-		lastY := r.PageStarts[r.CurrentPage] - r.PageStarts[r.CurrentPage-1] - 1
-		return textSelectionCaretAt(gui.g, "left", 0, lastY) &&
+	gui.send(t, "lv"+strings.Repeat(chapterModalDown, 2), "open selection and move in one batch")
+	wait("same-batch movement stays on the newly single page", func() bool {
+		return r.Visible == 1 && textSelectionCaretAt(gui.g, "left", 0, 2) &&
 			!chapterViewPresent(gui.g, "right") && len(saves.snapshot()) == 1
 	})
 	gui.send(t, chapterModalEsc, "leave single-page selection")
@@ -273,4 +272,286 @@ func TestTextSelectionLayoutToggleInSameEventBatch(t *testing.T) {
 	wait("selection focuses the newly created right page", func() bool {
 		return textSelectionCaretAt(gui.g, "right", 0, 0)
 	})
+}
+
+func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	rows := make([]SourceLine, 100)
+	for i := range rows {
+		rows[i].Text = "abcd"
+	}
+	r, saves := chapterModalReaderFromRows(t, rows, 0)
+	r.narration.Engine = piper.Engine{Model: "test"}
+	playback := piper.NewPlayback()
+	job := &narrationJob{Playing: true, Playback: playback, Cancel: func() {}}
+	r.narration.Job = job
+	gui := startChapterModalGUI(t, r)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("initial reader focus", func() bool { return chapterCurrentViewName(gui.g) == "status" })
+
+	gui.send(t, "v\x1b[1;2Cq\x03? s\t"+chapterModalPgDn+"jctol", "reader shortcuts during selection")
+	wait("selection owns reader input", func() bool {
+		state := r.Selection()
+		return textSelectionCaretAt(gui.g, "left", 1, 0) && state.Text == "a" &&
+			r.CurrentPage == 1 && len(saves.snapshot()) == 0 &&
+			r.narration.Job == job && !playback.Paused()
+	})
+
+	gui.send(t, chapterModalEsc+"?", "quit selection and open Help in one batch")
+	wait("help takes focus after selection exits", func() bool {
+		return chapterCurrentViewName(gui.g) == HelpPane && !r.Selecting() && !gui.g.Cursor
+	})
+	gui.send(t, chapterModalEsc+chapterModalRight, "close Help and turn the page in one batch")
+	wait("reader restores ordinary page turns", func() bool {
+		return chapterCurrentViewName(gui.g) == "status" && r.CurrentPage == 3 && len(saves.snapshot()) == 1
+	})
+}
+
+func TestTextSelectionCrossesSpreadsInSameEventBatch(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	gui, r, saves := textSelectionGUI(t, true)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("first full spread", func() bool { return r.CurrentPage == 1 && r.TotalPages >= 5 })
+	rows := realGUIUpdate(t, gui.g, gui.loop, "measure first spread", func() int { return r.PageStarts[2] })
+	narrationStopped := make(chan struct{})
+	realGUIUpdate(t, gui.g, gui.loop, "start playback", func() bool {
+		r.narration.Job = &narrationJob{Playing: true, Playback: piper.NewPlayback(), Cancel: func() { close(narrationStopped) }}
+		return true
+	})
+	gui.send(t, "v"+strings.Repeat("\x1b[1;2B", rows)+"\x1b[1;2C", "extend from page 1 across the spread boundary")
+	wait("new page caret and visible highlight", func() bool {
+		return r.CurrentPage == 3 && textSelectionCaretAt(gui.g, "left", 1, 0) &&
+			textSelectionReverseCells(gui.g, "left", 0, 0) == "a" &&
+			r.Selection().Text == strings.Repeat("abcd\n", rows)+"a" &&
+			len(saves.snapshot()) == 1
+	})
+	select {
+	case <-narrationStopped:
+	default:
+		t.Fatal("caret turn did not stop narration")
+	}
+	gui.send(t, "\x1b[1;2A", "shrink back to the first spread")
+	wait("caret and range return to the right of the first spread", func() bool {
+		v, err := gui.g.View("right")
+		if err != nil {
+			return false
+		}
+		_, height := v.Size()
+		return r.CurrentPage == 1 && textSelectionCaretAt(gui.g, "right", 1, height-1) &&
+			textSelectionReverseCells(gui.g, "right", 0, height-1) == "a" && len(saves.snapshot()) == 2
+	})
+	gui.send(t, chapterModalRight, "collapse at right edge without advancing")
+	wait("ordinary Right collapses selection", func() bool {
+		return r.Selection().Text == "" && textSelectionCaretAt(gui.g, "right", 1, r.PageRows-1) &&
+			textSelectionReverseCells(gui.g, "right", 0, r.PageRows-1) == "" && len(saves.snapshot()) == 2
+	})
+}
+
+func TestTextSelectionControlArrowsInRealTerminal(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	gui, r, saves := textSelectionGUI(t, true)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("first full spread", func() bool { return r.CurrentPage == 1 && r.TotalPages >= 3 })
+	rows := realGUIUpdate(t, gui.g, gui.loop, "measure first spread", func() int { return r.PageStarts[2] })
+
+	gui.send(t, "v\x1b[1;5C\x1b[1;3D", "Ctrl+Right jumps and Alt+Left is ignored")
+	wait("word start on the second row", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 0, 1) && r.Selection().Text == ""
+	})
+	gui.send(t, "\x1b[1;5A"+strings.Repeat(chapterModalDown, rows-1), "Ctrl+Up moves a row before reaching the spread edge")
+	wait("word at the end of the spread", func() bool {
+		return textSelectionCaretAt(gui.g, "right", 0, r.PageRows-1)
+	})
+	writeRealGUIInput(t, gui.master, "\x1b[1;", "first fragment of Ctrl+Shift+Right")
+	time.Sleep(10 * time.Millisecond)
+	writeRealGUIInput(t, gui.master, "6", "modifier fragment")
+	time.Sleep(10 * time.Millisecond)
+	gui.send(t, "C\x1b[1;2C", "finish Ctrl+Shift+Right, then extend by one grapheme")
+	wait("word selection crosses the spread", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 1, 0) && r.CurrentPage == 3 &&
+			r.Selection().Text == "abcd\na" && textSelectionReverseCells(gui.g, "left", 0, 0) == "a" &&
+			len(saves.snapshot()) == 1
+	})
+	gui.send(t, "\x1b[1;6B", "extend vertically with Ctrl+Shift+Down")
+	wait("vertical move retains the preferred column", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 1, 1) && r.Selection().Text == "abcd\nabcd\na"
+	})
+}
+
+func TestTextSelectionParagraphKeysInRealTerminal(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	r, _ := chapterModalReaderFromRows(t, nil, 0)
+	r.Reader.SetBook(&book.Book{Contents: []book.Block{
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "one"}}},
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "two"}}},
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "three"}}},
+	}}, history.Position{})
+	gui := startChapterModalGUI(t, r)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("three short paragraphs rendered", func() bool { return strings.Contains(realGUIFrameText(gui.g, "left"), "three") })
+
+	gui.send(t, "v]}", "place the anchor at the first paragraph end and extend to the second")
+	wait("second paragraph is selected", func() bool {
+		state := r.Selection()
+		return state.Text == "two" && textSelectionCaretAt(gui.g, "left", state.Column, state.Row) &&
+			textSelectionReverseCells(gui.g, "left", state.Column-3, state.Row) == "two"
+	})
+	gui.send(t, "{{", "extend backward past the anchor by paragraph")
+	wait("first paragraph is selected", func() bool {
+		state := r.Selection()
+		return state.Row == 0 && state.Text == "one" &&
+			textSelectionCaretAt(gui.g, "left", state.Column, 0)
+	})
+	gui.send(t, "[]", "plain bracket jumps clear the previous range")
+	wait("caret at first paragraph end", func() bool {
+		state := r.Selection()
+		return state.Row == 0 && state.Column == 5 && state.Text == "" && textSelectionCaretAt(gui.g, "left", 5, 0)
+	})
+	gui.send(t, "][", "move to the second paragraph end and then to its start")
+	wait("caret at second paragraph start", func() bool {
+		state := r.Selection()
+		return state.Row == 2 && state.Column == 2 && state.Text == "" && textSelectionCaretAt(gui.g, "left", 2, 2)
+	})
+	gui.send(t, "[", "jump from the second paragraph start to the first start")
+	wait("caret at first paragraph start", func() bool {
+		state := r.Selection()
+		return state.Row == 0 && state.Column == 2 && state.Text == "" && textSelectionCaretAt(gui.g, "left", 2, 0)
+	})
+	gui.send(t, "]][]", "move to the second paragraph start and then to its end")
+	wait("caret at second paragraph end", func() bool {
+		state := r.Selection()
+		return state.Row == 2 && state.Column == 5 && state.Text == "" && textSelectionCaretAt(gui.g, "left", 5, 2)
+	})
+	gui.send(t, "]", "jump from the second paragraph end to the third end")
+	wait("caret at third paragraph end", func() bool {
+		state := r.Selection()
+		return state.Row == 4 && state.Column == 7 && state.Text == "" && textSelectionCaretAt(gui.g, "left", 7, 4)
+	})
+}
+
+func TestTextSelectionLineKeysInRealTerminal(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	r, saves := chapterModalReaderFromRows(t, nil, 0)
+	r.Reader.SetBook(&book.Book{Contents: []book.Block{
+		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: strings.Repeat("a", 34) + " 界e\u0301nd"}}},
+	}}, history.Position{})
+	gui := startChapterModalGUI(t, r)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	plainReading := func() bool {
+		return !r.Selecting() && !gui.g.Cursor && chapterCurrentViewName(gui.g) == "status" &&
+			r.CurrentPage == 1 && len(saves.snapshot()) == 0
+	}
+	wait("plain reading and the wrapped paragraph", func() bool {
+		return plainReading() && strings.Contains(realGUIFrameText(gui.g, "left"), "e\u0301nd")
+	})
+	const (
+		home      = "\x1bOH"
+		end       = "\x1bOF"
+		shiftHome = "\x1b[1;2H"
+		shiftEnd  = "\x1b[1;2F"
+	)
+	gui.send(t, home+end+shiftHome+shiftEnd, "line keys before entering selection")
+	wait("line keys leave ordinary reading in place", plainReading)
+
+	gui.send(t, "v"+chapterModalDown+home+chapterModalRight, "move past the first grapheme on the wrapped row")
+	caret := func(column int, text string) func() bool {
+		return func() bool {
+			return r.Selection().Text == text && textSelectionCaretAt(gui.g, "left", column, 1) &&
+				r.CurrentPage == 1 && len(saves.snapshot()) == 0
+		}
+	}
+	wait("anchor after the wide grapheme", caret(2, ""))
+	gui.send(t, shiftEnd, "extend to the end of the current row")
+	wait("combining grapheme and remaining row are selected", caret(6, "e\u0301nd"))
+	gui.send(t, "\x1b[1;5H\x1b[1;4F", "send Ctrl+Home and Alt+Shift+End")
+	wait("other modifiers leave the range in place", caret(6, "e\u0301nd"))
+	gui.send(t, shiftHome, "extend to the start using the same anchor")
+	wait("only the wide grapheme is selected", caret(0, "界"))
+	gui.send(t, end, "move to the row end and clear the range")
+	wait("caret at the row end without a range", caret(6, ""))
+	gui.send(t, home, "move back to the row start")
+	wait("caret at the row start", caret(0, ""))
+
+	gui.send(t, chapterModalEsc, "leave selection")
+	gui.send(t, home+end+shiftHome+shiftEnd, "line keys after leaving selection")
+	wait("line keys leave ordinary reading in place after selection", plainReading)
+}
+
+func TestTextSelectionModifiedTerminalKeysPreserveMode(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	gui, r, saves := textSelectionGUI(t, true)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("first full spread", func() bool { return r.CurrentPage == 1 && r.TotalPages >= 3 })
+	gui.send(t, "v", "enter selection")
+	writeRealGUIInput(t, gui.master, "\x1b[6;", "first fragment of Ctrl+PageDown")
+	time.Sleep(10 * time.Millisecond)
+	gui.send(t, "5~\x1b[1;5H\x1b[1;6P\x1b[5;2~", "finish Ctrl+PageDown and ignore other modified shortcuts")
+	wait("modified keys leave selection active", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 0, 0) && r.CurrentPage == 1 && len(saves.snapshot()) == 0
+	})
+	writeRealGUIInput(t, gui.master, "\x1bO", "first fragment of rxvt Ctrl+Right")
+	time.Sleep(10 * time.Millisecond)
+	gui.send(t, "c\x1b[c", "finish rxvt Ctrl+Right, then extend with rxvt Shift+Right")
+	wait("rxvt word jump and extension", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 1, 1) && r.Selection().Text == "a"
+	})
+	gui.send(t, "\x1bOd\x1bOb\x1bOa", "rxvt Ctrl+Left, Ctrl+Down, and Ctrl+Up")
+	wait("rxvt Ctrl arrows return to the start of the second row", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 0, 1) && r.Selection().Text == ""
+	})
+
+	writeRealGUIInput(t, gui.master, chapterModalEsc+"q", "leave selection and quit in one event batch")
+	select {
+	case <-gui.loop.done:
+		if !errors.Is(gui.loop.err, gocui.ErrQuit) {
+			t.Fatalf("quit returned %v", gui.loop.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Esc followed by q did not quit")
+	}
+}
+
+func TestTextSelectionIgnoresApplicationKeypad(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	gui, r, saves := textSelectionGUI(t, true)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("first full spread", func() bool { return r.CurrentPage == 1 && r.TotalPages >= 3 })
+	gui.send(t, "v", "enter selection")
+	writeRealGUIInput(t, gui.master, "\x1bO", "first fragment of keypad 1")
+	time.Sleep(10 * time.Millisecond)
+	gui.send(t, "q\x1bOk\x1bOo\x1bOM\x1b[1;2C", "finish keypad 1, send operators and Enter, then extend the selection")
+	wait("keypad does not leak ordinary shortcuts or exit selection", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 1, 0) && r.Selection().Text == "a" &&
+			r.CurrentPage == 1 && len(saves.snapshot()) == 0
+	})
+	writeRealGUIInput(t, gui.master, chapterModalEsc+"q", "leave selection and quit in one event batch")
+	select {
+	case <-gui.loop.done:
+		if !errors.Is(gui.loop.err, gocui.ErrQuit) {
+			t.Fatalf("quit returned %v", gui.loop.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Esc followed by q did not quit")
+	}
 }

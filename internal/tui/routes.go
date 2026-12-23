@@ -66,14 +66,14 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 	helpRoutes := []string{readerRoute, bookdialog.RecentsRoute, bookdialog.FilesRoute, bookdialog.LibrariesRoute,
 		ChapterPane, ThemePickerPane, HelpPane}
 	for _, route := range helpRoutes {
-		if err := (help.HelpView{}).BindToggle(r.routeBinder(g, route), r.toggleHelp); err != nil {
+		if err := (help.HelpView{}).BindToggle(r.ordinaryRouteBinder(g, route), r.toggleHelp); err != nil {
 			return err
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
 	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane)
 	for _, route := range quitRoutes {
-		if err := r.routeBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
+		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
 			return err
 		}
 	}
@@ -159,4 +159,13 @@ func (r *terminalView) routeBinder(g *gocui.Gui, route string) ui.Bind {
 	return func(pane string, key any, mod gocui.Modifier, handler func(*gocui.Gui, *gocui.View) error) error {
 		return r.bindRoute(route, pane, key, mod, handler)
 	}
+}
+
+// ordinaryRouteBinder suppresses normal reader actions while the selection owns input.
+func (r *terminalView) ordinaryRouteBinder(g *gocui.Gui, route string) ui.Bind {
+	bind := r.routeBinder(g, route)
+	if route == readerRoute {
+		return r.readerView.OrdinaryBindings(bind, r.Selecting)
+	}
+	return bind
 }

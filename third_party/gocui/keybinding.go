@@ -138,4 +138,5 @@ const (
 	ModNone  Modifier = Modifier(0)
 	ModAlt            = Modifier(termbox.ModAlt)
 	ModShift          = Modifier(termbox.ModShift)
+	ModCtrl           = Modifier(termbox.ModCtrl)
 )

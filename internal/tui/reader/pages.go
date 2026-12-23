@@ -36,6 +36,7 @@ type SourceLine struct {
 	SpaceBefore                       bool
 	IndentFirstLine                   bool
 	Paragraph                         bool
+	selectionBlock                    int
 }
 
 func (row SourceLine) Span() int {
@@ -61,6 +62,7 @@ func ReadingLines(b *book.Book) []SourceLine {
 		}
 	}
 	var previousKind book.BlockKind
+	selectionBlock := 0
 	hasTitlePage := false
 	var visit func([]book.Block, blockLayout)
 	visitBlock := func(block book.Block, layout blockLayout) {
@@ -113,6 +115,7 @@ func ReadingLines(b *book.Book) []SourceLine {
 			(previousKind == book.Paragraph || block.Kind == book.Paragraph)
 		indentFirstLine := block.Kind == book.Paragraph || block.Kind == book.Heading
 		preformatted := block.Kind == book.Preformatted
+		selectionBlock++
 		p := sourceText{preserve: preformatted}
 		flush := func() {
 			text := p.text.String()
@@ -121,6 +124,7 @@ func ReadingLines(b *book.Book) []SourceLine {
 				Quotation: layout.quotation || p.quotation, Inset: layout.inset, Preformatted: preformatted,
 				Text: text, Styles: p.styles, Insertions: p.logicalInsertions(), SpaceBefore: spaceBefore && text != "",
 				IndentFirstLine: indentFirstLine, Paragraph: block.Kind == book.Paragraph,
+				selectionBlock: selectionBlock,
 			}
 			if p.quotation {
 				row.Inset += 3
@@ -228,6 +232,7 @@ func titlePageLines(b *book.Book, printed []SourceLine) []SourceLine {
 		}
 		result = append(result, SourceLine{
 			Targets: row.Targets, Images: row.Images, Text: row.Text, TitleRole: role, Styles: row.Styles, Insertions: row.Insertions,
+			selectionBlock: row.selectionBlock,
 		})
 		hasAuthor = hasAuthor || role == AuthorText
 		hasTitle = hasTitle || role == BookTitleText
@@ -259,6 +264,7 @@ type Line struct {
 	Text                  string
 	Styles                *[]TextStyle
 	Speech                *[]SpeechRun
+	selectionBlock        int
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
@@ -279,9 +285,17 @@ func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Lin
 			i++
 			continue
 		}
+		block := row.selectionBlock
+		if block == 0 {
+			// A synthetic title or a standalone source row is its own block.
+			block = -i - 1
+		}
 		if row.Chapter {
 			end := ChapterTitleEnd(source, i)
 			heading, consumed := WrapChapter(source[i:end], width, offset, theme.Chapter)
+			for index := range heading {
+				heading[index].selectionBlock = block
+			}
 			lines = append(lines, heading...)
 			offset += consumed
 			i = end
@@ -344,6 +358,7 @@ func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Lin
 				Text: prefix + paragraph[start:end], Styles: SliceStyles(row.Styles, start, end, padding),
 				Speech:    row.SpeechRuns(start, end, padding, offset),
 				Paragraph: row.Paragraph && row.Inset == 0, Continues: next < len(paragraph),
+				selectionBlock: block,
 			})
 			start = next
 		}

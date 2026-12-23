@@ -132,6 +132,7 @@ const (
 	ModAlt Modifier = 1 << iota
 	ModMotion
 	ModShift
+	ModCtrl
 )
 
 // Cell colors, you can combine a color with multiple attributes using bitwise

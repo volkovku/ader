@@ -2,48 +2,88 @@ package reader
 
 import "github.com/jroimartin/gocui"
 
-func (*ReaderView) DrawTextCaret(g *gocui.Gui, r *ReaderPresenter) error {
-	s := r.selection
-	if s == nil {
+func (view *ReaderView) DrawTextCaret(g *gocui.Gui, r *ReaderPresenter) error {
+	state := r.selectionCaret()
+	if !state.Active {
+		if r.active && g.Cursor {
+			return view.Focus(g, r)
+		}
 		return nil
 	}
-	row := s.Rows[s.Caret.Row]
-	v, err := g.SetCurrentView(ReadingPageViews[row.Page])
+	v, err := g.SetCurrentView(ReadingPageViews[state.Page-r.CurrentPage])
 	if err != nil {
 		return err
 	}
 	width, _ := v.Size()
-	x := row.Stops[s.Caret.Stop].Column
+	x := state.Column
 	if x == width {
-		x = row.Stops[s.Caret.Stop-1].Column
+		s := r.selection
+		row := s.row(s.Caret.Row)
+		x = row.Stops[min(s.Caret.Stop, len(row.Stops)-1)-1].Column
 	}
 	g.Cursor = true
-	return v.SetCursor(x, row.Y)
+	return v.SetCursor(x, state.Row)
 }
 
 func (v *ReaderView) BindSelection(bind func(string, any, gocui.Modifier, func(*gocui.Gui, *gocui.View) error) error, start, stop func(*gocui.Gui, *gocui.View) error, act func(SelectionAction, bool)) error {
 	if err := bind("", 'v', gocui.ModNone, start); err != nil {
 		return err
 	}
-	move := func(key gocui.Key, extend bool) func(*gocui.Gui, *gocui.View) error {
+	move := func(action SelectionAction, extend bool) func(*gocui.Gui, *gocui.View) error {
 		return func(*gocui.Gui, *gocui.View) error {
-			act(SelectionArrow(key), extend)
+			act(action, extend)
 			return nil
 		}
 	}
-	for _, name := range ReadingPageViews {
-		if err := bind(name, gocui.KeyEsc, gocui.ModNone, stop); err != nil {
-			return err
-		}
-		for _, key := range [...]gocui.Key{gocui.KeyArrowUp, gocui.KeyArrowDown, gocui.KeyArrowLeft, gocui.KeyArrowRight} {
-			if err := bind(name, key, gocui.ModShift, move(key, true)); err != nil {
+	if err := bind("", gocui.KeyEsc, gocui.ModNone, stop); err != nil {
+		return err
+	}
+	for _, key := range [...]gocui.Key{gocui.KeyArrowUp, gocui.KeyArrowDown, gocui.KeyArrowLeft, gocui.KeyArrowRight} {
+		arrow := SelectionArrow(key)
+		control := arrow
+		switch key {
+		case gocui.KeyArrowLeft:
+			control = SelectionWordLeft
+		case gocui.KeyArrowRight:
+			control = SelectionWordRight
+		default:
+			if err := bind("", key, gocui.ModNone, move(arrow, false)); err != nil {
 				return err
 			}
-			if key == gocui.KeyArrowUp || key == gocui.KeyArrowDown {
-				if err := bind(name, key, gocui.ModNone, move(key, false)); err != nil {
-					return err
-				}
+		}
+		for _, shortcut := range []struct {
+			mod    gocui.Modifier
+			action SelectionAction
+			extend bool
+		}{
+			{gocui.ModShift, arrow, true},
+			{gocui.ModCtrl, control, false},
+			{gocui.ModCtrl | gocui.ModShift, control, true},
+		} {
+			if err := bind("", key, shortcut.mod, move(shortcut.action, shortcut.extend)); err != nil {
+				return err
 			}
+		}
+	}
+	for _, shortcut := range []struct {
+		key    any
+		mod    gocui.Modifier
+		action SelectionAction
+		extend bool
+	}{
+		{'[', gocui.ModNone, SelectionParagraphStart, false},
+		{']', gocui.ModNone, SelectionParagraphEnd, false},
+		{'[', gocui.ModShift, SelectionParagraphStart, true},
+		{']', gocui.ModShift, SelectionParagraphEnd, true},
+		{'{', gocui.ModNone, SelectionParagraphStart, true},
+		{'}', gocui.ModNone, SelectionParagraphEnd, true},
+		{gocui.KeyHome, gocui.ModNone, SelectionLineStart, false},
+		{gocui.KeyEnd, gocui.ModNone, SelectionLineEnd, false},
+		{gocui.KeyHome, gocui.ModShift, SelectionLineStart, true},
+		{gocui.KeyEnd, gocui.ModShift, SelectionLineEnd, true},
+	} {
+		if err := bind("", shortcut.key, shortcut.mod, move(shortcut.action, shortcut.extend)); err != nil {
+			return err
 		}
 	}
 	return nil

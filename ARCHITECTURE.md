@@ -18,7 +18,7 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 
 | Package | Responsibility |
 | --- | --- |
-| [`reader`](internal/tui/reader) | Reading position, pagination and reflow, page rendering, and visible text selection |
+| [`reader`](internal/tui/reader) | Reading position, pagination and reflow, page rendering, and book-wide text selection |
 | [`bookdialog`](internal/tui/bookdialog) | Opening a book from the Recents, File System, or Libraries tab |
 | [`libraryui`](internal/tui/libraryui) | The All, Title, Authors, and Series search tabs, groups, registration, sorting, and book actions |
 | [`chapters`](internal/tui/chapters) | Chapter list, search, preview, and selection |

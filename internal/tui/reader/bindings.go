@@ -14,7 +14,20 @@ type Actions struct {
 	Select                                                 func(SelectionAction, bool)
 }
 
+// OrdinaryBindings limits reader shortcuts to normal reading.
+func (*ReaderView) OrdinaryBindings(bind ui.Bind, selecting func() bool) ui.Bind {
+	return func(pane string, key any, mod gocui.Modifier, handler func(*gocui.Gui, *gocui.View) error) error {
+		return bind(pane, key, mod, func(g *gocui.Gui, view *gocui.View) error {
+			if selecting() {
+				return nil
+			}
+			return handler(g, view)
+		})
+	}
+}
+
 func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
+	ordinary := v.OrdinaryBindings(bind, actions.Selecting)
 	for _, shortcut := range []struct {
 		key     rune
 		handler func(*gocui.Gui, *gocui.View) error
@@ -25,13 +38,7 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 		{'l', actions.ToggleLayout},
 		{'q', actions.Quit},
 	} {
-		handler := shortcut.handler
-		if err := bind("", shortcut.key, gocui.ModNone, func(g *gocui.Gui, view *gocui.View) error {
-			if actions.Selecting() {
-				return nil
-			}
-			return handler(g, view)
-		}); err != nil {
+		if err := ordinary("", shortcut.key, gocui.ModNone, shortcut.handler); err != nil {
 			return err
 		}
 	}

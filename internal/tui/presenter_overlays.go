@@ -75,7 +75,11 @@ func (r *AppPresenter) SelectionInput(action SelectionAction, extend bool) {
 		r.themePicker != nil || r.HelpOpen || r.narration.Modal()) {
 		return
 	}
+	page := r.CurrentPage
 	r.Reader.SelectionInput(action, extend, r.activeTheme())
+	if r.CurrentPage != page {
+		r.narration.Stop()
+	}
 }
 
 func (r *AppPresenter) Selection() SelectionState {

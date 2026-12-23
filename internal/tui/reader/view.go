@@ -208,6 +208,7 @@ func (view *ReaderView) Focus(g *gocui.Gui, r *ReaderPresenter) error {
 	if r.active && r.Selecting() {
 		return view.DrawTextCaret(g, r)
 	}
+	g.Cursor = false
 	_, err := g.SetCurrentView("status")
 	if err == gocui.ErrUnknownView {
 		return nil

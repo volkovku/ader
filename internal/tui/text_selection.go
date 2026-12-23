@@ -5,6 +5,9 @@ import (
 )
 
 func (r *terminalView) startTextSelection(g *gocui.Gui, _ *gocui.View) error {
+	if r.Selecting() {
+		return nil
+	}
 	// A layout toggle can arrive in the same event batch as the selection key.
 	if err := r.layout(g); err != nil {
 		return err

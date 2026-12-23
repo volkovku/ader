@@ -125,7 +125,7 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		return err
 	}
 	if r.narration.Available() {
-		if err := (narrationfeature.NarrationView{}).BindPlayback(r.routeBinder(g, readerRoute), r.NarrationInput); err != nil {
+		if err := (narrationfeature.NarrationView{}).BindPlayback(r.ordinaryRouteBinder(g, readerRoute), r.NarrationInput); err != nil {
 			return err
 		}
 		if err := r.bindNarrationDialog(g); err != nil {

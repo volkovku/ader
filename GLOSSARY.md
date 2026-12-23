@@ -32,7 +32,7 @@ _Avoid using “page number” for the saved position._
 
 **Reading journal** — The per-user JSON Lines event log for book openings, position changes, confirmed themes, and file browser display preferences. The **history book ID** identifies one location in the journal. Distinct members of the same volume have separate histories. See [history](internal/history/history.go).
 
-**Visible text selection** — A temporary selection between a fixed anchor and a movable caret over the currently visible text, in page order. Caret stops fall on grapheme boundaries.
+**Text selection** — A temporary range between a fixed anchor and a movable caret in book order. Caret stops fall on grapheme boundaries. The viewport highlights the visible part of the range.
 
 ## Library and catalog
 

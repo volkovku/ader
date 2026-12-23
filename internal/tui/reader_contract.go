@@ -23,10 +23,16 @@ type SelectionAction = reader.SelectionAction
 type SelectionState = reader.SelectionState
 
 const (
-	StartSelection = reader.StartSelection
-	EndSelection   = reader.EndSelection
-	SelectionLeft  = reader.SelectionLeft
-	SelectionRight = reader.SelectionRight
-	SelectionUp    = reader.SelectionUp
-	SelectionDown  = reader.SelectionDown
+	StartSelection          = reader.StartSelection
+	EndSelection            = reader.EndSelection
+	SelectionLeft           = reader.SelectionLeft
+	SelectionRight          = reader.SelectionRight
+	SelectionUp             = reader.SelectionUp
+	SelectionDown           = reader.SelectionDown
+	SelectionWordLeft       = reader.SelectionWordLeft
+	SelectionWordRight      = reader.SelectionWordRight
+	SelectionParagraphStart = reader.SelectionParagraphStart
+	SelectionParagraphEnd   = reader.SelectionParagraphEnd
+	SelectionLineStart      = reader.SelectionLineStart
+	SelectionLineEnd        = reader.SelectionLineEnd
 )

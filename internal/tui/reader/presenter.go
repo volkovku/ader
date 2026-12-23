@@ -44,6 +44,7 @@ type State struct {
 
 // SetBook replaces the logical book and restores a saved position.
 func (r *ReaderPresenter) SetBook(b *book.Book, position history.Position) {
+	r.selection = nil
 	r.Position = position
 	r.Loaded = true
 	r.SourceLines = ReadingLines(b)
@@ -109,6 +110,17 @@ func (r *ReaderPresenter) ReadingViewport(w, h int) (pages, pageHeight, progress
 }
 
 func (r *ReaderPresenter) SetReadingPage(page int, position history.Position) error {
+	previous := r.CurrentPage
+	if err := r.setReadingPage(page, position); err != nil {
+		return err
+	}
+	if page != previous {
+		r.selection = nil
+	}
+	return nil
+}
+
+func (r *ReaderPresenter) setReadingPage(page int, position history.Position) error {
 	if r.SavePosition != nil {
 		if err := r.SavePosition(position, ProgressPercent(r.ReadingFraction(page, position.Offset))); err != nil {
 			return err
