@@ -182,11 +182,11 @@ func (b *realGUIBookMenuBarrier) send(t *testing.T, g *gocui.Gui, loop *realGUIL
 type realGUIBookMenuSnapshot struct {
 	screenPresent    bool
 	query            string
-	mode             librarySearchMode
+	mode             LibrarySearchMode
 	order            library.BookOrder
 	resultsFocused   bool
 	pending          bool
-	selection        openList
+	selection        OpenList
 	bookKeys         []string
 	resultsTotal     int
 	resultsErr       error
@@ -198,7 +198,7 @@ type realGUIBookMenuSnapshot struct {
 	menuEntryID      library.EntryID
 	menuSelected     int
 	menuTop          int
-	menuDestinations []libraryBookDestination
+	menuDestinations []LibraryBookDestination
 	currentView      string
 	cursor           bool
 	width, height    int
@@ -222,15 +222,15 @@ type realGUIBookMenuSnapshot struct {
 	spread           bool
 }
 
-func snapshotRealGUIBookMenu(r *reader, g *gocui.Gui) realGUIBookMenuSnapshot {
+func snapshotRealGUIBookMenu(r *AppPresenter, g *gocui.Gui) realGUIBookMenuSnapshot {
 	snap := realGUIBookMenuSnapshot{
 		cursor:       g.Cursor,
-		helpOpen:     r.helpOpen,
+		helpOpen:     r.HelpOpen,
 		themePicker:  r.themePicker != nil,
-		openerActive: r.opener.active,
-		libraryAdd:   r.opener.libraryAdd != nil,
-		narrationJob: r.narration.job != nil,
-		spread:       r.spread,
+		openerActive: r.opener.Active,
+		libraryAdd:   r.opener.LibraryAdd != nil,
+		narrationJob: r.narration.Job != nil,
+		spread:       r.Spread,
 	}
 	snap.width, snap.height = g.Size()
 	if current := g.CurrentView(); current != nil {
@@ -239,49 +239,49 @@ func snapshotRealGUIBookMenu(r *reader, g *gocui.Gui) realGUIBookMenuSnapshot {
 	for _, view := range g.Views() {
 		snap.viewOrder = append(snap.viewOrder, view.Name())
 	}
-	snap.menuViewPos, snap.menuViewPresent = realGUIViewPosition(g, libraryBookMenuView)
-	snap.menuFramePos, snap.menuFramePresent = realGUIViewPosition(g, libraryBookMenuView+"-frame")
-	if view, err := g.View(libraryBookMenuView); err == nil {
+	snap.menuViewPos, snap.menuViewPresent = realGUIViewPosition(g, LibraryBookMenuPane)
+	snap.menuFramePos, snap.menuFramePresent = realGUIViewPosition(g, LibraryBookMenuPane+"-frame")
+	if view, err := g.View(LibraryBookMenuPane); err == nil {
 		snap.menuViewEditable = view.Editable
 	}
-	if frame, err := g.View(libraryBookMenuView + "-frame"); err == nil {
+	if frame, err := g.View(LibraryBookMenuPane + "-frame"); err == nil {
 		snap.menuFrameClip = frame.ClipWideUnderlay
 	}
-	snap.menuViewBuffer = realGUIFrameText(g, libraryBookMenuView)
-	snap.menuFrameBuffer = realGUIFrameText(g, libraryBookMenuView+"-frame")
-	snap.searchFrame = realGUIFrameText(g, librarySearchView+"-frame")
-	snap.searchInput = realGUIFrameText(g, librarySearchView)
-	snap.resultsFrame = realGUIFrameText(g, libraryResultsView+"-frame")
+	snap.menuViewBuffer = realGUIFrameText(g, LibraryBookMenuPane)
+	snap.menuFrameBuffer = realGUIFrameText(g, LibraryBookMenuPane+"-frame")
+	snap.searchFrame = realGUIFrameText(g, LibrarySearchPane+"-frame")
+	snap.searchInput = realGUIFrameText(g, LibrarySearchPane)
+	snap.resultsFrame = realGUIFrameText(g, LibraryResultsView+"-frame")
 
 	screen := r.libraryScreen
 	if screen == nil {
 		return snap
 	}
 	snap.screenPresent = true
-	snap.query = screen.query
-	snap.mode = screen.mode
-	snap.order = screen.order
-	snap.resultsFocused = screen.resultsFocused
-	snap.pending = screen.pending
-	snap.selection = screen.selection
-	snap.resultsTotal = screen.results.total
-	snap.resultsErr = screen.results.err
-	snap.openErr = screen.openErr
-	snap.sortOpen = screen.sortMenu != nil
-	snap.bookKeys = make([]string, len(screen.results.books))
-	for index := range screen.results.books {
-		snap.bookKeys[index] = screen.results.books[index].ID.Key
+	snap.query = screen.Query
+	snap.mode = screen.Mode
+	snap.order = screen.Order
+	snap.resultsFocused = screen.ResultsFocused
+	snap.pending = screen.Pending
+	snap.selection = screen.Selection
+	snap.resultsTotal = screen.Results.Total
+	snap.resultsErr = screen.Results.Err
+	snap.openErr = screen.OpenErr
+	snap.sortOpen = screen.SortMenu != nil
+	snap.bookKeys = make([]string, len(screen.Results.Books))
+	for index := range screen.Results.Books {
+		snap.bookKeys[index] = screen.Results.Books[index].ID.Key
 	}
-	if screen.group != nil {
-		snap.groupName = screen.group.name
-		snap.groupScope = screen.group.scope
+	if screen.Group != nil {
+		snap.groupName = screen.Group.Name
+		snap.groupScope = screen.Group.Scope
 	}
-	if screen.bookMenu != nil {
+	if screen.BookMenu != nil {
 		snap.menuOpen = true
-		snap.menuEntryID = screen.bookMenu.entryID
-		snap.menuSelected = screen.bookMenu.selection.selected
-		snap.menuTop = screen.bookMenu.selection.top
-		snap.menuDestinations = slices.Clone(screen.bookMenu.destinations)
+		snap.menuEntryID = screen.BookMenu.EntryID
+		snap.menuSelected = screen.BookMenu.Selection.Selected
+		snap.menuTop = screen.BookMenu.Selection.Top
+		snap.menuDestinations = slices.Clone(screen.BookMenu.Destinations)
 	}
 	return snap
 }
@@ -294,7 +294,7 @@ type realGUIBookMenuRender struct {
 }
 
 func sampleRealGUIBookMenu(g *gocui.Gui) realGUIBookMenuRender {
-	x0, y0, x1, y1, err := g.ViewPosition(libraryBookMenuView)
+	x0, y0, x1, y1, err := g.ViewPosition(LibraryBookMenuPane)
 	if err != nil {
 		return realGUIBookMenuRender{}
 	}
@@ -304,7 +304,7 @@ func sampleRealGUIBookMenu(g *gocui.Gui) realGUIBookMenuRender {
 	}
 	render := realGUIBookMenuRender{ok: true, columns: columns}
 	for row := 0; row < rows; row++ {
-		sample := sampleRealGUIRow(g, libraryBookMenuView, row)
+		sample := sampleRealGUIRow(g, LibraryBookMenuPane, row)
 		if !sample.ok {
 			return realGUIBookMenuRender{}
 		}
@@ -404,12 +404,12 @@ func assertRealGUIBookMenuGeometry(t *testing.T, label string, snap realGUIBookM
 	if snap.menuViewEditable {
 		t.Errorf("%s: menu view Editable = true, want read-only", label)
 	}
-	menuFrameIndex := realGUIViewOrderIndex(snap.viewOrder, libraryBookMenuView+"-frame")
-	menuViewIndex := realGUIViewOrderIndex(snap.viewOrder, libraryBookMenuView)
+	menuFrameIndex := realGUIViewOrderIndex(snap.viewOrder, LibraryBookMenuPane+"-frame")
+	menuViewIndex := realGUIViewOrderIndex(snap.viewOrder, LibraryBookMenuPane)
 	if menuFrameIndex < 0 || menuViewIndex < 0 {
 		t.Fatalf("%s: menu views missing from order %q", label, snap.viewOrder)
 	}
-	for _, under := range []string{librarySearchView, librarySearchView + "-frame", libraryResultsView, libraryResultsView + "-frame"} {
+	for _, under := range []string{LibrarySearchPane, LibrarySearchPane + "-frame", LibraryResultsView, LibraryResultsView + "-frame"} {
 		index := realGUIViewOrderIndex(snap.viewOrder, under)
 		if index >= 0 && menuFrameIndex <= index {
 			t.Errorf("%s: menu frame index %d not above %s index %d in %q",
@@ -429,8 +429,8 @@ type realGUIBookMenuFrameSample struct {
 
 func sampleRealGUIBookMenuFrame(g *gocui.Gui, menuHeight int) realGUIBookMenuFrameSample {
 	return realGUIBookMenuFrameSample{
-		top:    sampleRealGUIRow(g, libraryBookMenuView+"-frame", 0),
-		bottom: sampleRealGUIRow(g, libraryBookMenuView+"-frame", menuHeight-1),
+		top:    sampleRealGUIRow(g, LibraryBookMenuPane+"-frame", 0),
+		bottom: sampleRealGUIRow(g, LibraryBookMenuPane+"-frame", menuHeight-1),
 	}
 }
 
@@ -485,21 +485,21 @@ func assertRealGUIBookMenuFrameCorners(t *testing.T, g *gocui.Gui, loop *realGUI
 	}
 }
 
-func waitRealGUIBookMenuOpen(t *testing.T, r *reader, g *gocui.Gui, loop *realGUILoop, label string) {
+func waitRealGUIBookMenuOpen(t *testing.T, r *AppPresenter, g *gocui.Gui, loop *realGUILoop, label string) {
 	t.Helper()
 	waitRealGUI(t, g, loop, label, func() bool {
 		screen := r.libraryScreen
-		if screen == nil || screen.bookMenu == nil || g.Cursor {
+		if screen == nil || screen.BookMenu == nil || g.Cursor {
 			return false
 		}
 		current := g.CurrentView()
-		if current == nil || current.Name() != libraryBookMenuView {
+		if current == nil || current.Name() != LibraryBookMenuPane {
 			return false
 		}
-		if _, err := g.View(libraryBookMenuView); err != nil {
+		if _, err := g.View(LibraryBookMenuPane); err != nil {
 			return false
 		}
-		if _, err := g.View(libraryBookMenuView + "-frame"); err != nil {
+		if _, err := g.View(LibraryBookMenuPane + "-frame"); err != nil {
 			return false
 		}
 		return true
@@ -545,39 +545,39 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		Metadata: book.Metadata{Title: "Plain Book"},
 	}
 	books := []library.Entry{menuEntry, plainEntry}
-	wantDestinations := []libraryBookDestination{
-		{name: "One Author", scope: library.BookScopeAuthor},
-		{name: "Two Author", scope: library.BookScopeAuthor},
-		{name: "Three Author", scope: library.BookScopeAuthor},
-		{name: "Four Author", scope: library.BookScopeAuthor},
-		{name: "Five Author", scope: library.BookScopeAuthor},
-		{name: coauthorName, scope: library.BookScopeAuthor},
-		{name: seriesName, scope: library.BookScopeSeries},
+	wantDestinations := []LibraryBookDestination{
+		{Name: "One Author", Scope: library.BookScopeAuthor},
+		{Name: "Two Author", Scope: library.BookScopeAuthor},
+		{Name: "Three Author", Scope: library.BookScopeAuthor},
+		{Name: "Four Author", Scope: library.BookScopeAuthor},
+		{Name: "Five Author", Scope: library.BookScopeAuthor},
+		{Name: coauthorName, Scope: library.BookScopeAuthor},
+		{Name: seriesName, Scope: library.BookScopeSeries},
 	}
 	source := &realGUIBookMenuSource{}
 	entry := library.RegistryEntry{Name: "Библиотека", Path: "/library"}
-	screen := &libraryScreen{
-		source: source.stub(),
-		entry:  entry,
-		mode:   librarySearchTitles,
-		query:  initialQuery,
-		order:  library.BookOrderSeries,
-		results: librarySearchResult{
-			books: books,
-			total: len(books),
+	screen := &LibrarySearchPresenter{
+		Source: source.stub(),
+		Entry:  entry,
+		Mode:   LibrarySearchTitles,
+		Query:  initialQuery,
+		Order:  library.BookOrderSeries,
+		Results: LibrarySearchResult{
+			Books: books,
+			Total: len(books),
 		},
-		selection:      openList{selected: 0, top: 0},
-		resultsFocused: true,
+		Selection:      OpenList{Selected: 0, Top: 0},
+		ResultsFocused: true,
 	}
 	g, err := gocui.NewGui(gocui.Output256)
 	if err != nil {
 		t.Fatalf("gocui.NewGui: %v", err)
 	}
-	r := reader{
-		themeIndex:    themeIndexForID(defaultThemeID),
-		narration:     narration{engine: piper.Engine{Model: "test"}},
-		libraryScreen: screen,
+	r := AppPresenter{
+		themeIndex: ThemeIndexForID(DefaultThemeID),
+		narration:  narration{Engine: piper.Engine{Model: "test"}},
 	}
+	r.enterLibraryScreen(screen)
 	var loop *realGUILoop
 	defer func() {
 		if loop != nil {
@@ -593,38 +593,38 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			}
 		}
 		if r.libraryScreen != nil {
-			r.libraryScreen.cancelSearch()
-			r.libraryScreen.cancelIndex()
+			r.libraryScreen.CancelSearch()
+			r.libraryScreen.CancelIndex()
 		}
 		g.Close()
 	}()
-	if !r.narration.engine.Available() {
+	if !r.narration.Engine.Available() {
 		t.Fatal("narration engine must be available for wildcard reader shortcuts")
 	}
-	if err := r.bindKeys(g); err != nil {
+	if err := terminalForTest(&r).bindKeys(g); err != nil {
 		t.Fatalf("bindKeys: %v", err)
 	}
 	barrier := newRealGUIBookMenuBarrier(t, g)
 	loop = startRealGUILoop(g)
 	waitRealGUI(t, g, loop, "initial book result screen", func() bool {
 		s := r.libraryScreen
-		if s == nil || s.loading != nil || s.pending || !s.resultsFocused {
+		if s == nil || s.Loading != nil || s.Pending || !s.ResultsFocused {
 			return false
 		}
-		if current := g.CurrentView(); current == nil || current.Name() != librarySearchView {
+		if current := g.CurrentView(); current == nil || current.Name() != LibrarySearchPane {
 			return false
 		}
-		_, resultsErr := g.View(libraryResultsView)
+		_, resultsErr := g.View(LibraryResultsView)
 		return resultsErr == nil && !g.Cursor
 	})
 	initialSnap := realGUIUpdate(t, g, loop, "initial snapshot", func() realGUIBookMenuSnapshot {
 		return snapshotRealGUIBookMenu(&r, g)
 	})
 	if !initialSnap.screenPresent || initialSnap.query != initialQuery ||
-		initialSnap.mode != librarySearchTitles || initialSnap.order != library.BookOrderSeries ||
-		!initialSnap.resultsFocused || initialSnap.selection != (openList{selected: 0, top: 0}) ||
+		initialSnap.mode != LibrarySearchTitles || initialSnap.order != library.BookOrderSeries ||
+		!initialSnap.resultsFocused || initialSnap.selection != (OpenList{Selected: 0, Top: 0}) ||
 		!slices.Equal(initialSnap.bookKeys, []string{menuEntry.ID.Key, plainEntry.ID.Key}) ||
-		initialSnap.menuOpen || initialSnap.sortOpen || initialSnap.currentView != librarySearchView || initialSnap.cursor {
+		initialSnap.menuOpen || initialSnap.sortOpen || initialSnap.currentView != LibrarySearchPane || initialSnap.cursor {
 		t.Fatalf("initial screen = %+v, want focused originating Title list", initialSnap)
 	}
 	initialSpread := initialSnap.spread
@@ -642,7 +642,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		t.Fatalf("opened menu = %+v, want Open book selected for %v with destinations %+v",
 			menuSnap, menuEntry.ID, wantDestinations)
 	}
-	if menuSnap.currentView != libraryBookMenuView || menuSnap.cursor {
+	if menuSnap.currentView != LibraryBookMenuPane || menuSnap.cursor {
 		t.Fatalf("opened menu focus=%q cursor=%t, want own hidden-cursor view",
 			menuSnap.currentView, menuSnap.cursor)
 	}
@@ -674,7 +674,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			}
 			continue
 		}
-		wantText := "Go to " + destination.name
+		wantText := "Go to " + destination.Name
 		if text != wantText {
 			t.Errorf("destination row %d = %q, want %q", row, text, wantText)
 		}
@@ -688,7 +688,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	clampedTop := realGUIUpdate(t, g, loop, "up clamp snapshot", func() realGUIBookMenuSnapshot {
 		return snapshotRealGUIBookMenu(&r, g)
 	})
-	if clampedTop.menuSelected != 0 || !clampedTop.menuOpen || clampedTop.currentView != libraryBookMenuView {
+	if clampedTop.menuSelected != 0 || !clampedTop.menuOpen || clampedTop.currentView != LibraryBookMenuPane {
 		t.Fatalf("Up at Open book left selected=%d menuOpen=%t focus=%q, want clamp at 0",
 			clampedTop.menuSelected, clampedTop.menuOpen, clampedTop.currentView)
 	}
@@ -699,7 +699,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		selected := want
 		waitRealGUI(t, g, loop, fmt.Sprintf("menu selected %d", selected), func() bool {
 			s := r.libraryScreen
-			return s != nil && s.bookMenu != nil && s.bookMenu.selection.selected == selected
+			return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Selected == selected
 		})
 	}
 	longSnap := realGUIUpdate(t, g, loop, "long destination snapshot", func() realGUIBookMenuSnapshot {
@@ -728,7 +728,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	writeRealGUIInput(t, master, realGUIBookMenuDown, "menu down to last")
 	waitRealGUI(t, g, loop, "menu selected last", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.bookMenu != nil && s.bookMenu.selection.selected == len(wantDestinations)
+		return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Selected == len(wantDestinations)
 	})
 	barrier.send(t, g, loop, master, realGUIBookMenuDown, "menu down clamp")
 	lastSnap := realGUIUpdate(t, g, loop, "last destination snapshot", func() realGUIBookMenuSnapshot {
@@ -755,10 +755,10 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			return false
 		}
 		s := r.libraryScreen
-		if s == nil || s.bookMenu == nil || s.bookMenu.selection.top != 1 {
+		if s == nil || s.BookMenu == nil || s.BookMenu.Selection.Top != 1 {
 			return false
 		}
-		x0, y0, x1, y1, err := g.ViewPosition(libraryBookMenuView)
+		x0, y0, x1, y1, err := g.ViewPosition(LibraryBookMenuPane)
 		if err != nil {
 			return false
 		}
@@ -800,8 +800,8 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			return false
 		}
 		s := r.libraryScreen
-		return s != nil && s.bookMenu != nil && s.bookMenu.selection.top == 0 &&
-			s.bookMenu.selection.selected == len(wantDestinations)
+		return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Top == 0 &&
+			s.BookMenu.Selection.Selected == len(wantDestinations)
 	})
 	restoredRender := waitRealGUIBookMenuRender(t, g, loop, "restored menu render", 9, func(render realGUIBookMenuRender) bool {
 		return realGUIBookMenuRowHighlighted(render, 8, "Go to "+seriesName)
@@ -829,10 +829,10 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	afterBlocked := realGUIUpdate(t, g, loop, "after blocked keys snapshot", func() realGUIBookMenuSnapshot {
 		return snapshotRealGUIBookMenu(&r, g)
 	})
-	if !afterBlocked.menuOpen || afterBlocked.sortOpen || afterBlocked.currentView != libraryBookMenuView || afterBlocked.cursor ||
+	if !afterBlocked.menuOpen || afterBlocked.sortOpen || afterBlocked.currentView != LibraryBookMenuPane || afterBlocked.cursor ||
 		afterBlocked.menuSelected != beforeBlocked.menuSelected ||
 		afterBlocked.menuTop != beforeBlocked.menuTop || afterBlocked.query != initialQuery ||
-		afterBlocked.mode != librarySearchTitles || afterBlocked.order != library.BookOrderSeries ||
+		afterBlocked.mode != LibrarySearchTitles || afterBlocked.order != library.BookOrderSeries ||
 		!slices.Equal(afterBlocked.bookKeys, initialSnap.bookKeys) ||
 		afterBlocked.selection != initialSnap.selection || !afterBlocked.resultsFocused ||
 		afterBlocked.helpOpen || afterBlocked.themePicker || afterBlocked.openerActive ||
@@ -847,19 +847,19 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	writeRealGUIInput(t, master, realGUIBookMenuEsc, "dismiss book menu")
 	waitRealGUI(t, g, loop, "book menu dismissed", func() bool {
 		s := r.libraryScreen
-		if s == nil || s.bookMenu != nil || s.group != nil {
+		if s == nil || s.BookMenu != nil || s.Group != nil {
 			return false
 		}
-		if current := g.CurrentView(); current == nil || current.Name() != librarySearchView {
+		if current := g.CurrentView(); current == nil || current.Name() != LibrarySearchPane {
 			return false
 		}
 		if g.Cursor {
 			return false
 		}
-		if _, err := g.View(libraryBookMenuView); err != gocui.ErrUnknownView {
+		if _, err := g.View(LibraryBookMenuPane); err != gocui.ErrUnknownView {
 			return false
 		}
-		if _, err := g.View(libraryBookMenuView + "-frame"); err != gocui.ErrUnknownView {
+		if _, err := g.View(LibraryBookMenuPane + "-frame"); err != gocui.ErrUnknownView {
 			return false
 		}
 		return true
@@ -869,11 +869,11 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	})
 	if !dismissedSnap.screenPresent || dismissedSnap.menuOpen || dismissedSnap.sortOpen ||
 		dismissedSnap.menuViewPresent || dismissedSnap.menuFramePresent ||
-		dismissedSnap.query != initialQuery || dismissedSnap.mode != librarySearchTitles ||
+		dismissedSnap.query != initialQuery || dismissedSnap.mode != LibrarySearchTitles ||
 		dismissedSnap.order != library.BookOrderSeries || !dismissedSnap.resultsFocused ||
 		dismissedSnap.selection != initialSnap.selection ||
 		!slices.Equal(dismissedSnap.bookKeys, initialSnap.bookKeys) ||
-		dismissedSnap.currentView != librarySearchView || dismissedSnap.cursor {
+		dismissedSnap.currentView != LibrarySearchPane || dismissedSnap.cursor {
 		t.Fatalf("Esc dismissal changed originating list: %+v", dismissedSnap)
 	}
 	requireRealGUIAllTabs(t, g, loop, "Esc restored Title tabs", "Title")
@@ -903,27 +903,27 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			selected := want
 			waitRealGUI(t, g, loop, fmt.Sprintf("%s menu selected %d", label, selected), func() bool {
 				s := r.libraryScreen
-				return s != nil && s.bookMenu != nil && s.bookMenu.selection.selected == selected
+				return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Selected == selected
 			})
 		}
 		writeRealGUIInput(t, master, realGUIBookMenuEnter, label+" activate destination")
 		waitRealGUI(t, g, loop, label+" group open", func() bool {
 			s := r.libraryScreen
-			if s == nil || s.group == nil || s.bookMenu != nil || s.pending || s.results.err != nil {
+			if s == nil || s.Group == nil || s.BookMenu != nil || s.Pending || s.Results.Err != nil {
 				return false
 			}
-			if s.group.name != destName || s.group.scope != scope ||
-				s.mode != librarySearchAll || s.query != "" || s.resultsFocused ||
-				s.order != library.BookOrderSeries || len(s.results.books) != 2 ||
-				s.results.books[0].ID.Key != groupKeyPrefix+"-wind.fb2" ||
-				s.results.books[1].ID.Key != groupKeyPrefix+"-calm.fb2" {
+			if s.Group.Name != destName || s.Group.Scope != scope ||
+				s.Mode != LibrarySearchAll || s.Query != "" || s.ResultsFocused ||
+				s.Order != library.BookOrderSeries || len(s.Results.Books) != 2 ||
+				s.Results.Books[0].ID.Key != groupKeyPrefix+"-wind.fb2" ||
+				s.Results.Books[1].ID.Key != groupKeyPrefix+"-calm.fb2" {
 				return false
 			}
 			if !g.Cursor {
 				return false
 			}
 			current := g.CurrentView()
-			return current != nil && current.Name() == librarySearchView
+			return current != nil && current.Name() == LibrarySearchPane
 		})
 		groupSnap := realGUIUpdate(t, g, loop, label+" group snapshot", func() realGUIBookMenuSnapshot {
 			return snapshotRealGUIBookMenu(&r, g)
@@ -931,8 +931,8 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		if !groupSnap.screenPresent || groupSnap.menuOpen || groupSnap.sortOpen ||
 			groupSnap.menuViewPresent || groupSnap.menuFramePresent ||
 			groupSnap.groupName != destName || groupSnap.groupScope != scope ||
-			groupSnap.mode != librarySearchAll || groupSnap.query != "" ||
-			groupSnap.resultsFocused || groupSnap.currentView != librarySearchView ||
+			groupSnap.mode != LibrarySearchAll || groupSnap.query != "" ||
+			groupSnap.resultsFocused || groupSnap.currentView != LibrarySearchPane ||
 			!groupSnap.cursor || groupSnap.order != library.BookOrderSeries ||
 			!slices.Equal(groupSnap.bookKeys, []string{
 				groupKeyPrefix + "-wind.fb2", groupKeyPrefix + "-calm.fb2",
@@ -969,7 +969,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			requireRealGUIGroupWideTab(t, g, loop, label+" wide group tab", prefix, destName, 60)
 		}
 		resultsFrame := realGUIUpdate(t, g, loop, label+" results frame", func() string {
-			return realGUIFrameText(g, libraryResultsView+"-frame")
+			return realGUIFrameText(g, LibraryResultsView+"-frame")
 		})
 		if !strings.Contains(resultsFrame, "[Books:") || strings.Contains(resultsFrame, "Limit:") ||
 			strings.Contains(resultsFrame, "Tab") {
@@ -987,8 +987,8 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			return snapshotRealGUIBookMenu(&r, g)
 		})
 		if afterTabs.groupName != destName || afterTabs.groupScope != scope ||
-			afterTabs.mode != librarySearchAll || afterTabs.query != "" || afterTabs.sortOpen ||
-			afterTabs.resultsFocused || afterTabs.currentView != librarySearchView ||
+			afterTabs.mode != LibrarySearchAll || afterTabs.query != "" || afterTabs.sortOpen ||
+			afterTabs.resultsFocused || afterTabs.currentView != LibrarySearchPane ||
 			!afterTabs.cursor || !slices.Equal(afterTabs.bookKeys, groupSnap.bookKeys) {
 			t.Fatalf("%s tab keys changed group: %+v", label, afterTabs)
 		}
@@ -1008,13 +1008,13 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		writeRealGUIInput(t, master, "wind", label+" filter group books")
 		waitRealGUI(t, g, loop, label+" group filtered", func() bool {
 			s := r.libraryScreen
-			if s == nil || s.group == nil || s.group.name != destName || s.group.scope != scope {
+			if s == nil || s.Group == nil || s.Group.Name != destName || s.Group.Scope != scope {
 				return false
 			}
-			return s.query == "wind" && !s.pending && s.results.err == nil &&
-				len(s.results.books) == 1 &&
-				s.results.books[0].ID.Key == groupKeyPrefix+"-wind.fb2" &&
-				!s.resultsFocused && g.Cursor
+			return s.Query == "wind" && !s.Pending && s.Results.Err == nil &&
+				len(s.Results.Books) == 1 &&
+				s.Results.Books[0].ID.Key == groupKeyPrefix+"-wind.fb2" &&
+				!s.ResultsFocused && g.Cursor
 		})
 		afterFilter := source.counts()
 		if afterFilter.groups != beforeTabs.groups+1 || afterFilter.books != beforeTabs.books ||
@@ -1034,24 +1034,24 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		writeRealGUIInput(t, master, realGUIBookMenuEsc, label+" restore originating list")
 		waitRealGUI(t, g, loop, label+" originating list restored", func() bool {
 			s := r.libraryScreen
-			if s == nil || s.group != nil || s.bookMenu != nil || s.pending ||
-				s.mode != librarySearchTitles || s.query != initialQuery ||
-				s.order != library.BookOrderSeries || !s.resultsFocused ||
-				s.selection != (openList{selected: 0, top: 0}) ||
-				len(s.results.books) != 2 ||
-				s.results.books[0].ID != menuEntry.ID ||
-				s.results.books[1].ID != plainEntry.ID {
+			if s == nil || s.Group != nil || s.BookMenu != nil || s.Pending ||
+				s.Mode != LibrarySearchTitles || s.Query != initialQuery ||
+				s.Order != library.BookOrderSeries || !s.ResultsFocused ||
+				s.Selection != (OpenList{Selected: 0, Top: 0}) ||
+				len(s.Results.Books) != 2 ||
+				s.Results.Books[0].ID != menuEntry.ID ||
+				s.Results.Books[1].ID != plainEntry.ID {
 				return false
 			}
 			current := g.CurrentView()
-			return current != nil && current.Name() == librarySearchView && !g.Cursor
+			return current != nil && current.Name() == LibrarySearchPane && !g.Cursor
 		})
 		restored := realGUIUpdate(t, g, loop, label+" restored snapshot", func() realGUIBookMenuSnapshot {
 			return snapshotRealGUIBookMenu(&r, g)
 		})
-		if restored.groupName != "" || restored.mode != librarySearchTitles || restored.sortOpen ||
+		if restored.groupName != "" || restored.mode != LibrarySearchTitles || restored.sortOpen ||
 			restored.query != initialQuery || restored.order != library.BookOrderSeries ||
-			!restored.resultsFocused || restored.selection != (openList{selected: 0, top: 0}) ||
+			!restored.resultsFocused || restored.selection != (OpenList{Selected: 0, Top: 0}) ||
 			!slices.Equal(restored.bookKeys, []string{menuEntry.ID.Key, plainEntry.ID.Key}) {
 			t.Fatalf("%s restored list = %+v, want exact originating Title list", label, restored)
 		}
@@ -1071,7 +1071,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	writeRealGUIInput(t, master, realGUIBookMenuDown, "select plain book")
 	waitRealGUI(t, g, loop, "plain book selected", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.selection.selected == 1
+		return s != nil && s.Selection.Selected == 1
 	})
 	writeRealGUIInput(t, master, realGUIBookMenuEnter, "open plain book menu")
 	waitRealGUIBookMenuOpen(t, &r, g, loop, "plain book menu open")
@@ -1096,29 +1096,37 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		t.Errorf("open-only menu row = %q runs=%q, want highlighted Open book",
 			got, plainRender.reverse[0])
 	}
+	writeRealGUIInput(t, master, realGUIBookMenuEnter, "attempt to load plain book")
+	waitRealGUI(t, g, loop, "failed open keeps menu focused with diagnostic", func() bool {
+		s := r.libraryScreen
+		current := g.CurrentView()
+		return s != nil && s.BookMenu != nil && s.BookMenu.EntryID == plainEntry.ID &&
+			current != nil && current.Name() == LibraryBookMenuPane && !g.Cursor &&
+			strings.Contains(current.Buffer(), "unexpected OpenWithLocation")
+	})
 	writeRealGUIInput(t, master, realGUIBookMenuEsc, "dismiss plain book menu")
 	waitRealGUI(t, g, loop, "plain book menu dismissed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.bookMenu == nil && s.selection.selected == 1 &&
-			g.CurrentView() != nil && g.CurrentView().Name() == librarySearchView
+		return s != nil && s.BookMenu == nil && s.Selection.Selected == 1 &&
+			g.CurrentView() != nil && g.CurrentView().Name() == LibrarySearchPane
 	})
 
 	// Shrinking below the library minimum with the action menu open removes
 	// its view and frame along with the library screen.
 	writeRealGUIInput(t, master, realGUIBookMenuEnter, "reopen plain book menu for shrink")
 	waitRealGUIBookMenuOpen(t, &r, g, loop, "plain book menu open before shrink")
-	setRealGUITerminalSize(t, libraryScreenMinWidth-1, libraryScreenMinHeight-1)
+	setRealGUITerminalSize(t, LibraryScreenMinWidth-1, LibraryScreenMinHeight-1)
 	waitRealGUI(t, g, loop, "shrink below library minimum", func() bool {
-		if w, h := g.Size(); w != libraryScreenMinWidth-1 || h != libraryScreenMinHeight-1 {
+		if w, h := g.Size(); w != LibraryScreenMinWidth-1 || h != LibraryScreenMinHeight-1 {
 			return false
 		}
 		if r.libraryScreen != nil {
 			return false
 		}
-		if _, err := g.View(libraryBookMenuView); err != gocui.ErrUnknownView {
+		if _, err := g.View(LibraryBookMenuPane); err != gocui.ErrUnknownView {
 			return false
 		}
-		if _, err := g.View(libraryBookMenuView + "-frame"); err != gocui.ErrUnknownView {
+		if _, err := g.View(LibraryBookMenuPane + "-frame"); err != gocui.ErrUnknownView {
 			return false
 		}
 		return true
@@ -1130,7 +1138,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		shrinkSnap.menuViewPresent || shrinkSnap.menuFramePresent {
 		t.Fatalf("shrink below minimum left menu state: %+v", shrinkSnap)
 	}
-	if current := shrinkSnap.currentView; current == libraryBookMenuView {
+	if current := shrinkSnap.currentView; current == LibraryBookMenuPane {
 		t.Fatalf("shrink below minimum kept menu current view %q", current)
 	}
 
@@ -1140,21 +1148,21 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		w, h := g.Size()
 		return w == 80 && h == 24
 	})
-	reopenedScreen := &libraryScreen{
-		source: source.stub(),
-		entry:  entry,
-		mode:   librarySearchTitles,
-		query:  initialQuery,
-		order:  library.BookOrderSeries,
-		results: librarySearchResult{
-			books: books,
-			total: len(books),
+	reopenedScreen := &LibrarySearchPresenter{
+		Source: source.stub(),
+		Entry:  entry,
+		Mode:   LibrarySearchTitles,
+		Query:  initialQuery,
+		Order:  library.BookOrderSeries,
+		Results: LibrarySearchResult{
+			Books: books,
+			Total: len(books),
 		},
-		selection:      openList{selected: 0, top: 0},
-		resultsFocused: true,
+		Selection:      OpenList{Selected: 0, Top: 0},
+		ResultsFocused: true,
 	}
 	realGUIUpdate(t, g, loop, "prepare ctrl-c screen", func() bool {
-		r.libraryScreen = reopenedScreen
+		r.enterLibraryScreen(reopenedScreen)
 		return true
 	})
 	waitRealGUI(t, g, loop, "reopened screen ready for ctrl-c", func() bool {
@@ -1162,10 +1170,10 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			return false
 		}
 		current := g.CurrentView()
-		if current == nil || current.Name() != librarySearchView || g.Cursor {
+		if current == nil || current.Name() != LibrarySearchPane || g.Cursor {
 			return false
 		}
-		_, resultsErr := g.View(libraryResultsView)
+		_, resultsErr := g.View(LibraryResultsView)
 		return resultsErr == nil
 	})
 	writeRealGUIInput(t, master, realGUIBookMenuEnter, "open menu for ctrl-c")

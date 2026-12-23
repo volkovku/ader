@@ -15,8 +15,8 @@ import (
 	"github.com/jroimartin/gocui"
 )
 
-func scopeForMode(mode librarySearchMode) library.BookScope {
-	if mode == librarySearchSeries {
+func scopeForMode(mode LibrarySearchMode) library.BookScope {
+	if mode == LibrarySearchSeries {
 		return library.BookScopeSeries
 	}
 	return library.BookScopeAuthor
@@ -35,38 +35,38 @@ func groupScenarioBooks(prefix string, count int) []library.Entry {
 	return entries
 }
 
-func replaceGroupQuery(t *testing.T, screen *libraryScreen, query string) {
+func replaceGroupQuery(t *testing.T, screen *LibrarySearchPresenter, query string) {
 	t.Helper()
-	for screen.edit(gocui.KeyBackspace2, 0) {
+	for screen.Edit(gocui.KeyBackspace2, 0) {
 	}
-	if screen.query != "" {
-		t.Fatalf("clearing group query left %q", screen.query)
+	if screen.Query != "" {
+		t.Fatalf("clearing group query left %q", screen.Query)
 	}
 	for _, ch := range query {
 		if ch == ' ' {
-			if !screen.edit(gocui.KeySpace, 0) {
+			if !screen.Edit(gocui.KeySpace, 0) {
 				t.Fatal("group editor rejected space")
 			}
 			continue
 		}
-		if !screen.edit(0, ch) {
+		if !screen.Edit(0, ch) {
 			t.Fatalf("group editor rejected %q", ch)
 		}
 	}
-	if screen.query != query {
-		t.Fatalf("group query = %q, want %q", screen.query, query)
+	if screen.Query != query {
+		t.Fatalf("group query = %q, want %q", screen.Query, query)
 	}
 }
 
 func TestLibraryGroupEntryAndReturn(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		mode   librarySearchMode
+		mode   LibrarySearchMode
 		scope  library.BookScope
 		lookup string
 	}{
-		{name: "author", mode: librarySearchAuthors, scope: library.BookScopeAuthor, lookup: "books"},
-		{name: "series", mode: librarySearchSeries, scope: library.BookScopeSeries, lookup: "books"},
+		{name: "author", mode: LibrarySearchAuthors, scope: library.BookScopeAuthor, lookup: "books"},
+		{name: "series", mode: LibrarySearchSeries, scope: library.BookScopeSeries, lookup: "books"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const parentQuery = "имя"
@@ -75,112 +75,112 @@ func TestLibraryGroupEntryAndReturn(t *testing.T) {
 			names := []string{"Первый", "Второй", "Целевое Имя", "Четвертый"}
 			selectedIndex := 2
 			selectedName := names[selectedIndex]
-			parentSelection := openList{selected: selectedIndex, top: 1}
-			parentResults := librarySearchResult{names: names, total: len(names)}
+			parentSelection := OpenList{Selected: selectedIndex, Top: 1}
+			parentResults := LibrarySearchResult{Names: names, Total: len(names)}
 
 			source, stub := newMatchWorkflowSource()
 			enqueue, callbacks := librarySortCallbacks()
-			screen := &libraryScreen{
-				source:         stub,
-				mode:           tc.mode,
-				query:          parentQuery,
-				order:          inheritedOrder,
-				results:        parentResults,
-				selection:      parentSelection,
-				resultsFocused: true,
-				openErr:        errors.New("старая ошибка"),
+			screen := &LibrarySearchPresenter{
+				Source:         stub,
+				Mode:           tc.mode,
+				Query:          parentQuery,
+				Order:          inheritedOrder,
+				Results:        parentResults,
+				Selection:      parentSelection,
+				ResultsFocused: true,
+				OpenErr:        errors.New("старая ошибка"),
 			}
-			defer screen.cancelSearch()
+			defer screen.CancelSearch()
 
-			screen.openGroup(enqueue)
-			if screen.group == nil || screen.group.name != selectedName || screen.group.scope != tc.scope {
-				t.Fatalf("opened group = %+v, want %q scope %d", screen.group, selectedName, tc.scope)
+			screen.OpenGroup(enqueue)
+			if screen.Group == nil || screen.Group.Name != selectedName || screen.Group.Scope != tc.scope {
+				t.Fatalf("opened group = %+v, want %q scope %d", screen.Group, selectedName, tc.scope)
 			}
-			if screen.group.parentMode != tc.mode || screen.group.parentQuery != parentQuery ||
-				screen.group.parentOrder != inheritedOrder || !screen.group.parentResultsFocused ||
-				screen.group.parentSelection != parentSelection ||
-				&screen.group.parentResults.names[0] != &names[0] ||
-				screen.group.parentResults.total != len(names) {
-				t.Fatalf("saved parent state = %+v, want original tab state without copying result slices", screen.group)
+			if screen.Group.ParentMode != tc.mode || screen.Group.ParentQuery != parentQuery ||
+				screen.Group.ParentOrder != inheritedOrder || !screen.Group.ParentResultsFocused ||
+				screen.Group.ParentSelection != parentSelection ||
+				&screen.Group.ParentResults.Names[0] != &names[0] ||
+				screen.Group.ParentResults.Total != len(names) {
+				t.Fatalf("saved parent state = %+v, want original tab state without copying result slices", screen.Group)
 			}
-			if screen.query != "" || screen.mode != librarySearchAll || screen.resultsFocused ||
-				screen.selection != (openList{}) || screen.openErr != nil || !screen.pending ||
-				len(screen.results.books) != 0 || len(screen.results.names) != 0 {
+			if screen.Query != "" || screen.Mode != LibrarySearchAll || screen.ResultsFocused ||
+				screen.Selection != (OpenList{}) || screen.OpenErr != nil || !screen.Pending ||
+				len(screen.Results.Books) != 0 || len(screen.Results.Names) != 0 {
 				t.Fatalf("group open state query=%q mode=%v focused=%t selection=%+v openErr=%v pending=%t results=%+v",
-					screen.query, screen.mode, screen.resultsFocused, screen.selection, screen.openErr,
-					screen.pending, screen.results)
+					screen.Query, screen.Mode, screen.ResultsFocused, screen.Selection, screen.OpenErr,
+					screen.Pending, screen.Results)
 			}
 			source.expectCall(t, tc.lookup, selectedName, tc.scope, inheritedOrder)
 
 			unfiltered := groupScenarioBooks("all", library.SearchResultLimit+20)
 			source.reply(t, matchWorkflowReply{books: unfiltered})
 			applyUnfiltered := receiveLibraryScreenEvent(t, callbacks)
-			if !screen.pending || len(screen.results.books) != 0 {
+			if !screen.Pending || len(screen.Results.Books) != 0 {
 				t.Fatal("unfiltered group result applied before its callback")
 			}
 			applyUnfiltered()
-			if screen.pending || screen.results.err != nil || !reflect.DeepEqual(screen.results.books, unfiltered) ||
-				screen.results.total != len(unfiltered) || len(screen.results.bookLabels) != 0 ||
-				screen.selection != (openList{}) {
+			if screen.Pending || screen.Results.Err != nil || !reflect.DeepEqual(screen.Results.Books, unfiltered) ||
+				screen.Results.Total != len(unfiltered) || len(screen.Results.BookLabels) != 0 ||
+				screen.Selection != (OpenList{}) {
 				t.Fatalf("unfiltered group result pending=%t err=%v total=%d books=%d labels=%d selection=%+v",
-					screen.pending, screen.results.err, screen.results.total, len(screen.results.books),
-					len(screen.results.bookLabels), screen.selection)
+					screen.Pending, screen.Results.Err, screen.Results.Total, len(screen.Results.Books),
+					len(screen.Results.BookLabels), screen.Selection)
 			}
-			title := libraryResultsTitle(screen, 200)
+			title := LibraryResultsTitle(screen, 200)
 			if !strings.Contains(title, "[Books: "+selectedName+"] "+fmt.Sprintf("%d", len(unfiltered))) ||
 				strings.Contains(title, "Limit:") || strings.Contains(title, "shown") {
 				t.Errorf("unfiltered large group title = %q, want exact uncapped count", title)
 			}
 
-			if !screen.edit(0, 'x') || screen.query != "x" ||
-				!reflect.DeepEqual(screen.results, librarySearchResult{}) || screen.selection != (openList{}) {
+			if !screen.Edit(0, 'x') || screen.Query != "x" ||
+				!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) || screen.Selection != (OpenList{}) {
 				t.Fatalf("group query edit left query=%q results=%+v selection=%+v",
-					screen.query, screen.results, screen.selection)
+					screen.Query, screen.Results, screen.Selection)
 			}
-			screen.requestSearch(0, library.EntryID{}, enqueue)
+			screen.RequestSearch(0, library.EntryID{}, enqueue)
 			source.expectGroupCall(t, "x", selectedName, tc.scope, inheritedOrder)
 			filtered := groupScenarioBooks("filtered", 2)
 			source.reply(t, matchWorkflowReply{books: filtered})
 			applyFilter := receiveLibraryScreenEvent(t, callbacks)
 			applyFilter()
-			if !reflect.DeepEqual(screen.results.books, filtered) || screen.query != "x" {
-				t.Fatalf("filtered group results query=%q books=%+v, want %+v", screen.query, screen.results.books, filtered)
+			if !reflect.DeepEqual(screen.Results.Books, filtered) || screen.Query != "x" {
+				t.Fatalf("filtered group results query=%q books=%+v, want %+v", screen.Query, screen.Results.Books, filtered)
 			}
-			screen.resultsFocused = true
-			screen.move(1)
-			if screen.selection.selected != 1 {
-				t.Fatalf("group selection = %d, want 1", screen.selection.selected)
+			screen.ResultsFocused = true
+			screen.Move(1)
+			if screen.Selection.Selected != 1 {
+				t.Fatalf("group selection = %d, want 1", screen.Selection.Selected)
 			}
 
-			screen.applySortOrder(changedOrder, enqueue)
-			if screen.order != changedOrder {
-				t.Fatalf("group order = %d, want %d", screen.order, changedOrder)
+			screen.ApplySortOrder(changedOrder, enqueue)
+			if screen.Order != changedOrder {
+				t.Fatalf("group order = %d, want %d", screen.Order, changedOrder)
 			}
 			source.expectGroupCall(t, "x", selectedName, tc.scope, changedOrder)
 			sorted := []library.Entry{filtered[1], filtered[0]}
 			source.reply(t, matchWorkflowReply{books: sorted})
 			applySort := receiveLibraryScreenEvent(t, callbacks)
 			applySort()
-			if screen.query != "x" || screen.group == nil || screen.group.name != selectedName ||
-				screen.group.scope != tc.scope || screen.order != changedOrder ||
-				!reflect.DeepEqual(screen.results.books, sorted) {
+			if screen.Query != "x" || screen.Group == nil || screen.Group.Name != selectedName ||
+				screen.Group.Scope != tc.scope || screen.Order != changedOrder ||
+				!reflect.DeepEqual(screen.Results.Books, sorted) {
 				t.Fatalf("sorted group query=%q group=%+v order=%d books=%+v",
-					screen.query, screen.group, screen.order, screen.results.books)
+					screen.Query, screen.Group, screen.Order, screen.Results.Books)
 			}
 
-			r := reader{libraryScreen: screen}
-			if err := r.escapeLibraryScreen(nil); err != nil {
+			r := AppPresenter{libraryScreen: screen}
+			if err := terminalForTest(&r).escapeLibraryScreen(nil); err != nil {
 				t.Fatal(err)
 			}
-			if screen.group != nil || screen.pending || screen.timer != nil || screen.cancel != nil ||
-				screen.mode != tc.mode || screen.query != parentQuery ||
-				screen.selection != parentSelection || screen.order != inheritedOrder ||
-				!screen.resultsFocused || screen.openErr != nil || screen.results.err != nil ||
-				!slices.Equal(screen.results.names, names) || len(screen.results.books) != 0 ||
-				&screen.results.names[0] != &names[0] {
+			if screen.Group != nil || screen.Pending || screen.Timer != nil || screen.Cancel != nil ||
+				screen.Mode != tc.mode || screen.Query != parentQuery ||
+				screen.Selection != parentSelection || screen.Order != inheritedOrder ||
+				!screen.ResultsFocused || screen.OpenErr != nil || screen.Results.Err != nil ||
+				!slices.Equal(screen.Results.Names, names) || len(screen.Results.Books) != 0 ||
+				&screen.Results.Names[0] != &names[0] {
 				t.Fatalf("group Esc left group=%+v pending=%t timer=%v cancel=%v mode=%v query=%q selection=%+v order=%d focused=%t results=%+v",
-					screen.group, screen.pending, screen.timer, screen.cancel, screen.mode, screen.query,
-					screen.selection, screen.order, screen.resultsFocused, screen.results)
+					screen.Group, screen.Pending, screen.Timer, screen.Cancel, screen.Mode, screen.Query,
+					screen.Selection, screen.Order, screen.ResultsFocused, screen.Results)
 			}
 			select {
 			case call := <-source.calls:
@@ -194,7 +194,7 @@ func TestLibraryGroupEntryAndReturn(t *testing.T) {
 func TestLibraryGroupFiltersAndClears(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		mode  librarySearchMode
+		mode  LibrarySearchMode
 		scope library.BookScope
 		group string
 		names []string
@@ -202,15 +202,15 @@ func TestLibraryGroupFiltersAndClears(t *testing.T) {
 	}{
 		{
 			name:  "author",
-			mode:  librarySearchAuthors,
+			mode:  LibrarySearchAuthors,
 			scope: library.BookScopeAuthor,
 			group: "Группа Автор",
 			names: []string{"Группа Автор", "Другой Автор"},
-			order: libraryDefaultOrder,
+			order: LibraryDefaultOrder,
 		},
 		{
 			name:  "series",
-			mode:  librarySearchSeries,
+			mode:  LibrarySearchSeries,
 			scope: library.BookScopeSeries,
 			group: "Цикл",
 			names: []string{"Цикл", "Другой Цикл"},
@@ -248,87 +248,87 @@ func TestLibraryGroupFiltersAndClears(t *testing.T) {
 			source, stub := newMatchWorkflowSource()
 			stub.status = func() library.IndexStatus { return status }
 			enqueue, callbacks := librarySortCallbacks()
-			screen := &libraryScreen{
-				source:    stub,
-				mode:      tc.mode,
-				query:     "г",
-				order:     tc.order,
-				results:   librarySearchResult{names: tc.names, total: len(tc.names)},
-				selection: openList{selected: 0},
+			screen := &LibrarySearchPresenter{
+				Source:    stub,
+				Mode:      tc.mode,
+				Query:     "г",
+				Order:     tc.order,
+				Results:   LibrarySearchResult{Names: tc.names, Total: len(tc.names)},
+				Selection: OpenList{Selected: 0},
 			}
-			defer screen.cancelSearch()
+			defer screen.CancelSearch()
 
-			screen.openGroup(enqueue)
+			screen.OpenGroup(enqueue)
 			source.expectCall(t, "books", tc.group, tc.scope, tc.order)
 			source.reply(t, matchWorkflowReply{books: allBooks})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.group == nil || screen.group.name != tc.group || len(screen.results.books) != len(allBooks) {
-				t.Fatalf("group setup = %+v results=%+v", screen.group, screen.results)
+			if screen.Group == nil || screen.Group.Name != tc.group || len(screen.Results.Books) != len(allBooks) {
+				t.Fatalf("group setup = %+v results=%+v", screen.Group, screen.Results)
 			}
 
 			replaceGroupQuery(t, screen, "  Wind ")
-			if screen.results.books != nil || screen.results.err != nil || len(screen.results.bookLabels) != 0 {
-				t.Fatalf("typing did not reset group results: %+v", screen.results)
+			if screen.Results.Books != nil || screen.Results.Err != nil || len(screen.Results.BookLabels) != 0 {
+				t.Fatalf("typing did not reset group results: %+v", screen.Results)
 			}
-			screen.scheduleSearch(enqueue)
+			screen.ScheduleSearch(enqueue)
 			source.expectGroupCall(t, "  Wind ", tc.group, tc.scope, tc.order)
-			if !screen.pending || len(screen.results.books) != 0 {
-				t.Fatalf("filtered group request pending=%t results=%+v", screen.pending, screen.results)
+			if !screen.Pending || len(screen.Results.Books) != 0 {
+				t.Fatalf("filtered group request pending=%t results=%+v", screen.Pending, screen.Results)
 			}
 			filtered := allBooks[:2]
 			source.reply(t, matchWorkflowReply{books: filtered})
 			applyFilter := receiveLibraryScreenEvent(t, callbacks)
 			applyFilter()
-			if screen.pending || screen.results.err != nil || !reflect.DeepEqual(screen.results.books, filtered) ||
-				screen.results.total != len(filtered) || screen.results.status != status {
+			if screen.Pending || screen.Results.Err != nil || !reflect.DeepEqual(screen.Results.Books, filtered) ||
+				screen.Results.Total != len(filtered) || screen.Results.Status != status {
 				t.Fatalf("filtered group result pending=%t err=%v total=%d status=%+v books=%+v",
-					screen.pending, screen.results.err, screen.results.total, screen.results.status, screen.results.books)
+					screen.Pending, screen.Results.Err, screen.Results.Total, screen.Results.Status, screen.Results.Books)
 			}
 			wantLabels := expectedBookLabels(t, "  Wind ", library.BookScopeAll, filtered)
-			requireWorkflowLabels(t, screen.results.bookLabels, wantLabels, "group filtered")
-			requireWorkflowHighlightTexts(t, screen.results.bookLabels[0], "Wind")
-			requireWorkflowHighlightTexts(t, screen.results.bookLabels[1], "Wind")
+			requireWorkflowLabels(t, screen.Results.BookLabels, wantLabels, "group filtered")
+			requireWorkflowHighlightTexts(t, screen.Results.BookLabels[0], "Wind")
+			requireWorkflowHighlightTexts(t, screen.Results.BookLabels[1], "Wind")
 
 			// Clearing the field reloads the full exact group without annotations.
 			replaceGroupQuery(t, screen, "")
-			screen.scheduleSearch(enqueue)
+			screen.ScheduleSearch(enqueue)
 			source.expectCall(t, "books", tc.group, tc.scope, tc.order)
 			source.reply(t, matchWorkflowReply{books: allBooks})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.query != "" || screen.pending || screen.results.err != nil ||
-				!reflect.DeepEqual(screen.results.books, allBooks) || len(screen.results.bookLabels) != 0 ||
-				screen.results.status != status {
+			if screen.Query != "" || screen.Pending || screen.Results.Err != nil ||
+				!reflect.DeepEqual(screen.Results.Books, allBooks) || len(screen.Results.BookLabels) != 0 ||
+				screen.Results.Status != status {
 				t.Fatalf("cleared group reload query=%q pending=%t err=%v labels=%d status=%+v books=%+v",
-					screen.query, screen.pending, screen.results.err, len(screen.results.bookLabels),
-					screen.results.status, screen.results.books)
+					screen.Query, screen.Pending, screen.Results.Err, len(screen.Results.BookLabels),
+					screen.Results.Status, screen.Results.Books)
 			}
 
 			// Whitespace-only input also reloads the full unannotated group.
 			replaceGroupQuery(t, screen, "   ")
-			screen.scheduleSearch(enqueue)
+			screen.ScheduleSearch(enqueue)
 			source.expectCall(t, "books", tc.group, tc.scope, tc.order)
 			source.reply(t, matchWorkflowReply{books: allBooks})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.query != "   " || screen.pending || !reflect.DeepEqual(screen.results.books, allBooks) ||
-				len(screen.results.bookLabels) != 0 {
+			if screen.Query != "   " || screen.Pending || !reflect.DeepEqual(screen.Results.Books, allBooks) ||
+				len(screen.Results.BookLabels) != 0 {
 				t.Fatalf("whitespace group reload query=%q pending=%t labels=%d books=%+v",
-					screen.query, screen.pending, len(screen.results.bookLabels), screen.results.books)
+					screen.Query, screen.Pending, len(screen.Results.BookLabels), screen.Results.Books)
 			}
 
 			for _, query := range []string{" ...!! ", "missing"} {
 				replaceGroupQuery(t, screen, query)
-				screen.scheduleSearch(enqueue)
+				screen.ScheduleSearch(enqueue)
 				source.expectGroupCall(t, query, tc.group, tc.scope, tc.order)
 				source.reply(t, matchWorkflowReply{})
 				receiveLibraryScreenEvent(t, callbacks)()
-				if screen.pending || screen.results.err != nil || len(screen.results.books) != 0 {
-					t.Fatalf("query %q result pending=%t err=%v books=%+v", query, screen.pending, screen.results.err, screen.results.books)
+				if screen.Pending || screen.Results.Err != nil || len(screen.Results.Books) != 0 {
+					t.Fatalf("query %q result pending=%t err=%v books=%+v", query, screen.Pending, screen.Results.Err, screen.Results.Books)
 				}
 				g := newLibraryScreenGUI(t)
-				if err := drawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, 40, 6); err != nil {
+				if err := DrawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, 40, 6); err != nil {
 					t.Fatalf("draw no-results pane: %v", err)
 				}
-				view, err := g.View(libraryResultsView)
+				view, err := g.View(LibraryResultsView)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -341,18 +341,18 @@ func TestLibraryGroupFiltersAndClears(t *testing.T) {
 			// Source errors display and a later edit clears them and retries.
 			searchErr := errors.New("group search failed")
 			replaceGroupQuery(t, screen, "boom")
-			screen.scheduleSearch(enqueue)
+			screen.ScheduleSearch(enqueue)
 			source.expectGroupCall(t, "boom", tc.group, tc.scope, tc.order)
 			source.reply(t, matchWorkflowReply{err: searchErr})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.pending || !errors.Is(screen.results.err, searchErr) || len(screen.results.books) != 0 {
-				t.Fatalf("error result pending=%t err=%v books=%+v", screen.pending, screen.results.err, screen.results.books)
+			if screen.Pending || !errors.Is(screen.Results.Err, searchErr) || len(screen.Results.Books) != 0 {
+				t.Fatalf("error result pending=%t err=%v books=%+v", screen.Pending, screen.Results.Err, screen.Results.Books)
 			}
 			g := newLibraryScreenGUI(t)
-			if err := drawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, 40, 6); err != nil {
+			if err := DrawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, 40, 6); err != nil {
 				t.Fatalf("draw error pane: %v", err)
 			}
-			view, err := g.View(libraryResultsView)
+			view, err := g.View(LibraryResultsView)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -361,20 +361,20 @@ func TestLibraryGroupFiltersAndClears(t *testing.T) {
 			}
 
 			replaceGroupQuery(t, screen, "wind")
-			if !reflect.DeepEqual(screen.results, librarySearchResult{}) || screen.selection != (openList{}) {
-				t.Fatalf("edit after error left results=%+v selection=%+v", screen.results, screen.selection)
+			if !reflect.DeepEqual(screen.Results, LibrarySearchResult{}) || screen.Selection != (OpenList{}) {
+				t.Fatalf("edit after error left results=%+v selection=%+v", screen.Results, screen.Selection)
 			}
-			screen.scheduleSearch(enqueue)
+			screen.ScheduleSearch(enqueue)
 			source.expectGroupCall(t, "wind", tc.group, tc.scope, tc.order)
 			source.reply(t, matchWorkflowReply{books: filtered})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.pending || screen.results.err != nil || !reflect.DeepEqual(screen.results.books, filtered) ||
-				screen.results.status != status {
+			if screen.Pending || screen.Results.Err != nil || !reflect.DeepEqual(screen.Results.Books, filtered) ||
+				screen.Results.Status != status {
 				t.Fatalf("recovered group result pending=%t err=%v status=%+v books=%+v",
-					screen.pending, screen.results.err, screen.results.status, screen.results.books)
+					screen.Pending, screen.Results.Err, screen.Results.Status, screen.Results.Books)
 			}
 			wantRecovered := expectedBookLabels(t, "wind", library.BookScopeAll, filtered)
-			requireWorkflowLabels(t, screen.results.bookLabels, wantRecovered, "group recovered")
+			requireWorkflowLabels(t, screen.Results.BookLabels, wantRecovered, "group recovered")
 		})
 	}
 }
@@ -387,107 +387,107 @@ func TestLibraryGroupIgnoresStaleSearchOnReturn(t *testing.T) {
 
 	source, stub := newMatchWorkflowSource()
 	enqueue, callbacks := librarySortCallbacks()
-	parentSelection := openList{selected: 0}
-	screen := &libraryScreen{
-		source:    stub,
-		mode:      librarySearchAuthors,
-		query:     "запрос",
-		order:     libraryDefaultOrder,
-		results:   librarySearchResult{names: names, total: len(names)},
-		selection: parentSelection,
+	parentSelection := OpenList{Selected: 0}
+	screen := &LibrarySearchPresenter{
+		Source:    stub,
+		Mode:      LibrarySearchAuthors,
+		Query:     "запрос",
+		Order:     LibraryDefaultOrder,
+		Results:   LibrarySearchResult{Names: names, Total: len(names)},
+		Selection: parentSelection,
 	}
-	defer screen.cancelSearch()
-	r := reader{libraryScreen: screen}
+	defer screen.CancelSearch()
+	r := AppPresenter{libraryScreen: screen}
 
-	screen.openGroup(enqueue)
-	source.expectCall(t, "books", names[0], library.BookScopeAuthor, libraryDefaultOrder)
+	screen.OpenGroup(enqueue)
+	source.expectCall(t, "books", names[0], library.BookScopeAuthor, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: groupA})
 	receiveLibraryScreenEvent(t, callbacks)()
 
 	// Deliver one stale filtered completion after Esc while the name tab is restored.
 	replaceGroupQuery(t, screen, "old")
-	screen.requestSearch(0, library.EntryID{}, enqueue)
-	staleCall := source.expectGroupCall(t, "old", names[0], library.BookScopeAuthor, libraryDefaultOrder)
+	screen.RequestSearch(0, library.EntryID{}, enqueue)
+	staleCall := source.expectGroupCall(t, "old", names[0], library.BookScopeAuthor, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: filteredA})
 	applyStale := receiveLibraryScreenEvent(t, callbacks)
-	if err := r.escapeLibraryScreen(nil); err != nil {
+	if err := terminalForTest(&r).escapeLibraryScreen(nil); err != nil {
 		t.Fatal(err)
 	}
 	if !errors.Is(staleCall.ctx.Err(), context.Canceled) {
 		t.Fatalf("group Esc left filtered context err = %v, want context.Canceled", staleCall.ctx.Err())
 	}
-	if screen.group != nil || screen.pending || screen.mode != librarySearchAuthors ||
-		screen.query != "запрос" || !slices.Equal(screen.results.names, names) ||
-		screen.selection != parentSelection || len(screen.results.books) != 0 {
+	if screen.Group != nil || screen.Pending || screen.Mode != LibrarySearchAuthors ||
+		screen.Query != "запрос" || !slices.Equal(screen.Results.Names, names) ||
+		screen.Selection != parentSelection || len(screen.Results.Books) != 0 {
 		t.Fatalf("restored names before stale callback: group=%+v pending=%t mode=%v query=%q selection=%+v results=%+v",
-			screen.group, screen.pending, screen.mode, screen.query, screen.selection, screen.results)
+			screen.Group, screen.Pending, screen.Mode, screen.Query, screen.Selection, screen.Results)
 	}
 	applyStale()
-	if screen.group != nil || screen.pending || screen.mode != librarySearchAuthors ||
-		screen.query != "запрос" || !slices.Equal(screen.results.names, names) ||
-		screen.selection != parentSelection || len(screen.results.books) != 0 {
+	if screen.Group != nil || screen.Pending || screen.Mode != LibrarySearchAuthors ||
+		screen.Query != "запрос" || !slices.Equal(screen.Results.Names, names) ||
+		screen.Selection != parentSelection || len(screen.Results.Books) != 0 {
 		t.Fatalf("stale group callback changed restored names: group=%+v pending=%t mode=%v query=%q selection=%+v results=%+v",
-			screen.group, screen.pending, screen.mode, screen.query, screen.selection, screen.results)
+			screen.Group, screen.Pending, screen.Mode, screen.Query, screen.Selection, screen.Results)
 	}
 
 	// Queue a second filtered completion, Esc, and open another group before delivery.
-	screen.openGroup(enqueue)
-	source.expectCall(t, "books", names[0], library.BookScopeAuthor, libraryDefaultOrder)
+	screen.OpenGroup(enqueue)
+	source.expectCall(t, "books", names[0], library.BookScopeAuthor, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: groupA})
 	receiveLibraryScreenEvent(t, callbacks)()
 	replaceGroupQuery(t, screen, "old-again")
-	screen.requestSearch(0, library.EntryID{}, enqueue)
-	staleCall2 := source.expectGroupCall(t, "old-again", names[0], library.BookScopeAuthor, libraryDefaultOrder)
+	screen.RequestSearch(0, library.EntryID{}, enqueue)
+	staleCall2 := source.expectGroupCall(t, "old-again", names[0], library.BookScopeAuthor, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: filteredA})
 	applyStale2 := receiveLibraryScreenEvent(t, callbacks)
-	if err := r.escapeLibraryScreen(nil); err != nil {
+	if err := terminalForTest(&r).escapeLibraryScreen(nil); err != nil {
 		t.Fatal(err)
 	}
 	if !errors.Is(staleCall2.ctx.Err(), context.Canceled) {
 		t.Fatalf("second group Esc left filtered context err = %v, want context.Canceled", staleCall2.ctx.Err())
 	}
 
-	screen.move(1)
-	newSelection := screen.selection
-	screen.openGroup(enqueue)
-	if screen.group == nil || screen.group.name != names[1] || !screen.pending {
-		t.Fatalf("new group = %+v pending=%t, want pending %q", screen.group, screen.pending, names[1])
+	screen.Move(1)
+	newSelection := screen.Selection
+	screen.OpenGroup(enqueue)
+	if screen.Group == nil || screen.Group.Name != names[1] || !screen.Pending {
+		t.Fatalf("new group = %+v pending=%t, want pending %q", screen.Group, screen.Pending, names[1])
 	}
-	source.expectCall(t, "books", names[1], library.BookScopeAuthor, libraryDefaultOrder)
+	source.expectCall(t, "books", names[1], library.BookScopeAuthor, LibraryDefaultOrder)
 	applyStale2()
-	if screen.group == nil || screen.group.name != names[1] || !screen.pending ||
-		len(screen.results.books) != 0 || len(screen.results.names) != 0 ||
-		!slices.Equal(screen.group.parentResults.names, names) ||
-		screen.group.parentSelection != newSelection {
+	if screen.Group == nil || screen.Group.Name != names[1] || !screen.Pending ||
+		len(screen.Results.Books) != 0 || len(screen.Results.Names) != 0 ||
+		!slices.Equal(screen.Group.ParentResults.Names, names) ||
+		screen.Group.ParentSelection != newSelection {
 		t.Fatalf("stale callback changed new group: group=%+v pending=%t results=%+v",
-			screen.group, screen.pending, screen.results)
+			screen.Group, screen.Pending, screen.Results)
 	}
 	source.reply(t, matchWorkflowReply{books: groupB})
 	applyNew := receiveLibraryScreenEvent(t, callbacks)
 	applyNew()
-	if screen.group == nil || screen.group.name != names[1] || screen.pending || screen.results.err != nil ||
-		!reflect.DeepEqual(screen.results.books, groupB) ||
-		!slices.Equal(screen.group.parentResults.names, names) ||
-		screen.group.parentSelection != newSelection {
-		t.Fatalf("new group result group=%+v pending=%t results=%+v", screen.group, screen.pending, screen.results)
+	if screen.Group == nil || screen.Group.Name != names[1] || screen.Pending || screen.Results.Err != nil ||
+		!reflect.DeepEqual(screen.Results.Books, groupB) ||
+		!slices.Equal(screen.Group.ParentResults.Names, names) ||
+		screen.Group.ParentSelection != newSelection {
+		t.Fatalf("new group result group=%+v pending=%t results=%+v", screen.Group, screen.Pending, screen.Results)
 	}
 	applyStale2()
-	if screen.group == nil || screen.group.name != names[1] ||
-		!reflect.DeepEqual(screen.results.books, groupB) ||
-		!slices.Equal(screen.group.parentResults.names, names) {
-		t.Fatalf("reapplied stale callback overwrote new group: group=%+v results=%+v", screen.group, screen.results)
+	if screen.Group == nil || screen.Group.Name != names[1] ||
+		!reflect.DeepEqual(screen.Results.Books, groupB) ||
+		!slices.Equal(screen.Group.ParentResults.Names, names) {
+		t.Fatalf("reapplied stale callback overwrote new group: group=%+v results=%+v", screen.Group, screen.Results)
 	}
 }
 
 func TestLibraryGroupSortPreservesMatchingBook(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		mode  librarySearchMode
+		mode  LibrarySearchMode
 		scope library.BookScope
 		group string
 	}{
-		{name: "author", mode: librarySearchAuthors, scope: library.BookScopeAuthor, group: "Group Author"},
-		{name: "series", mode: librarySearchSeries, scope: library.BookScopeSeries, group: "Group Series"},
+		{name: "author", mode: LibrarySearchAuthors, scope: library.BookScopeAuthor, group: "Group Author"},
+		{name: "series", mode: LibrarySearchSeries, scope: library.BookScopeSeries, group: "Group Series"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bookA := library.Entry{
@@ -504,66 +504,66 @@ func TestLibraryGroupSortPreservesMatchingBook(t *testing.T) {
 			}
 			source, stub := newMatchWorkflowSource()
 			enqueue, callbacks := librarySortCallbacks()
-			screen := &libraryScreen{
-				source:    stub,
-				mode:      tc.mode,
-				query:     "parent",
-				order:     library.BookOrderAuthor,
-				results:   librarySearchResult{names: []string{tc.group}, total: 1},
-				selection: openList{selected: 0},
+			screen := &LibrarySearchPresenter{
+				Source:    stub,
+				Mode:      tc.mode,
+				Query:     "parent",
+				Order:     library.BookOrderAuthor,
+				Results:   LibrarySearchResult{Names: []string{tc.group}, Total: 1},
+				Selection: OpenList{Selected: 0},
 			}
-			defer screen.cancelSearch()
+			defer screen.CancelSearch()
 
-			screen.openGroup(enqueue)
+			screen.OpenGroup(enqueue)
 			source.expectCall(t, "books", tc.group, tc.scope, library.BookOrderAuthor)
 			source.reply(t, matchWorkflowReply{books: []library.Entry{bookA, bookB, bookC}})
 			receiveLibraryScreenEvent(t, callbacks)()
 
 			replaceGroupQuery(t, screen, "wind")
-			screen.requestSearch(0, library.EntryID{}, enqueue)
+			screen.RequestSearch(0, library.EntryID{}, enqueue)
 			source.expectGroupCall(t, "wind", tc.group, tc.scope, library.BookOrderAuthor)
 			source.reply(t, matchWorkflowReply{books: []library.Entry{bookA, bookB, bookC}})
 			receiveLibraryScreenEvent(t, callbacks)()
-			screen.resultsFocused = true
-			screen.move(1)
-			if entry, ok := screen.selectedBook(); !ok || entry.ID != bookB.ID {
+			screen.ResultsFocused = true
+			screen.Move(1)
+			if entry, ok := screen.SelectedBook(); !ok || entry.ID != bookB.ID {
 				t.Fatalf("selected group book = %v (%t), want %v", entry.ID, ok, bookB.ID)
 			}
 
-			screen.applySortOrder(library.BookOrderTitle, enqueue)
+			screen.ApplySortOrder(library.BookOrderTitle, enqueue)
 			source.expectGroupCall(t, "wind", tc.group, tc.scope, library.BookOrderTitle)
-			if screen.query != "wind" || screen.group == nil || screen.group.name != tc.group ||
-				screen.group.scope != tc.scope || screen.group.parentOrder != library.BookOrderAuthor {
-				t.Fatalf("sort retained query=%q group=%+v", screen.query, screen.group)
+			if screen.Query != "wind" || screen.Group == nil || screen.Group.Name != tc.group ||
+				screen.Group.Scope != tc.scope || screen.Group.ParentOrder != library.BookOrderAuthor {
+				t.Fatalf("sort retained query=%q group=%+v", screen.Query, screen.Group)
 			}
 			reordered := []library.Entry{bookC, bookA, bookB}
 			source.reply(t, matchWorkflowReply{books: reordered})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.order != library.BookOrderTitle || screen.query != "wind" ||
-				screen.group == nil || screen.group.name != tc.group || screen.group.scope != tc.scope ||
-				screen.group.parentOrder != library.BookOrderAuthor ||
-				screen.selection.selected != 2 {
+			if screen.Order != library.BookOrderTitle || screen.Query != "wind" ||
+				screen.Group == nil || screen.Group.Name != tc.group || screen.Group.Scope != tc.scope ||
+				screen.Group.ParentOrder != library.BookOrderAuthor ||
+				screen.Selection.Selected != 2 {
 				t.Fatalf("title sort state order=%d query=%q selection=%d group=%+v",
-					screen.order, screen.query, screen.selection.selected, screen.group)
+					screen.Order, screen.Query, screen.Selection.Selected, screen.Group)
 			}
-			if entry, ok := screen.selectedBook(); !ok || entry.ID != bookB.ID {
+			if entry, ok := screen.SelectedBook(); !ok || entry.ID != bookB.ID {
 				t.Fatalf("sorted group selected book = %v (%t), want preserved %v", entry.ID, ok, bookB.ID)
 			}
 			wantLabels := expectedBookLabels(t, "wind", library.BookScopeAll, reordered)
-			requireWorkflowLabels(t, screen.results.bookLabels, wantLabels, "group sorted")
+			requireWorkflowLabels(t, screen.Results.BookLabels, wantLabels, "group sorted")
 
-			screen.applySortOrder(library.BookOrderSeries, enqueue)
+			screen.ApplySortOrder(library.BookOrderSeries, enqueue)
 			source.expectGroupCall(t, "wind", tc.group, tc.scope, library.BookOrderSeries)
 			source.reply(t, matchWorkflowReply{books: []library.Entry{bookA, bookC}})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.order != library.BookOrderSeries || screen.selection.selected != 0 ||
-				screen.selection.top != 0 || screen.query != "wind" ||
-				screen.group == nil || screen.group.name != tc.group || screen.group.scope != tc.scope ||
-				screen.group.parentOrder != library.BookOrderAuthor {
+			if screen.Order != library.BookOrderSeries || screen.Selection.Selected != 0 ||
+				screen.Selection.Top != 0 || screen.Query != "wind" ||
+				screen.Group == nil || screen.Group.Name != tc.group || screen.Group.Scope != tc.scope ||
+				screen.Group.ParentOrder != library.BookOrderAuthor {
 				t.Fatalf("missing selection sort state order=%d selection=%+v query=%q group=%+v",
-					screen.order, screen.selection, screen.query, screen.group)
+					screen.Order, screen.Selection, screen.Query, screen.Group)
 			}
-			if entry, ok := screen.selectedBook(); !ok || entry.ID != bookA.ID {
+			if entry, ok := screen.SelectedBook(); !ok || entry.ID != bookA.ID {
 				t.Fatalf("missing selected book reset to %v (%t), want first row %v", entry.ID, ok, bookA.ID)
 			}
 
@@ -574,16 +574,16 @@ func TestLibraryGroupSortPreservesMatchingBook(t *testing.T) {
 					Metadata: book.Metadata{Title: fmt.Sprintf("Wind Cap %03d", i)},
 				}
 			}
-			screen.applySortOrder(library.BookOrderAuthor, enqueue)
+			screen.ApplySortOrder(library.BookOrderAuthor, enqueue)
 			source.expectGroupCall(t, "wind", tc.group, tc.scope, library.BookOrderAuthor)
 			source.reply(t, matchWorkflowReply{books: capped, total: library.SearchResultLimit + 20})
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.results.total != library.SearchResultLimit+20 ||
-				len(screen.results.books) != library.SearchResultLimit {
+			if screen.Results.Total != library.SearchResultLimit+20 ||
+				len(screen.Results.Books) != library.SearchResultLimit {
 				t.Fatalf("capped group total=%d books=%d, want %d / %d",
-					screen.results.total, len(screen.results.books), library.SearchResultLimit+20, library.SearchResultLimit)
+					screen.Results.Total, len(screen.Results.Books), library.SearchResultLimit+20, library.SearchResultLimit)
 			}
-			title := libraryResultsTitle(screen, 200)
+			title := LibraryResultsTitle(screen, 200)
 			wantTitle := "[Books: " + tc.group + "] 520 · 500 shown"
 			if !strings.Contains(title, wantTitle) {
 				t.Errorf("capped group title = %q, want %q", title, wantTitle)

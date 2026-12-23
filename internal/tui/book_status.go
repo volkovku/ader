@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"ader/internal/tui/ui"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -38,18 +39,10 @@ func buildVersion() string {
 }
 
 func bookStatusLabel(author, title, filename string) string {
-	title = strings.TrimSpace(displayOpenText(title))
-	if title == "" {
-		title = displayOpenText(filename)
-	}
-	author = strings.TrimSpace(displayOpenText(author))
-	if author == "" {
-		return title
-	}
-	return author + " · " + title
+	return ui.BookLabel(author, title, filename)
 }
 
-func (r *reader) drawBookStatus(g *gocui.Gui, theme Theme, show bool) error {
+func (r *terminalView) drawBookStatus(g *gocui.Gui, theme Theme, show bool) error {
 	const name = "book-status"
 	if !show {
 		if err := g.DeleteView(name); err != nil && err != gocui.ErrUnknownView {
@@ -65,17 +58,17 @@ func (r *reader) drawBookStatus(g *gocui.Gui, theme Theme, show bool) error {
 	view.Frame = false
 	view.FgColor, view.BgColor = theme.QuotationColor, theme.Background
 	view.Clear()
-	fmt.Fprint(view, paneCells(r.bookStatusLine(w)))
+	fmt.Fprint(view, PaneCells(r.bookStatusLine(w)))
 	return nil
 }
 
-func (r *reader) bookStatusLine(width int) string {
-	if r.narration.status != "" {
-		return runewidth.Truncate(r.narration.status, width, "…")
+func (r *terminalView) bookStatusLine(width int) string {
+	if r.narration.Status != "" {
+		return runewidth.Truncate(r.narration.Status, width, "…")
 	}
-	if job := r.narration.job; job != nil && job.playing {
+	if job := r.narration.Job; job != nil && job.Playing {
 		state, action := "playing", "Pause"
-		if job.playback.Paused() {
+		if job.Playback.Paused() {
 			state, action = "paused", "Resume"
 		}
 		keys := "s Stop · Space " + action + " · Tab/Shift+Tab"

@@ -268,7 +268,10 @@ func (g *Gui) DeleteKeybinding(viewname string, key interface{}, mod Modifier) e
 
 	for i, kb := range g.keybindings {
 		if kb.viewName == viewname && kb.ch == ch && kb.key == k && kb.mod == mod {
-			g.keybindings = append(g.keybindings[:i], g.keybindings[i+1:]...)
+			// A key handler may change routes while execKeybindings is iterating.
+			remaining := make([]*keybinding, 0, len(g.keybindings)-1)
+			remaining = append(remaining, g.keybindings[:i]...)
+			g.keybindings = append(remaining, g.keybindings[i+1:]...)
 			return nil
 		}
 	}

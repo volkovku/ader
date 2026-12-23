@@ -1,0 +1,20 @@
+package tui
+
+import "ader/internal/tui/reader"
+
+func (r *terminalView) readerPresentation() reader.Presentation {
+	presentation := reader.Presentation{HideArt: r.opener.Active || r.themePicker != nil || r.HelpOpen || r.chapterModal != nil}
+	if job := r.narration.Job; job != nil {
+		presentation.SpeechActive = true
+		presentation.Speech, presentation.SpeechStyle = job.Highlight, job.PreviewStyle
+	}
+	return presentation
+}
+
+func (r *terminalView) pageText(page, width int) string {
+	return r.readerView.PageText(&r.Reader, page, width, r.readerPresentation())
+}
+
+func (r *terminalView) pageImages(placements []ImagePlacement, page, x, y, width int) []ImagePlacement {
+	return r.Reader.PageImages(placements, page, x, y, width)
+}

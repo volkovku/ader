@@ -46,7 +46,7 @@ func TestTC06_LibrarySortRealGUIEventLoop(t *testing.T) {
 }
 
 type librarySortCountSource struct {
-	libraryScreenSource
+	LibraryScreenSource
 	calls  atomic.Int64
 	orders [librarySortSlotSize]atomic.Int64
 	scopes [librarySortSlotSize]atomic.Int64
@@ -60,7 +60,7 @@ func (s *librarySortCountSource) FindBooks(ctx context.Context, text string, sco
 	if scope >= 0 && int(scope) < len(s.scopes) {
 		s.scopes[scope].Add(1)
 	}
-	return s.libraryScreenSource.FindBooks(ctx, text, scope, order)
+	return s.LibraryScreenSource.FindBooks(ctx, text, scope, order)
 }
 
 type librarySortShortcutResult struct {
@@ -71,7 +71,7 @@ type librarySortShortcutResult struct {
 type librarySortRealGISnapshot struct {
 	screenPresent    bool
 	query            string
-	mode             librarySearchMode
+	mode             LibrarySearchMode
 	order            library.BookOrder
 	resultsFocused   bool
 	pending          bool
@@ -81,7 +81,7 @@ type librarySortRealGISnapshot struct {
 	books            []string
 	names            []string
 	groupName        string
-	selection        openList
+	selection        OpenList
 	selectedPresent  bool
 	selectedID       library.EntryID
 	selectedKey      string
@@ -178,14 +178,14 @@ func realGUIFrameText(g *gocui.Gui, name string) string {
 	return strings.Join(view.BufferLines(), "\n")
 }
 
-func snapshotLibrarySortRealGUI(r *reader, g *gocui.Gui, counts *librarySortCountSource) librarySortRealGISnapshot {
+func snapshotLibrarySortRealGUI(r *AppPresenter, g *gocui.Gui, counts *librarySortCountSource) librarySortRealGISnapshot {
 	snap := librarySortRealGISnapshot{
 		cursor:       g.Cursor,
-		helpOpen:     r.helpOpen,
-		openerActive: r.opener.active,
+		helpOpen:     r.HelpOpen,
+		openerActive: r.opener.Active,
 		themePicker:  r.themePicker != nil,
-		libraryAdd:   r.opener.libraryAdd != nil,
-		narrationJob: r.narration.job != nil,
+		libraryAdd:   r.opener.LibraryAdd != nil,
+		narrationJob: r.narration.Job != nil,
 		findCalls:    counts.calls.Load(),
 	}
 	snap.width, snap.height = g.Size()
@@ -196,43 +196,43 @@ func snapshotLibrarySortRealGUI(r *reader, g *gocui.Gui, counts *librarySortCoun
 		snap.findOrders[index] = counts.orders[index].Load()
 		snap.findScopes[index] = counts.scopes[index].Load()
 	}
-	snap.sortViewPos, snap.sortViewPresent = realGUIViewPosition(g, librarySortView)
-	snap.sortFramePos, snap.sortFramePresent = realGUIViewPosition(g, librarySortView+"-frame")
-	snap.sortViewBuffer = realGUIFrameText(g, librarySortView)
-	snap.sortFrameBuffer = realGUIFrameText(g, librarySortView+"-frame")
-	snap.searchFrame = realGUIFrameText(g, librarySearchView+"-frame")
-	snap.resultsFrame = realGUIFrameText(g, libraryResultsView+"-frame")
+	snap.sortViewPos, snap.sortViewPresent = realGUIViewPosition(g, LibrarySortPane)
+	snap.sortFramePos, snap.sortFramePresent = realGUIViewPosition(g, LibrarySortPane+"-frame")
+	snap.sortViewBuffer = realGUIFrameText(g, LibrarySortPane)
+	snap.sortFrameBuffer = realGUIFrameText(g, LibrarySortPane+"-frame")
+	snap.searchFrame = realGUIFrameText(g, LibrarySearchPane+"-frame")
+	snap.resultsFrame = realGUIFrameText(g, LibraryResultsView+"-frame")
 
 	screen := r.libraryScreen
 	if screen == nil {
 		return snap
 	}
 	snap.screenPresent = true
-	snap.query = screen.query
-	snap.mode = screen.mode
-	snap.order = screen.order
-	snap.resultsFocused = screen.resultsFocused
-	snap.pending = screen.pending
-	snap.loading = screen.loading != nil
-	snap.indexErr = screen.indexErr != nil
-	snap.resultsErr = screen.results.err != nil
-	snap.selection = screen.selection
-	snap.books = make([]string, len(screen.results.books))
-	for index := range screen.results.books {
-		snap.books[index] = screen.results.books[index].ID.Key
+	snap.query = screen.Query
+	snap.mode = screen.Mode
+	snap.order = screen.Order
+	snap.resultsFocused = screen.ResultsFocused
+	snap.pending = screen.Pending
+	snap.loading = screen.Loading != nil
+	snap.indexErr = screen.IndexErr != nil
+	snap.resultsErr = screen.Results.Err != nil
+	snap.selection = screen.Selection
+	snap.books = make([]string, len(screen.Results.Books))
+	for index := range screen.Results.Books {
+		snap.books[index] = screen.Results.Books[index].ID.Key
 	}
-	snap.names = slices.Clone(screen.results.names)
-	if screen.group != nil {
-		snap.groupName = screen.group.name
+	snap.names = slices.Clone(screen.Results.Names)
+	if screen.Group != nil {
+		snap.groupName = screen.Group.Name
 	}
-	if entry, ok := screen.selectedBook(); ok {
+	if entry, ok := screen.SelectedBook(); ok {
 		snap.selectedPresent = true
 		snap.selectedID = entry.ID
 		snap.selectedKey = entry.ID.Key
 	}
-	if screen.sortMenu != nil {
+	if screen.SortMenu != nil {
 		snap.menuOpen = true
-		snap.menuSelected = screen.sortMenu.selected
+		snap.menuSelected = screen.SortMenu.Selected
 	}
 	return snap
 }
@@ -340,7 +340,7 @@ func sampleRealGUISortMenu(g *gocui.Gui) librarySortMenuRender {
 	if width <= 0 || height <= 0 {
 		return librarySortMenuRender{}
 	}
-	x0, y0, x1, y1, err := g.ViewPosition(librarySortView)
+	x0, y0, x1, y1, err := g.ViewPosition(LibrarySortPane)
 	if err != nil {
 		return librarySortMenuRender{}
 	}
@@ -432,11 +432,11 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gocui.NewGui: %v", err)
 	}
-	r := reader{
+	r := AppPresenter{
 		workingDir: root,
 		startDir:   root,
-		themeIndex: themeIndexForID(defaultThemeID),
-		narration:  narration{engine: piper.Engine{Model: "test"}},
+		themeIndex: ThemeIndexForID(DefaultThemeID),
+		narration:  narration{Engine: piper.Engine{Model: "test"}},
 	}
 	var loop *realGUILoop
 	defer func() {
@@ -454,72 +454,72 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 			}
 		}
 		if r.libraryScreen != nil {
-			r.libraryScreen.cancelSearch()
-			r.libraryScreen.cancelIndex()
+			r.libraryScreen.CancelSearch()
+			r.libraryScreen.CancelIndex()
 		}
 		g.Close()
 	}()
-	if !r.narration.engine.Available() {
+	if !r.narration.Engine.Available() {
 		t.Fatal("narration engine must be available for the wildcard s binding")
 	}
-	if err := r.bindKeys(g); err != nil {
+	if err := terminalForTest(&r).bindKeys(g); err != nil {
 		t.Fatalf("bindKeys: %v", err)
 	}
 	// Bulk navigation needs a single-byte key so a PTY read boundary cannot
 	// split a multi-byte arrow sequence mid-escape. The real arrow bindings are
 	// exercised individually; this test-only Ctrl+N alias repeats Down.
-	if err := g.SetKeybinding(librarySearchView, gocui.KeyCtrlN, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
-		if s := r.libraryScreen; s != nil && s.sortMenu == nil {
-			if s.bookMode() && !s.resultsFocused {
-				if s.resultCount() > 0 {
-					s.resultsFocused = true
+	if err := g.SetKeybinding(LibrarySearchPane, gocui.KeyCtrlN, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+		if s := r.libraryScreen; s != nil && s.SortMenu == nil {
+			if s.BookMode() && !s.ResultsFocused {
+				if s.ResultCount() > 0 {
+					s.ResultsFocused = true
 				}
 			} else {
-				s.move(1)
+				s.Move(1)
 			}
 			if g != nil {
-				g.Cursor = !s.resultsFocused
+				g.Cursor = !s.ResultsFocused
 			}
 		}
 		return nil
 	}); err != nil {
 		t.Fatalf("bind repeated navigation key: %v", err)
 	}
-	if err := r.showBookDialog(g, nil); err != nil {
+	if err := terminalForTest(&r).showBookDialog(g, nil); err != nil {
 		t.Fatalf("showBookDialog: %v", err)
 	}
-	if !r.opener.active {
+	if !r.opener.Active {
 		t.Fatal("book dialog did not open for the registered INPX fixture")
 	}
-	for tab := 0; r.opener.tab != librariesTab && tab < len(r.opener.tabs); tab++ {
-		r.opener.switchTab(1)
+	for tab := 0; r.opener.Tab != LibrariesTab && tab < len(r.opener.Tabs); tab++ {
+		_ = r.BookDialog(NextBookTab)
 	}
-	if r.opener.tab != librariesTab || len(r.opener.libraries) != 1 {
-		t.Fatalf("libraries tab state: tab=%v libraries=%+v", r.opener.tab, r.opener.libraries)
+	if r.opener.Tab != LibrariesTab || len(r.opener.Libraries) != 1 {
+		t.Fatalf("libraries tab state: tab=%v libraries=%+v", r.opener.Tab, r.opener.Libraries)
 	}
-	if err := r.selectBook(g); err != nil {
+	if err := terminalForTest(&r).selectBook(g); err != nil {
 		t.Fatalf("selectBook: %v", err)
 	}
 	screen := r.libraryScreen
 	if screen == nil {
 		t.Fatal("selectBook did not open the library screen")
 	}
-	counts := &librarySortCountSource{libraryScreenSource: screen.source}
-	screen.source = counts
+	counts := &librarySortCountSource{LibraryScreenSource: screen.Source}
+	screen.Source = counts
 
 	loop = startRealGUILoop(g)
 
 	waitRealGUI(t, g, loop, "library indexed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.loading == nil && s.indexErr == nil && !s.pending
+		return s != nil && s.Loading == nil && s.IndexErr == nil && !s.Pending
 	})
 	initial := realGUIUpdate(t, g, loop, "initial snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if !initial.screenPresent || initial.query != "" || initial.mode != librarySearchAll ||
+	if !initial.screenPresent || initial.query != "" || initial.mode != LibrarySearchAll ||
 		initial.order != library.BookOrderAuthor || initial.resultsFocused || initial.menuOpen ||
-		initial.selection != (openList{}) || initial.loading || initial.pending ||
-		initial.currentView != librarySearchView || !initial.cursor || initial.findCalls != 0 {
+		initial.selection != (OpenList{}) || initial.loading || initial.pending ||
+		initial.currentView != LibrarySearchPane || !initial.cursor || initial.findCalls != 0 {
 		t.Fatalf("initial library state = %+v, want query focus, author default order, no requests", initial)
 	}
 	assertRealGUISortNoSourceOrder(t, "initial", initial)
@@ -535,14 +535,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	titleKeys := librarySortTitleKeys()
 	exactKey := librarySortExactKey
 	cappedTitle := fmt.Sprintf("[Books] %d · %d shown", librarySortExactCount+3, library.SearchResultLimit)
-	cappedTitleCells := paneCells(cappedTitle)
+	cappedTitleCells := PaneCells(cappedTitle)
 
 	// The wildcard narration s binding is active. Typing s in the query focus
 	// must insert exactly one literal s and leave sort state alone.
 	writeRealGUIInput(t, master, "s", "literal s")
 	waitRealGUI(t, g, loop, "literal s query", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.query != ""
+		return s != nil && s.Query != ""
 	})
 	snap := realGUIUpdate(t, g, loop, "literal s snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
@@ -551,22 +551,22 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		t.Fatalf("query after one typed s = %q, want %q", snap.query, "s")
 	}
 	if snap.order != library.BookOrderAuthor || snap.resultsFocused || snap.menuOpen ||
-		snap.narrationJob || snap.helpOpen || snap.currentView != librarySearchView || !snap.cursor {
+		snap.narrationJob || snap.helpOpen || snap.currentView != LibrarySearchPane || !snap.cursor {
 		t.Fatalf("literal s changed sort/reader state: %+v", snap)
 	}
 	assertRealGUISortNoSourceOrder(t, "literal s", snap)
 	waitRealGUI(t, g, loop, "literal s results", func() bool {
 		s := r.libraryScreen
-		return s != nil && !s.pending && s.results.err == nil && len(s.results.books) > 0
+		return s != nil && !s.Pending && s.Results.Err == nil && len(s.Results.Books) > 0
 	})
 
 	writeRealGUIInput(t, master, "ort", "finish sort query")
 	waitRealGUI(t, g, loop, "sorted query results", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.query == "sort" && !s.pending && s.results.err == nil &&
-			len(s.results.books) == library.SearchResultLimit &&
-			s.results.books[0].ID.Key == librarySortLateKey() &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "Down List")
+		return s != nil && s.Query == "sort" && !s.Pending && s.Results.Err == nil &&
+			len(s.Results.Books) == library.SearchResultLimit &&
+			s.Results.Books[0].ID.Key == librarySortLateKey() &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "Down List")
 	})
 	snap = realGUIUpdate(t, g, loop, "author results snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
@@ -576,7 +576,7 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		t.Fatalf("author results = order %d focused=%t menu=%t keys=%v, want author default %v",
 			snap.order, snap.resultsFocused, snap.menuOpen, snap.books, authorKeys)
 	}
-	if snap.selection != (openList{}) || snap.currentView != librarySearchView || !snap.cursor ||
+	if snap.selection != (OpenList{}) || snap.currentView != LibrarySearchPane || !snap.cursor ||
 		snap.findCalls != 2 || snap.findOrders[library.BookOrderAuthor] != 2 ||
 		snap.findScopes[library.BookScopeAll] != 2 {
 		t.Fatalf("author query state = %+v, want query focus and two author searches", snap)
@@ -594,45 +594,45 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortDown, "focus results")
 	waitRealGUI(t, g, loop, "down focus", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.resultsFocused &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "s Sort")
+		return s != nil && s.ResultsFocused &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "s Sort")
 	})
 	snap = realGUIUpdate(t, g, loop, "down focus snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.selection.selected != 0 || !snap.selectedPresent || snap.selectedKey != authorKeys[0] {
+	if snap.selection.Selected != 0 || !snap.selectedPresent || snap.selectedKey != authorKeys[0] {
 		t.Fatalf("Down from query skipped selected row: selection=%+v selected=%q present=%t, want %q",
 			snap.selection, snap.selectedKey, snap.selectedPresent, authorKeys[0])
 	}
 	if snap.query != "sort" || snap.order != library.BookOrderAuthor ||
-		snap.currentView != librarySearchView || snap.cursor {
+		snap.currentView != LibrarySearchPane || snap.cursor {
 		t.Fatalf("Down focus changed query/order/focus: %+v", snap)
 	}
 	writeRealGUIInput(t, master, realGUISortDown, "move results down")
 	waitRealGUI(t, g, loop, "results selection moved", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.selection.selected == 1
+		return s != nil && s.Selection.Selected == 1
 	})
 	snap = realGUIUpdate(t, g, loop, "moved results snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if !snap.selectedPresent || snap.selectedKey != authorKeys[1] || snap.selection.selected != 1 {
+	if !snap.selectedPresent || snap.selectedKey != authorKeys[1] || snap.selection.Selected != 1 {
 		t.Fatalf("second Down selected = %q index=%d, want %q index 1",
-			snap.selectedKey, snap.selection.selected, authorKeys[1])
+			snap.selectedKey, snap.selection.Selected, authorKeys[1])
 	}
 
 	// s opens the sort menu from the focused book list.
 	writeRealGUIInput(t, master, "s", "open sort menu")
 	waitRealGUI(t, g, loop, "sort menu open", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu != nil
+		return s != nil && s.SortMenu != nil
 	})
 	snap = realGUIUpdate(t, g, loop, "open menu snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.order != library.BookOrderAuthor || !snap.resultsFocused ||
-		snap.selection.selected != 1 || !snap.menuOpen ||
-		snap.menuSelected != library.BookOrderAuthor || snap.currentView != librarySortView || snap.cursor {
+		snap.selection.Selected != 1 || !snap.menuOpen ||
+		snap.menuSelected != library.BookOrderAuthor || snap.currentView != LibrarySortPane || snap.cursor {
 		t.Fatalf("opened menu state = %+v, want Author menu focused over unchanged book list", snap)
 	}
 	if snap.findCalls != 2 {
@@ -650,22 +650,22 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	snap = realGUIUpdate(t, g, loop, "resize 50x16 snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.currentView != librarySortView || snap.menuSelected != library.BookOrderAuthor ||
+	if snap.currentView != LibrarySortPane || snap.menuSelected != library.BookOrderAuthor ||
 		snap.query != "sort" || snap.order != library.BookOrderAuthor || !snap.resultsFocused {
 		t.Fatalf("resize 50x16 changed menu state: %+v", snap)
 	}
 	assertRealGUISortMenuGeometry(t, "resize 50x16", snap)
 
-	setRealGUITerminalSize(t, libraryScreenMinWidth, libraryScreenMinHeight)
+	setRealGUITerminalSize(t, LibraryScreenMinWidth, LibraryScreenMinHeight)
 	waitRealGUI(t, g, loop, "resize minimum", func() bool {
 		width, height := g.Size()
-		return width == libraryScreenMinWidth && height == libraryScreenMinHeight &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "s Sort")
+		return width == LibraryScreenMinWidth && height == LibraryScreenMinHeight &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "s Sort")
 	})
 	snap = realGUIUpdate(t, g, loop, "resize minimum snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.currentView != librarySortView || snap.menuSelected != library.BookOrderAuthor ||
+	if snap.currentView != LibrarySortPane || snap.menuSelected != library.BookOrderAuthor ||
 		snap.query != "sort" || snap.order != library.BookOrderAuthor || !snap.resultsFocused {
 		t.Fatalf("minimum resize changed menu state: %+v", snap)
 	}
@@ -683,7 +683,7 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	snap = realGUIUpdate(t, g, loop, "resize back snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.currentView != librarySortView || snap.menuSelected != library.BookOrderAuthor ||
+	if snap.currentView != LibrarySortPane || snap.menuSelected != library.BookOrderAuthor ||
 		snap.query != "sort" || snap.order != library.BookOrderAuthor || !snap.resultsFocused {
 		t.Fatalf("resize back changed menu state: %+v", snap)
 	}
@@ -694,15 +694,15 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, "osq?tl "+realGUISortTab+realGUISortUp+realGUISortUp+realGUISortDown, "modal shortcuts")
 	waitRealGUI(t, g, loop, "modal shortcuts processed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu != nil && s.sortMenu.selected == library.BookOrderSeries
+		return s != nil && s.SortMenu != nil && s.SortMenu.Selected == library.BookOrderSeries
 	})
 	snap = realGUIUpdate(t, g, loop, "modal shortcuts snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.order != library.BookOrderAuthor || !snap.resultsFocused ||
-		snap.selection.selected != 1 || !slices.Equal(snap.books, authorKeys) ||
+		snap.selection.Selected != 1 || !slices.Equal(snap.books, authorKeys) ||
 		!snap.menuOpen || snap.menuSelected != library.BookOrderSeries ||
-		snap.mode != librarySearchAll || snap.currentView != librarySortView || snap.cursor ||
+		snap.mode != LibrarySearchAll || snap.currentView != LibrarySortPane || snap.cursor ||
 		snap.helpOpen || snap.themePicker || snap.libraryAdd || snap.narrationJob ||
 		!snap.openerActive || snap.findCalls != 2 {
 		t.Fatalf("modal shortcut keys leaked into underlying state: %+v", snap)
@@ -714,38 +714,38 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortEsc, "cancel sort menu")
 	waitRealGUI(t, g, loop, "sort menu canceled", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu == nil
+		return s != nil && s.SortMenu == nil
 	})
 	snap = realGUIUpdate(t, g, loop, "cancel snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.order != library.BookOrderAuthor || !snap.resultsFocused ||
-		snap.selection.selected != 1 || !slices.Equal(snap.books, authorKeys) ||
+		snap.selection.Selected != 1 || !slices.Equal(snap.books, authorKeys) ||
 		snap.menuOpen || snap.sortViewPresent || snap.sortFramePresent ||
-		snap.currentView != librarySearchView || snap.cursor || snap.pending || snap.findCalls != 2 ||
+		snap.currentView != LibrarySearchPane || snap.cursor || snap.pending || snap.findCalls != 2 ||
 		snap.findOrders[library.BookOrderAuthor] != 2 || snap.findOrders[library.BookOrderSource] != 0 {
 		t.Fatalf("Esc cancel changed state or requeried: %+v", snap)
 	}
 
 	// At minimum width, query focus advertises Down and the focused book list
 	// advertises s; slash restores query focus without moving the selected row.
-	setRealGUITerminalSize(t, libraryScreenMinWidth, libraryScreenMinHeight)
+	setRealGUITerminalSize(t, LibraryScreenMinWidth, LibraryScreenMinHeight)
 	waitRealGUI(t, g, loop, "minimum results state", func() bool {
 		width, height := g.Size()
-		return width == libraryScreenMinWidth && height == libraryScreenMinHeight &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "s Sort")
+		return width == LibraryScreenMinWidth && height == LibraryScreenMinHeight &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "s Sort")
 	})
 	writeRealGUIInput(t, master, "/", "focus query")
 	waitRealGUI(t, g, loop, "query focus restored", func() bool {
 		s := r.libraryScreen
-		return s != nil && !s.resultsFocused &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "Down List")
+		return s != nil && !s.ResultsFocused &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "Down List")
 	})
 	snap = realGUIUpdate(t, g, loop, "query focus snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.query != "sort" || snap.selection.selected != 1 || snap.selectedKey != authorKeys[1] ||
-		snap.currentView != librarySearchView || !snap.cursor || snap.menuOpen || snap.pending ||
+	if snap.query != "sort" || snap.selection.Selected != 1 || snap.selectedKey != authorKeys[1] ||
+		snap.currentView != LibrarySearchPane || !snap.cursor || snap.menuOpen || snap.pending ||
 		snap.findCalls != 2 {
 		t.Fatalf("slash focus restoration state = %+v, want query focus with selection preserved", snap)
 	}
@@ -755,13 +755,13 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortDown, "refocus results")
 	waitRealGUI(t, g, loop, "results refocused", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.resultsFocused &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), "s Sort")
+		return s != nil && s.ResultsFocused &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "s Sort")
 	})
 	snap = realGUIUpdate(t, g, loop, "refocus snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.selection.selected != 1 || snap.selectedKey != authorKeys[1] || snap.cursor {
+	if snap.selection.Selected != 1 || snap.selectedKey != authorKeys[1] || snap.cursor {
 		t.Fatalf("Down refocus moved selection: %+v", snap)
 	}
 
@@ -777,17 +777,17 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, "s"+realGUISortDown+realGUISortEnter, "synchronous menu keys")
 	waitRealGUI(t, g, loop, "series order applied", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.order == library.BookOrderSeries && s.sortMenu == nil && !s.pending &&
-			len(s.results.books) == library.SearchResultLimit &&
-			s.results.books[0].ID.Key == librarySortSeriesFirstKey()
+		return s != nil && s.Order == library.BookOrderSeries && s.SortMenu == nil && !s.Pending &&
+			len(s.Results.Books) == library.SearchResultLimit &&
+			s.Results.Books[0].ID.Key == librarySortSeriesFirstKey()
 	})
 	snap = realGUIUpdate(t, g, loop, "series order snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.order != library.BookOrderSeries || !snap.resultsFocused ||
-		!slices.Equal(snap.books, seriesKeys) || snap.selection.selected != 3 ||
+		!slices.Equal(snap.books, seriesKeys) || snap.selection.Selected != 3 ||
 		snap.selectedKey != exactKey(1) || snap.menuOpen ||
-		snap.currentView != librarySearchView || snap.cursor || snap.pending ||
+		snap.currentView != LibrarySearchPane || snap.cursor || snap.pending ||
 		snap.findCalls != 3 || snap.findOrders[library.BookOrderAuthor] != 2 ||
 		snap.findOrders[library.BookOrderSeries] != 1 ||
 		snap.findScopes[library.BookScopeAll] != 3 {
@@ -799,12 +799,12 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, "s", "open menu for title")
 	waitRealGUI(t, g, loop, "title menu open", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu != nil
+		return s != nil && s.SortMenu != nil
 	})
 	snap = realGUIUpdate(t, g, loop, "title menu snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.menuSelected != library.BookOrderSeries || snap.currentView != librarySortView {
+	if snap.menuSelected != library.BookOrderSeries || snap.currentView != LibrarySortPane {
 		t.Fatalf("reopened menu initial selection = %d focus=%q, want Series in sort view",
 			snap.menuSelected, snap.currentView)
 	}
@@ -812,23 +812,23 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortDown, "menu down to title")
 	waitRealGUI(t, g, loop, "title highlighted", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu != nil && s.sortMenu.selected == library.BookOrderTitle
+		return s != nil && s.SortMenu != nil && s.SortMenu.Selected == library.BookOrderTitle
 	})
 	waitRealGUISortMenuRendered(t, g, loop, "title highlighted rendered", 2)
 	writeRealGUIInput(t, master, realGUISortEnter, "apply title")
 	waitRealGUI(t, g, loop, "title order applied", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.order == library.BookOrderTitle && s.sortMenu == nil && !s.pending &&
-			len(s.results.books) == library.SearchResultLimit &&
-			s.results.books[0].ID.Key == librarySortTitleFirstKey()
+		return s != nil && s.Order == library.BookOrderTitle && s.SortMenu == nil && !s.Pending &&
+			len(s.Results.Books) == library.SearchResultLimit &&
+			s.Results.Books[0].ID.Key == librarySortTitleFirstKey()
 	})
 	snap = realGUIUpdate(t, g, loop, "title order snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.order != library.BookOrderTitle || !snap.resultsFocused ||
-		!slices.Equal(snap.books, titleKeys) || snap.selection.selected != 0 ||
+		!slices.Equal(snap.books, titleKeys) || snap.selection.Selected != 0 ||
 		snap.selectedKey != librarySortTitleFirstKey() || snap.menuOpen ||
-		snap.currentView != librarySearchView || snap.cursor || snap.pending ||
+		snap.currentView != LibrarySearchPane || snap.cursor || snap.pending ||
 		snap.findCalls != 4 || snap.findOrders[library.BookOrderTitle] != 1 {
 		t.Fatalf("title sort state = %+v, want title order with fallback to first row", snap)
 	}
@@ -839,12 +839,12 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, "s", "open menu for active apply")
 	waitRealGUI(t, g, loop, "active menu open", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu != nil
+		return s != nil && s.SortMenu != nil
 	})
 	snap = realGUIUpdate(t, g, loop, "active menu snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.menuSelected != library.BookOrderTitle || snap.currentView != librarySortView {
+	if snap.menuSelected != library.BookOrderTitle || snap.currentView != LibrarySortPane {
 		t.Fatalf("active menu selection = %d focus=%q, want Title in sort view", snap.menuSelected, snap.currentView)
 	}
 	assertRealGUISortMenuGeometry(t, "active title menu", snap)
@@ -852,15 +852,15 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortDown+realGUISortEnter, "clamp bottom and apply active")
 	waitRealGUI(t, g, loop, "active apply closed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu == nil
+		return s != nil && s.SortMenu == nil
 	})
 	snap = realGUIUpdate(t, g, loop, "active apply snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.order != library.BookOrderTitle || !snap.resultsFocused ||
-		!slices.Equal(snap.books, titleKeys) || snap.selection.selected != 0 ||
+		!slices.Equal(snap.books, titleKeys) || snap.selection.Selected != 0 ||
 		snap.selectedKey != librarySortTitleFirstKey() || snap.menuOpen || snap.pending ||
-		snap.currentView != librarySearchView || snap.cursor ||
+		snap.currentView != LibrarySearchPane || snap.cursor ||
 		snap.findCalls != 4 || snap.findOrders[library.BookOrderTitle] != 1 {
 		t.Fatalf("active apply changed state: %+v", snap)
 	}
@@ -871,11 +871,11 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	shortcut := realGUIUpdate(t, g, loop, "synchronous sort shortcut", func() librarySortShortcutResult {
 		s := r.libraryScreen
 		snap := snapshotLibrarySortRealGUI(&r, g, counts)
-		if s == nil || !s.resultsFocused || s.sortMenu != nil {
+		if s == nil || !s.ResultsFocused || s.SortMenu != nil {
 			return librarySortShortcutResult{snapshot: snap,
 				err: fmt.Errorf("precondition screen=%v focused=%t menu=%v", s != nil, snap.resultsFocused, snap.menuOpen)}
 		}
-		if err := r.librarySortShortcut(g); err != nil {
+		if err := terminalForTest(&r).librarySortShortcut(g); err != nil {
 			return librarySortShortcutResult{snapshot: snap, err: err}
 		}
 		view := ""
@@ -883,10 +883,10 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 			view = current.Name()
 		}
 		snap = snapshotLibrarySortRealGUI(&r, g, counts)
-		if s.sortMenu == nil || view != librarySortView {
+		if s.SortMenu == nil || view != LibrarySortPane {
 			return librarySortShortcutResult{snapshot: snap,
 				err: fmt.Errorf("handler left menu=%+v current view=%q, want open menu focused on %s",
-					s.sortMenu, view, librarySortView)}
+					s.SortMenu, view, LibrarySortPane)}
 		}
 		return librarySortShortcutResult{snapshot: snap}
 	})
@@ -895,9 +895,9 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	}
 	snap = shortcut.snapshot
 	if snap.query != "sort" || snap.order != library.BookOrderTitle || !snap.resultsFocused ||
-		!slices.Equal(snap.books, titleKeys) || snap.selection.selected != 0 ||
+		!slices.Equal(snap.books, titleKeys) || snap.selection.Selected != 0 ||
 		snap.selectedKey != librarySortTitleFirstKey() || !snap.menuOpen ||
-		snap.menuSelected != library.BookOrderTitle || snap.currentView != librarySortView ||
+		snap.menuSelected != library.BookOrderTitle || snap.currentView != LibrarySortPane ||
 		snap.cursor || snap.pending || snap.findCalls != 4 {
 		t.Fatalf("synchronous sort shortcut state = %+v, want Title menu focused without requery", snap)
 	}
@@ -906,14 +906,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortEsc, "close synchronous menu")
 	waitRealGUI(t, g, loop, "synchronous menu closed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu == nil
+		return s != nil && s.SortMenu == nil
 	})
 	snap = realGUIUpdate(t, g, loop, "synchronous menu cancel snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.query != "sort" || snap.order != library.BookOrderTitle || !snap.resultsFocused ||
-		!slices.Equal(snap.books, titleKeys) || snap.selection.selected != 0 ||
-		snap.menuOpen || snap.currentView != librarySearchView || snap.cursor ||
+		!slices.Equal(snap.books, titleKeys) || snap.selection.Selected != 0 ||
+		snap.menuOpen || snap.currentView != LibrarySearchPane || snap.cursor ||
 		snap.findCalls != 4 {
 		t.Fatalf("synchronous menu cancel changed state: %+v", snap)
 	}
@@ -924,14 +924,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortTab, "switch to authors")
 	waitRealGUI(t, g, loop, "authors mode ready", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.mode == librarySearchAuthors && !s.pending && len(s.results.names) > 0
+		return s != nil && s.Mode == LibrarySearchAuthors && !s.Pending && len(s.Results.Names) > 0
 	})
 	snap = realGUIUpdate(t, g, loop, "authors mode snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.query != "sort" || snap.mode != librarySearchAuthors || snap.order != library.BookOrderTitle ||
+	if snap.query != "sort" || snap.mode != LibrarySearchAuthors || snap.order != library.BookOrderTitle ||
 		snap.resultsFocused || snap.menuOpen ||
-		snap.currentView != librarySearchView || !snap.cursor || snap.narrationJob ||
+		snap.currentView != LibrarySearchPane || !snap.cursor || snap.narrationJob ||
 		snap.findCalls != 4 {
 		t.Fatalf("Tab switch to authors state = %+v, want query focus with Title order and no book search", snap)
 	}
@@ -946,23 +946,23 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		sendRealGUIRepeatedKey(t, g, loop, master, realGUISortRepeatDown, targetIndex, "select Sort Author 000",
 			func(done int) bool {
 				s := r.libraryScreen
-				return s != nil && s.selection.selected == done
+				return s != nil && s.Selection.Selected == done
 			})
 	}
 	writeRealGUIInput(t, master, realGUISortEnter, "open author group")
 	waitRealGUI(t, g, loop, "author group open", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.group.name == "Sort Author 000" && !s.pending &&
-			s.results.err == nil && len(s.results.books) == 2 &&
-			s.results.books[0].ID.Key == exactKey(0)
+		return s != nil && s.Group != nil && s.Group.Name == "Sort Author 000" && !s.Pending &&
+			s.Results.Err == nil && len(s.Results.Books) == 2 &&
+			s.Results.Books[0].ID.Key == exactKey(0)
 	})
 	snap = realGUIUpdate(t, g, loop, "author group snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.query != "" || snap.mode != librarySearchAll || snap.order != library.BookOrderTitle ||
+	if snap.query != "" || snap.mode != LibrarySearchAll || snap.order != library.BookOrderTitle ||
 		snap.resultsFocused || snap.groupName != "Sort Author 000" ||
 		!slices.Equal(snap.books, []string{exactKey(0), exactKey(1)}) ||
-		snap.currentView != librarySearchView || !snap.cursor ||
+		snap.currentView != LibrarySearchPane || !snap.cursor ||
 		snap.findCalls != 5 || snap.findOrders[library.BookOrderTitle] != 2 ||
 		snap.findScopes[library.BookScopeAuthor] != 1 ||
 		snap.findScopes[library.BookScopeAll] != 4 {
@@ -979,33 +979,33 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortDown, "focus group book list")
 	waitRealGUI(t, g, loop, "group book list focused", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.resultsFocused && s.selection.selected == 0 && !g.Cursor
+		return s != nil && s.ResultsFocused && s.Selection.Selected == 0 && !g.Cursor
 	})
 
 	writeRealGUIInput(t, master, "s", "open group sort menu")
 	waitRealGUI(t, g, loop, "group sort menu open", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu != nil
+		return s != nil && s.SortMenu != nil
 	})
 	writeRealGUIInput(t, master, realGUISortUp, "move group sort to series")
 	waitRealGUI(t, g, loop, "group series highlighted", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.sortMenu != nil && s.sortMenu.selected == library.BookOrderSeries
+		return s != nil && s.SortMenu != nil && s.SortMenu.Selected == library.BookOrderSeries
 	})
 	writeRealGUIInput(t, master, realGUISortEnter, "apply group series order")
 	waitRealGUI(t, g, loop, "group series applied", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.group.name == "Sort Author 000" &&
-			s.order == library.BookOrderSeries && s.sortMenu == nil && !s.pending &&
-			len(s.results.books) == 2 && s.results.books[0].ID.Key == exactKey(1)
+		return s != nil && s.Group != nil && s.Group.Name == "Sort Author 000" &&
+			s.Order == library.BookOrderSeries && s.SortMenu == nil && !s.Pending &&
+			len(s.Results.Books) == 2 && s.Results.Books[0].ID.Key == exactKey(1)
 	})
 	snap = realGUIUpdate(t, g, loop, "group series snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.query != "" || snap.mode != librarySearchAll || snap.order != library.BookOrderSeries ||
+	if snap.query != "" || snap.mode != LibrarySearchAll || snap.order != library.BookOrderSeries ||
 		!snap.resultsFocused || snap.groupName != "Sort Author 000" ||
 		!slices.Equal(snap.books, []string{exactKey(1), exactKey(0)}) ||
-		snap.selection.selected != 1 || snap.selectedKey != exactKey(0) ||
+		snap.selection.Selected != 1 || snap.selectedKey != exactKey(0) ||
 		snap.findCalls != 6 || snap.findOrders[library.BookOrderSeries] != 2 ||
 		snap.findOrders[library.BookOrderTitle] != 2 ||
 		snap.findScopes[library.BookScopeAuthor] != 2 ||
@@ -1017,13 +1017,13 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortEsc, "leave group")
 	waitRealGUI(t, g, loop, "group closed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group == nil && !s.pending
+		return s != nil && s.Group == nil && !s.Pending
 	})
 	snap = realGUIUpdate(t, g, loop, "group closed snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.query != "sort" || snap.mode != librarySearchAuthors || snap.order != library.BookOrderTitle ||
-		snap.resultsFocused || snap.groupName != "" || snap.currentView != librarySearchView ||
+	if snap.query != "sort" || snap.mode != LibrarySearchAuthors || snap.order != library.BookOrderTitle ||
+		snap.resultsFocused || snap.groupName != "" || snap.currentView != LibrarySearchPane ||
 		!snap.cursor || len(snap.books) != 0 || len(snap.names) == 0 || snap.findCalls != 6 {
 		t.Fatalf("group Esc state = %+v, want restored names with saved parent Title order", snap)
 	}
@@ -1031,19 +1031,19 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, "s", "literal s in authors")
 	waitRealGUI(t, g, loop, "authors literal s", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.query == "sorts"
+		return s != nil && s.Query == "sorts"
 	})
 	snap = realGUIUpdate(t, g, loop, "authors literal s snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.query != "sorts" || snap.mode != librarySearchAuthors || snap.order != library.BookOrderTitle ||
+	if snap.query != "sorts" || snap.mode != LibrarySearchAuthors || snap.order != library.BookOrderTitle ||
 		snap.resultsFocused || snap.menuOpen || snap.narrationJob || !snap.openerActive ||
 		snap.findCalls != 6 {
 		t.Fatalf("literal s in authors query = %q mode=%d state=%+v, want one literal s", snap.query, snap.mode, snap)
 	}
 	waitRealGUI(t, g, loop, "authors search settled", func() bool {
 		s := r.libraryScreen
-		return s != nil && !s.pending
+		return s != nil && !s.Pending
 	})
 
 	// Esc closes the library screen and removes both sort views; reader
@@ -1056,14 +1056,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
 	if snap.screenPresent || snap.menuOpen || snap.sortViewPresent || snap.sortFramePresent ||
-		snap.currentView != openView || !snap.openerActive || snap.cursor {
+		snap.currentView != OpenView || !snap.openerActive || snap.cursor {
 		t.Fatalf("closed library state = %+v, want open dialog focus without sort views", snap)
 	}
 
 	// Reopening a fresh library screen resets the sort choice to Author.
 	var reopenErr error
 	realGUIUpdate(t, g, loop, "reopen library", func() bool {
-		reopenErr = r.selectBook(g)
+		reopenErr = terminalForTest(&r).selectBook(g)
 		return true
 	})
 	if reopenErr != nil {
@@ -1071,14 +1071,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	}
 	waitRealGUI(t, g, loop, "reopened library indexed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.loading == nil && s.indexErr == nil && !s.pending
+		return s != nil && s.Loading == nil && s.IndexErr == nil && !s.Pending
 	})
 	snap = realGUIUpdate(t, g, loop, "reopened library snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if !snap.screenPresent || snap.query != "" || snap.mode != librarySearchAll ||
+	if !snap.screenPresent || snap.query != "" || snap.mode != LibrarySearchAll ||
 		snap.order != library.BookOrderAuthor || snap.resultsFocused || snap.menuOpen ||
-		snap.currentView != librarySearchView || !snap.cursor ||
+		snap.currentView != LibrarySearchPane || !snap.cursor ||
 		len(snap.books) != 0 || len(snap.names) != 0 ||
 		snap.sortViewPresent || snap.sortFramePresent {
 		t.Fatalf("reopened library state = %+v, want fresh Author-order query focus", snap)
@@ -1094,14 +1094,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, "sort", "reopened capped query")
 	waitRealGUI(t, g, loop, "reopened capped results", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.query == "sort" && !s.pending && s.results.err == nil &&
-			len(s.results.books) == library.SearchResultLimit &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView+"-frame"), cappedTitleCells) &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView), "▓") &&
-			strings.Contains(realGUIFrameText(g, libraryResultsView), "░")
+		return s != nil && s.Query == "sort" && !s.Pending && s.Results.Err == nil &&
+			len(s.Results.Books) == library.SearchResultLimit &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), cappedTitleCells) &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView), "▓") &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView), "░")
 	})
 	beforeScroll := realGUIUpdate(t, g, loop, "reopened scrollbar column", func() string {
-		return libraryScrollbarColumn(realGUIFrameText(g, libraryResultsView))
+		return libraryScrollbarColumn(realGUIFrameText(g, LibraryResultsView))
 	})
 	if beforeScroll == "" {
 		t.Fatal("reopened capped results have no visible scrollbar column")
@@ -1109,35 +1109,35 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	writeRealGUIInput(t, master, realGUISortDown, "focus reopened results")
 	waitRealGUI(t, g, loop, "reopened results focused", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.resultsFocused && s.selection.selected == 0
+		return s != nil && s.ResultsFocused && s.Selection.Selected == 0
 	})
 	sendRealGUIRepeatedKey(t, g, loop, master, realGUISortRepeatDown, 29, "navigate beyond former limit",
 		func(done int) bool {
 			s := r.libraryScreen
-			return s != nil && s.resultsFocused && s.selection.selected == done
+			return s != nil && s.ResultsFocused && s.Selection.Selected == done
 		})
 	waitRealGUI(t, g, loop, "results beyond former limit", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.resultsFocused && s.selection.selected == 29
+		return s != nil && s.ResultsFocused && s.Selection.Selected == 29
 	})
 	snap = realGUIUpdate(t, g, loop, "beyond former limit snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)
 	})
-	if snap.selectedKey != authorKeys[29] || snap.selection.selected != 29 {
+	if snap.selectedKey != authorKeys[29] || snap.selection.Selected != 29 {
 		t.Fatalf("navigation beyond former limit selected = %q index=%d, want %q index 29",
-			snap.selectedKey, snap.selection.selected, authorKeys[29])
+			snap.selectedKey, snap.selection.Selected, authorKeys[29])
 	}
 	sendRealGUIRepeatedKey(t, g, loop, master, realGUISortRepeatDown, 80, "scroll deeper into capped results",
 		func(done int) bool {
 			s := r.libraryScreen
-			return s != nil && s.selection.selected == 29+done
+			return s != nil && s.Selection.Selected == 29+done
 		})
 	waitRealGUI(t, g, loop, "scrollbar thumb moved", func() bool {
 		s := r.libraryScreen
-		if s == nil || s.selection.selected != 109 {
+		if s == nil || s.Selection.Selected != 109 {
 			return false
 		}
-		column := libraryScrollbarColumn(realGUIFrameText(g, libraryResultsView))
+		column := libraryScrollbarColumn(realGUIFrameText(g, LibraryResultsView))
 		return column != "" && column != beforeScroll
 	})
 
@@ -1147,7 +1147,7 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	})
 	writeRealGUIInput(t, master, "?", "reader help shortcut")
 	waitRealGUI(t, g, loop, "reader help opened", func() bool {
-		return r.helpOpen
+		return r.HelpOpen
 	})
 	snap = realGUIUpdate(t, g, loop, "reader help snapshot", func() librarySortRealGISnapshot {
 		return snapshotLibrarySortRealGUI(&r, g, counts)

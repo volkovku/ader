@@ -1,0 +1,295 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"ader/internal/book"
+	"ader/internal/bookfile"
+	"ader/internal/history"
+	"ader/internal/library"
+	"ader/internal/piper"
+	"ader/internal/tts"
+	"ader/internal/tui/bookdialog"
+	"ader/internal/tui/navigation"
+	"ader/internal/tui/reader"
+)
+
+// AppPresenter coordinates reader interactions and model operations. The client
+// calls its actions, snapshots, and ApplyPending on one goroutine.
+type AppPresenter struct {
+	HelpPresenter
+	Reader
+	stack                          navigation.Stack
+	routeView                      func(*navigation.Route) navigation.View
+	bookPath, workingDir, startDir string
+	bookLabel, version             string
+
+	narration          narration
+	session            *history.Session
+	opener             bookDialog
+	libraryScreen      *LibrarySearchPresenter
+	libraryDirectories map[string]*library.Directory
+	chapters           []chapterEntry
+	chapterModal       *chapterDialog
+	bookRevision       uint64
+	viewportKnown      bool
+	events             presenterEvents
+	themeIndex         int
+	themePicker        *themePicker
+}
+
+// StartupOptions describes how the reader starts.
+type StartupOptions struct {
+	Path, WorkingDir, StartDir string
+	Resume                     bool
+	Engine                     piper.Engine
+	PlayNarration              NarrationPlayer
+	Speech                     tts.Options
+}
+
+type ReaderState = reader.State
+
+// NewAppPresenter opens the requested or most recent book and restores reader preferences.
+func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
+	var themeIDs [len(Themes)]string
+	for i, theme := range Themes {
+		themeIDs[i] = theme.ID
+	}
+	startup, err := history.ReadStartup(themeIDs[:])
+	if err != nil {
+		return nil, err
+	}
+	if startup.ThemeID == "" {
+		startup.ThemeID = DefaultThemeID
+	}
+	r := &AppPresenter{Reader: Reader{Spread: true},
+		workingDir: options.WorkingDir, startDir: options.StartDir,
+		version:    buildVersion(),
+		themeIndex: ThemeIndexForID(startup.ThemeID),
+		opener:     bookDialog{BookFilesPresenter: BookFilesPresenter{ShowFilename: startup.ShowFilename}},
+		narration:  narration{Engine: options.Engine, Options: options.Speech, Play: options.PlayNarration},
+	}
+	location := book.Location{Path: options.Path}
+	if options.Resume {
+		location = book.Location{Path: startup.BookPath, Member: startup.BookMember}
+	}
+	if !options.Resume || location.Path != "" {
+		if err := r.loadBook(location); err != nil && !(options.Resume && errors.Is(err, os.ErrNotExist)) {
+			return nil, err
+		}
+	}
+	r.startNavigation()
+	return r, nil
+}
+
+// Close releases the presenter's model resources.
+func (r *AppPresenter) Close() {
+	r.stack.Close()
+	r.events.mu.Lock()
+	r.events.closed, r.events.pending, r.events.wake = true, nil, nil
+	r.events.mu.Unlock()
+	if r.session != nil {
+		r.session.Close()
+	}
+	r.narration.Stop()
+	r.narration.Workers.Wait()
+	r.opener.StopFileScroll()
+	r.opener.CancelLibraryAdd()
+	if r.libraryScreen != nil {
+		r.libraryScreen.CloseCatalog()
+	}
+}
+
+// Resize updates the reader for the available terminal columns and rows.
+func (r *AppPresenter) Resize(width, height int) {
+	r.Width, r.Height = width, height
+	r.viewportKnown = true
+	r.dismissUndersizedDialogs(width, height)
+	r.advanceNarrationPreview()
+	r.Reader.Reflow(r.activeTheme())
+	if r.narration.Modal() {
+		r.SelectionInput(EndSelection, false)
+	}
+}
+
+func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
+	if r.libraryScreen != nil && (width < LibraryScreenMinWidth || height < LibraryScreenMinHeight) {
+		r.dismissLibraryScreen()
+	}
+	if r.opener.Active && (width < BookDialogMinWidth || height < BookDialogMinHeight) {
+		r.dismissBookDialog()
+	}
+	if r.chapterModal != nil && (width < ChapterDialogMinWidth || height < ChapterDialogMinHeight) {
+		r.dismissChapters()
+	}
+	if r.themePicker != nil && (width < ThemePickerMinWidth || height < ThemePickerMinHeight) {
+		r.closeThemeRoute()
+	}
+	if r.HelpOpen && !r.helpFitsFor(width, height) {
+		r.HelpOpen = false
+		r.popRoute(HelpPane)
+	}
+}
+
+// TurnPage moves by one page or spread in the requested direction.
+func (r *AppPresenter) TurnPage(direction int) error {
+	if r.Selecting() || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil ||
+		r.HelpOpen || r.chapterModal != nil || r.narration.Modal() || r.CurrentPage == 0 {
+		return nil
+	}
+	moved, err := r.Reader.TurnPage(direction)
+	if moved {
+		r.narration.Stop()
+	}
+	return err
+}
+
+// ToggleSpread switches between single-page and spread layout.
+func (r *AppPresenter) ToggleSpread() {
+	r.narration.Stop()
+	r.Spread = !r.Spread
+	r.Resize(r.Width, r.Height)
+}
+
+type BookDialogAction = bookdialog.Action
+type BookDialogState = bookdialog.State
+
+const (
+	ShowBookDialog         = bookdialog.ShowBookDialog
+	DismissBookDialog      = bookdialog.DismissBookDialog
+	NextBookTab            = bookdialog.NextBookTab
+	PreviousBookTab        = bookdialog.PreviousBookTab
+	NextBook               = bookdialog.NextBook
+	PreviousBook           = bookdialog.PreviousBook
+	SelectBook             = bookdialog.SelectBook
+	BrowseWorkingDirectory = bookdialog.BrowseWorkingDirectory
+	BrowseHomeDirectory    = bookdialog.BrowseHomeDirectory
+	BrowseParentDirectory  = bookdialog.BrowseParentDirectory
+	ToggleFileNames        = bookdialog.ToggleFileNames
+)
+
+func (r *AppPresenter) Books() BookDialogState {
+	return r.opener.Books()
+}
+
+// BookDialog applies an action to Recents, File System, or Libraries.
+func (r *AppPresenter) BookDialog(action BookDialogAction) error {
+	return r.bookDialogInput(action, r.post)
+}
+
+func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(func())) error {
+	d := &r.opener
+	if r.libraryScreen != nil || d.LibraryAdd != nil || r.chapterModal != nil ||
+		r.themePicker != nil || r.HelpOpen || r.Selecting() || r.narration.Modal() {
+		return nil
+	}
+	if action == ShowBookDialog {
+		r.beginBookDialog()
+		return nil
+	}
+	if !d.Active {
+		return nil
+	}
+	return d.Input(action, bookdialog.Actions{
+		InitialDirectory: r.initialBrowseDir(), WorkingDirectory: r.workingDir,
+		SwitchTab:   func(tab bookdialog.BookTab) { r.switchRoute(tab.RouteName(), d.TabPresenter(tab.RouteName())) },
+		Close:       r.dismissBookDialog,
+		OpenBook:    r.loadBook,
+		OpenLibrary: func(entry library.RegistryEntry) error { return r.beginLibraryScreen(entry, enqueue) },
+	})
+}
+
+func (r *AppPresenter) Chapters() ChapterState {
+	return r.chapterModal.State(r.chapters)
+}
+
+// Chapter applies an action to the chapter modal or its search query.
+func (r *AppPresenter) Chapter(action ChapterAction, character rune) error {
+	if r.HelpOpen {
+		return nil
+	}
+	switch action {
+	case ShowChapters:
+		if r.Loaded && r.chapterModal == nil && !r.opener.Active && r.libraryScreen == nil &&
+			r.themePicker == nil && !r.narration.Modal() &&
+			r.Width >= ChapterDialogMinWidth && r.Height >= ChapterDialogMinHeight {
+			d := r.initialChapterDialog()
+			r.chapterModal = &d
+			r.pushRoute(ChapterPane, r.chapterModal)
+		}
+	case DismissChapters:
+		r.dismissChapters()
+	case PreviousChapter:
+		r.chapterModal.Move(r.chapters, -1)
+	case NextChapter:
+		r.chapterModal.Move(r.chapters, 1)
+	case SelectChapter:
+		return r.confirmChapter()
+	case EditChapterQuery, DeleteChapterQueryCharacter:
+		r.chapterModal.EditQuery(r.chapters, character, action == DeleteChapterQueryCharacter)
+	}
+	return nil
+}
+
+func (r *AppPresenter) dismissChapters() {
+	if r.chapterModal != nil {
+		r.chapterModal = nil
+		r.HelpOpen = false
+		r.stack.PopWhile(func(route *navigation.Route) bool {
+			return route.Name == HelpPane || route.Name == ChapterPane
+		})
+	}
+}
+func (r *AppPresenter) loadBook(location book.Location) error {
+	b, err := bookfile.OpenLocation(context.Background(), location)
+	if err != nil {
+		if location.Member != "" {
+			return err
+		}
+		return fmt.Errorf("%s: %w", location.Path, err)
+	}
+	return r.useBook(location, b)
+}
+
+func (r *AppPresenter) useBook(location book.Location, b *book.Book) error {
+	path, err := filepath.Abs(location.Path)
+	if err != nil {
+		return err
+	}
+	location.Path = path
+	author := strings.Join(b.Authors, ", ")
+	session, position, err := history.OpenBook(location, author, b.Title)
+	if err != nil {
+		return err
+	}
+	if r.session != nil {
+		r.session.Close()
+	}
+	r.session, r.SavePosition = session, session.SavePosition
+	r.narration.Stop()
+	r.bookPath = path
+	if r.narration.Available() {
+		r.narration.Language = tts.BookLanguage(b)
+	}
+	r.bookLabel = bookStatusLabel(author, b.Title, LocationFallbackTitle(location))
+	r.SetBook(b, position)
+	r.bookRevision++
+	r.chapters = TocChapters(r.SourceLines, b.TOC)
+	if r.viewportKnown {
+		r.Resize(r.Width, r.Height)
+	}
+	return nil
+}
+
+func (r *AppPresenter) goToPage(page int, position history.Position) error {
+	if err := r.SetReadingPage(page, position); err != nil {
+		return err
+	}
+	r.narration.Stop()
+	return nil
+}

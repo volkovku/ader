@@ -48,7 +48,7 @@ func sampleLibraryMatchPane(g *gocui.Gui) libraryMatchPaneSample {
 	if width <= 0 || height <= 0 {
 		return libraryMatchPaneSample{}
 	}
-	x0, y0, x1, y1, err := g.ViewPosition(libraryResultsView)
+	x0, y0, x1, y1, err := g.ViewPosition(LibraryResultsView)
 	if err != nil {
 		return libraryMatchPaneSample{}
 	}
@@ -107,11 +107,11 @@ func libraryMatchPaneContentWidth(t *testing.T, sample libraryMatchPaneSample) i
 	return columns - 2
 }
 
-func libraryMatchPaneSelection(screen *libraryScreen, count int) int {
+func libraryMatchPaneSelection(screen *LibrarySearchPresenter, count int) int {
 	if count <= 0 {
 		return -1
 	}
-	return max(0, min(screen.selection.selected, count-1))
+	return max(0, min(screen.Selection.Selected, count-1))
 }
 
 func requireLibraryMatchPaneRows(
@@ -260,13 +260,13 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 
 	source, stub := newMatchWorkflowSource()
 	enqueue, callbacks := librarySortCallbacks()
-	screen := &libraryScreen{
-		source: stub,
-		mode:   librarySearchAll,
-		order:  libraryDefaultOrder,
-		query:  "atlas",
+	screen := &LibrarySearchPresenter{
+		Source: stub,
+		Mode:   LibrarySearchAll,
+		Order:  LibraryDefaultOrder,
+		Query:  "atlas",
 	}
-	defer screen.cancelSearch()
+	defer screen.CancelSearch()
 
 	const (
 		paneX      = 2
@@ -284,7 +284,7 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	lastRendered := ^uint64(0)
 	rendered := make(chan uint64, 64)
 	g.SetManagerFunc(func(g *gocui.Gui) error {
-		if err := drawLibraryResultsPane(g, theme, screen, paneX, paneY, paneWidth, paneHeight); err != nil {
+		if err := DrawLibraryResultsPane(g, theme, screen, paneX, paneY, paneWidth, paneHeight); err != nil {
 			return err
 		}
 		if renderVersion != lastRendered {
@@ -335,18 +335,18 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	}
 
 	apply("request atlas books", func() {
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 	})
-	source.expectCall(t, "books", "atlas", library.BookScopeAll, libraryDefaultOrder)
+	source.expectCall(t, "books", "atlas", library.BookScopeAll, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: atlasEntries})
 	applyAtlas := receiveLibraryScreenEvent(t, callbacks)
 	apply("apply atlas books", applyAtlas)
-	if screen.pending || screen.results.err != nil {
-		t.Fatalf("atlas applied pending=%t err=%v", screen.pending, screen.results.err)
+	if screen.Pending || screen.Results.Err != nil {
+		t.Fatalf("atlas applied pending=%t err=%v", screen.Pending, screen.Results.Err)
 	}
-	requireWorkflowBooks(t, screen.results.books, atlasEntries, "atlas")
+	requireWorkflowBooks(t, screen.Results.Books, atlasEntries, "atlas")
 	wantAtlas := expectedBookLabels(t, "atlas", library.BookScopeAll, atlasEntries)
-	requireWorkflowLabels(t, screen.results.bookLabels, wantAtlas, "atlas")
+	requireWorkflowLabels(t, screen.Results.BookLabels, wantAtlas, "atlas")
 	requireWorkflowHighlightTexts(t, wantAtlas[0], "Atlas")
 	requireWorkflowHighlightTexts(t, wantAtlas[1], "Atlas")
 	pane := sample("atlas rendered")
@@ -359,14 +359,14 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 
 	// An order change creates a callback that becomes stale when another order is requested.
 	apply("request title order", func() {
-		screen.applySortOrder(library.BookOrderTitle, enqueue)
+		screen.ApplySortOrder(library.BookOrderTitle, enqueue)
 	})
 	source.expectCall(t, "books", "atlas", library.BookScopeAll, library.BookOrderTitle)
 	source.reply(t, matchWorkflowReply{books: atlasEntries})
 	applyTitleOrder := receiveLibraryScreenEvent(t, callbacks)
 
 	apply("request series order", func() {
-		screen.applySortOrder(library.BookOrderSeries, enqueue)
+		screen.ApplySortOrder(library.BookOrderSeries, enqueue)
 	})
 	source.expectCall(t, "books", "atlas", library.BookScopeAll, library.BookOrderSeries)
 	seriesEntries := []library.Entry{atlasEntries[1], atlasEntries[0]}
@@ -374,89 +374,89 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	applySeriesOrder := receiveLibraryScreenEvent(t, callbacks)
 
 	apply("apply stale title order", applyTitleOrder)
-	if !screen.pending || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-		t.Fatalf("stale title callback changed pending=%t results=%+v", screen.pending, screen.results)
+	if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+		t.Fatalf("stale title callback changed pending=%t results=%+v", screen.Pending, screen.Results)
 	}
 	apply("apply series order", applySeriesOrder)
-	requireWorkflowBooks(t, screen.results.books, seriesEntries, "series order")
+	requireWorkflowBooks(t, screen.Results.Books, seriesEntries, "series order")
 	wantSeries := expectedBookLabels(t, "atlas", library.BookScopeAll, seriesEntries)
-	requireWorkflowLabels(t, screen.results.bookLabels, wantSeries, "series order")
+	requireWorkflowLabels(t, screen.Results.BookLabels, wantSeries, "series order")
 	pane = sample("series order rendered")
 	contentWidth = libraryMatchPaneContentWidth(t, pane)
 	requireLibraryMatchPaneBookRows(t, pane, seriesEntries, wantSeries, libraryMatchPaneSelection(screen, len(seriesEntries)),
 		theme, contentWidth, "series order rendered")
 
 	apply("reapply stale title order", applyTitleOrder)
-	requireWorkflowBooks(t, screen.results.books, seriesEntries, "after stale title callback")
-	requireWorkflowLabels(t, screen.results.bookLabels, wantSeries, "after stale title callback")
+	requireWorkflowBooks(t, screen.Results.Books, seriesEntries, "after stale title callback")
+	requireWorkflowLabels(t, screen.Results.BookLabels, wantSeries, "after stale title callback")
 	pane = sample("stale title rejected rendered")
 	requireLibraryMatchPaneBookRows(t, pane, seriesEntries, wantSeries, libraryMatchPaneSelection(screen, len(seriesEntries)),
 		theme, contentWidth, "stale title rejected rendered")
 
 	// A book callback canceled by a mode switch must not replace or color the name list.
 	apply("request author order for stale callback", func() {
-		screen.applySortOrder(libraryDefaultOrder, enqueue)
+		screen.ApplySortOrder(LibraryDefaultOrder, enqueue)
 	})
-	source.expectCall(t, "books", "atlas", library.BookScopeAll, libraryDefaultOrder)
+	source.expectCall(t, "books", "atlas", library.BookScopeAll, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: atlasEntries})
 	staleBook := receiveLibraryScreenEvent(t, callbacks)
 
 	apply("switch to authors", func() {
-		screen.switchMode(1)
+		screen.SwitchMode(1)
 	})
-	if screen.mode != librarySearchAuthors || len(screen.results.books) != 0 || len(screen.results.names) != 0 {
-		t.Fatalf("switch to authors left mode=%v results=%+v", screen.mode, screen.results)
+	if screen.Mode != LibrarySearchAuthors || len(screen.Results.Books) != 0 || len(screen.Results.Names) != 0 {
+		t.Fatalf("switch to authors left mode=%v results=%+v", screen.Mode, screen.Results)
 	}
 	apply("request author names", func() {
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 	})
 	source.expectCall(t, "authors", "atlas", library.BookScopeAll, library.BookOrderSource)
 	source.reply(t, matchWorkflowReply{names: names})
 	applyNames := receiveLibraryScreenEvent(t, callbacks)
 	apply("apply author names", applyNames)
-	if screen.pending || !slices.Equal(screen.results.names, names) || len(screen.results.books) != 0 ||
-		len(screen.results.bookLabels) != 0 {
+	if screen.Pending || !slices.Equal(screen.Results.Names, names) || len(screen.Results.Books) != 0 ||
+		len(screen.Results.BookLabels) != 0 {
 		t.Fatalf("author names result = %+v pending=%t, want plain names and no annotations",
-			screen.results, screen.pending)
+			screen.Results, screen.Pending)
 	}
 	nameLabels := make([]library.BookLabel, len(names))
 	for index, name := range names {
-		nameLabels[index] = library.BookLabel{Text: displayOpenText(name)}
+		nameLabels[index] = library.BookLabel{Text: DisplayOpenText(name)}
 	}
 	pane = sample("author names rendered")
 	requireLibraryMatchPaneRows(t, pane, nameLabels, libraryMatchPaneSelection(screen, len(names)),
 		theme, contentWidth, "author names rendered")
 
 	apply("apply stale book callback", staleBook)
-	if screen.pending || screen.mode != librarySearchAuthors || !slices.Equal(screen.results.names, names) ||
-		len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
+	if screen.Pending || screen.Mode != LibrarySearchAuthors || !slices.Equal(screen.Results.Names, names) ||
+		len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
 		t.Fatalf("stale book callback changed name results: pending=%t mode=%v results=%+v",
-			screen.pending, screen.mode, screen.results)
+			screen.Pending, screen.Mode, screen.Results)
 	}
 	pane = sample("stale book callback rejected rendered")
 	requireLibraryMatchPaneRows(t, pane, nameLabels, libraryMatchPaneSelection(screen, len(names)),
 		theme, contentWidth, "stale book callback rejected rendered")
 
 	apply("open author group", func() {
-		screen.openGroup(enqueue)
+		screen.OpenGroup(enqueue)
 	})
-	source.expectCall(t, "books", "Atlas Writer", library.BookScopeAuthor, libraryDefaultOrder)
+	source.expectCall(t, "books", "Atlas Writer", library.BookScopeAuthor, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: groupEntries})
 	applyGroup := receiveLibraryScreenEvent(t, callbacks)
 	apply("apply author group", applyGroup)
-	if screen.group == nil || screen.group.name != "Atlas Writer" ||
-		screen.group.scope != library.BookScopeAuthor || screen.mode != librarySearchAll ||
-		screen.query != "" || screen.resultsFocused || screen.pending || screen.results.err != nil {
+	if screen.Group == nil || screen.Group.Name != "Atlas Writer" ||
+		screen.Group.Scope != library.BookScopeAuthor || screen.Mode != LibrarySearchAll ||
+		screen.Query != "" || screen.ResultsFocused || screen.Pending || screen.Results.Err != nil {
 		t.Fatalf("group applied group=%+v mode=%v query=%q focused=%t pending=%t err=%v",
-			screen.group, screen.mode, screen.query, screen.resultsFocused, screen.pending, screen.results.err)
+			screen.Group, screen.Mode, screen.Query, screen.ResultsFocused, screen.Pending, screen.Results.Err)
 	}
-	if len(screen.results.bookLabels) != 0 {
-		t.Fatalf("group result carries %d batch book labels, want none", len(screen.results.bookLabels))
+	if len(screen.Results.BookLabels) != 0 {
+		t.Fatalf("group result carries %d batch book labels, want none", len(screen.Results.BookLabels))
 	}
-	requireWorkflowBooks(t, screen.results.books, groupEntries, "group")
+	requireWorkflowBooks(t, screen.Results.Books, groupEntries, "group")
 	plainLabels := make([]library.BookLabel, len(groupEntries))
 	for index, entry := range groupEntries {
-		plainLabels[index] = library.BookLabel{Text: libraryResultLabel(entry)}
+		plainLabels[index] = library.BookLabel{Text: LibraryResultLabel(entry)}
 	}
 	pane = sample("group entry rendered")
 	requireLibraryMatchPaneBookRows(t, pane, groupEntries, plainLabels, libraryMatchPaneSelection(screen, len(groupEntries)),
@@ -464,15 +464,15 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 
 	apply("filter group", func() {
 		replaceWorkflowQuery(t, screen, "title")
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 	})
-	source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, libraryDefaultOrder)
+	source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, LibraryDefaultOrder)
 	source.reply(t, matchWorkflowReply{books: groupEntries})
 	applyGroupFilter := receiveLibraryScreenEvent(t, callbacks)
 	apply("apply group filter", applyGroupFilter)
 	wantGroup := expectedBookLabels(t, "title", library.BookScopeAll, groupEntries)
-	requireWorkflowLabels(t, screen.results.bookLabels, wantGroup, "group filter")
-	for index, label := range screen.results.bookLabels {
+	requireWorkflowLabels(t, screen.Results.BookLabels, wantGroup, "group filter")
+	for index, label := range screen.Results.BookLabels {
 		if len(label.Matches) == 0 {
 			t.Fatalf("group all-field label %d = %+v, want title match across searchable fields", index, label)
 		}
@@ -483,14 +483,14 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 
 	// Filtered group resorts keep All-field highlights and reject the stale order callback.
 	apply("request group title order", func() {
-		screen.applySortOrder(library.BookOrderTitle, enqueue)
+		screen.ApplySortOrder(library.BookOrderTitle, enqueue)
 	})
 	source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, library.BookOrderTitle)
 	source.reply(t, matchWorkflowReply{books: groupEntries})
 	applyGroupTitle := receiveLibraryScreenEvent(t, callbacks)
 
 	apply("request group series order", func() {
-		screen.applySortOrder(library.BookOrderSeries, enqueue)
+		screen.ApplySortOrder(library.BookOrderSeries, enqueue)
 	})
 	source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, library.BookOrderSeries)
 	finalEntries := []library.Entry{groupEntries[1], groupEntries[0]}
@@ -498,24 +498,24 @@ func testLibraryMatchRealGUIPaneColors(t *testing.T) {
 	applyGroupSeries := receiveLibraryScreenEvent(t, callbacks)
 
 	apply("apply stale group title order", applyGroupTitle)
-	if !screen.pending || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-		t.Fatalf("stale group title callback changed pending=%t results=%+v", screen.pending, screen.results)
+	if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+		t.Fatalf("stale group title callback changed pending=%t results=%+v", screen.Pending, screen.Results)
 	}
 	apply("apply group series order", applyGroupSeries)
-	requireWorkflowBooks(t, screen.results.books, finalEntries, "group resort")
+	requireWorkflowBooks(t, screen.Results.Books, finalEntries, "group resort")
 	wantFinal := expectedBookLabels(t, "title", library.BookScopeAll, finalEntries)
-	requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group resort")
+	requireWorkflowLabels(t, screen.Results.BookLabels, wantFinal, "group resort")
 	pane = sample("group resort rendered")
 	requireLibraryMatchPaneBookRows(t, pane, finalEntries, wantFinal, libraryMatchPaneSelection(screen, len(finalEntries)),
 		theme, contentWidth, "group resort rendered")
 
 	apply("reapply stale group title order", applyGroupTitle)
-	requireWorkflowBooks(t, screen.results.books, finalEntries, "group after stale title callback")
-	if screen.group == nil || screen.group.name != "Atlas Writer" ||
-		screen.group.scope != library.BookScopeAuthor || screen.mode != librarySearchAll || screen.query != "title" {
-		t.Fatalf("group state after stale callback: group=%+v mode=%v query=%q", screen.group, screen.mode, screen.query)
+	requireWorkflowBooks(t, screen.Results.Books, finalEntries, "group after stale title callback")
+	if screen.Group == nil || screen.Group.Name != "Atlas Writer" ||
+		screen.Group.Scope != library.BookScopeAuthor || screen.Mode != LibrarySearchAll || screen.Query != "title" {
+		t.Fatalf("group state after stale callback: group=%+v mode=%v query=%q", screen.Group, screen.Mode, screen.Query)
 	}
-	requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group after stale title callback")
+	requireWorkflowLabels(t, screen.Results.BookLabels, wantFinal, "group after stale title callback")
 	pane = sample("stale group title rejected rendered")
 	requireLibraryMatchPaneBookRows(t, pane, finalEntries, wantFinal, libraryMatchPaneSelection(screen, len(finalEntries)),
 		theme, contentWidth, "stale group title rejected rendered")

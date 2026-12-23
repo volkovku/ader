@@ -21,10 +21,10 @@ const (
 	scrollTestCatalogSchema = "AUTHOR;TITLE;FILE;EXT;DEL;LIBRATE"
 )
 
-func libraryTestDisplay(t *testing.T, label library.BookLabel) ([]rune, []libraryLabelCluster, []bool) {
+func libraryTestDisplay(t *testing.T, label library.BookLabel) ([]rune, []LibraryLabelCluster, []bool) {
 	t.Helper()
-	sanitized := displayOpenText(label.Text)
-	display, clusters := libraryLabelDisplayRunes(sanitized)
+	sanitized := DisplayOpenText(label.Text)
+	display, clusters := LibraryLabelDisplayRunes(sanitized)
 	matched := make([]bool, len(clusters))
 	for _, span := range label.Matches {
 		start, end := span.Start, span.End
@@ -40,7 +40,7 @@ func libraryTestDisplay(t *testing.T, label library.BookLabel) ([]rune, []librar
 		startRune := utf8.RuneCountInString(label.Text[:start])
 		endRune := utf8.RuneCountInString(label.Text[:end])
 		for index, cluster := range clusters {
-			if cluster.sanitizedStart < endRune && cluster.sanitizedEnd > startRune {
+			if cluster.SanitizedStart < endRune && cluster.SanitizedEnd > startRune {
 				matched[index] = true
 			}
 		}
@@ -48,9 +48,9 @@ func libraryTestDisplay(t *testing.T, label library.BookLabel) ([]rune, []librar
 	return display, clusters, matched
 }
 
-func libraryTestClusterWidth(display []rune, cluster libraryLabelCluster) int {
+func libraryTestClusterWidth(display []rune, cluster LibraryLabelCluster) int {
 	width := 0
-	for _, ch := range display[cluster.displayStart:cluster.displayEnd] {
+	for _, ch := range display[cluster.DisplayStart:cluster.DisplayEnd] {
 		width += runewidth.RuneWidth(ch)
 	}
 	return width
@@ -89,7 +89,7 @@ func libraryTestExpectedLast(t *testing.T, label library.BookLabel, bodyWidth in
 func libraryTestAppendCluster(
 	cells []libraryCountStyledCell,
 	display []rune,
-	cluster libraryLabelCluster,
+	cluster LibraryLabelCluster,
 	matched bool,
 	normal, accent, background int,
 	selected bool,
@@ -98,7 +98,7 @@ func libraryTestAppendCluster(
 	if matched {
 		fg = accent
 	}
-	for _, ch := range display[cluster.displayStart:cluster.displayEnd] {
+	for _, ch := range display[cluster.DisplayStart:cluster.DisplayEnd] {
 		cells = append(cells, libraryCountStyledCell{ch: ch, fg: fg, bg: background, reverse: selected})
 		if runewidth.RuneWidth(ch) == 2 {
 			cells = append(cells, libraryCountStyledCell{ch: ' ', fg: fg, bg: background, reverse: selected})
@@ -217,12 +217,12 @@ func libraryTestBookRowCells(
 
 func libraryTestRenderRows(
 	t *testing.T,
-	screen *libraryScreen,
+	screen *LibrarySearchPresenter,
 	contentWidth, rows int,
 ) [][]libraryCountStyledCell {
 	t.Helper()
 	_, g := renderLibraryCountPaneView(t, screen, contentWidth+2, rows)
-	view, err := g.View(libraryResultsView)
+	view, err := g.View(LibraryResultsView)
 	if err != nil {
 		t.Fatalf("results view: %v", err)
 	}
@@ -247,42 +247,42 @@ func libraryTestRequireCellRows(
 
 func libraryTestRequireScrollState(
 	t *testing.T,
-	screen *libraryScreen,
+	screen *LibrarySearchPresenter,
 	entry library.Entry,
 	label library.BookLabel,
 	bodyWidth, wantOffset int,
 	description string,
-) *libraryResultScroll {
+) *LibraryResultScroll {
 	t.Helper()
-	scroll := screen.resultScroll
+	scroll := screen.ResultScroll
 	if scroll == nil {
 		t.Fatalf("%s: selected overflowing row did not prepare result scroll state", description)
 	}
-	if scroll.entry != entry.ID {
-		t.Errorf("%s: scroll entry = %v, want %v", description, scroll.entry, entry.ID)
+	if scroll.Entry != entry.ID {
+		t.Errorf("%s: scroll entry = %v, want %v", description, scroll.Entry, entry.ID)
 	}
-	if scroll.width != bodyWidth {
-		t.Errorf("%s: scroll body width = %d, want %d", description, scroll.width, bodyWidth)
+	if scroll.Width != bodyWidth {
+		t.Errorf("%s: scroll body width = %d, want %d", description, scroll.Width, bodyWidth)
 	}
-	if len(scroll.label.Matches) != len(label.Matches) || !slices.Equal(scroll.label.Matches, label.Matches) ||
-		scroll.label.Text != label.Text {
-		t.Errorf("%s: scroll label = %+v, want %+v", description, scroll.label, label)
+	if len(scroll.Label.Matches) != len(label.Matches) || !slices.Equal(scroll.Label.Matches, label.Matches) ||
+		scroll.Label.Text != label.Text {
+		t.Errorf("%s: scroll label = %+v, want %+v", description, scroll.Label, label)
 	}
 	display, clusters, _ := libraryTestDisplay(t, label)
-	if !slices.Equal(scroll.display, display) {
-		t.Errorf("%s: scroll display = %q, want %q", description, string(scroll.display), string(display))
+	if !slices.Equal(scroll.Display, display) {
+		t.Errorf("%s: scroll display = %q, want %q", description, string(scroll.Display), string(display))
 	}
-	if !slices.Equal(scroll.clusters, clusters) {
-		t.Errorf("%s: scroll clusters = %+v, want %+v", description, scroll.clusters, clusters)
+	if !slices.Equal(scroll.Clusters, clusters) {
+		t.Errorf("%s: scroll clusters = %+v, want %+v", description, scroll.Clusters, clusters)
 	}
 	wantLast := libraryTestExpectedLast(t, label, bodyWidth)
-	if scroll.last != wantLast {
-		t.Errorf("%s: scroll last = %d, want %d", description, scroll.last, wantLast)
+	if scroll.Last != wantLast {
+		t.Errorf("%s: scroll last = %d, want %d", description, scroll.Last, wantLast)
 	}
-	if scroll.offset != wantOffset {
-		t.Errorf("%s: scroll offset = %d, want %d", description, scroll.offset, wantOffset)
+	if scroll.Offset != wantOffset {
+		t.Errorf("%s: scroll offset = %d, want %d", description, scroll.Offset, wantOffset)
 	}
-	if scroll.timer != nil {
+	if scroll.Timer != nil {
 		t.Errorf("%s: headless draw armed result scroll timer", description)
 	}
 	return scroll
@@ -292,24 +292,24 @@ func newScrollInvalidationScreen(
 	entries []library.Entry,
 	labels []library.BookLabel,
 	selected int,
-) *libraryScreen {
-	return &libraryScreen{
-		mode:    librarySearchAll,
-		query:   "Writer",
-		order:   libraryDefaultOrder,
-		results: librarySearchResult{books: slices.Clone(entries), total: len(entries), bookLabels: slices.Clone(labels)},
-		selection: openList{
-			selected: selected,
+) *LibrarySearchPresenter {
+	return &LibrarySearchPresenter{
+		Mode:    LibrarySearchAll,
+		Query:   "Writer",
+		Order:   LibraryDefaultOrder,
+		Results: LibrarySearchResult{Books: slices.Clone(entries), Total: len(entries), BookLabels: slices.Clone(labels)},
+		Selection: OpenList{
+			Selected: selected,
 		},
 	}
 }
 
 func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
-	if libraryBookPrefixWidth != scrollTestPrefixWidth ||
-		libraryBookMinBodyWidth != scrollTestMinBodyWidth ||
-		libraryBookNoRatingColor != scrollTestNoRatingColor {
+	if LibraryBookPrefixWidth != scrollTestPrefixWidth ||
+		LibraryBookMinBodyWidth != scrollTestMinBodyWidth ||
+		LibraryBookNoRatingColor != scrollTestNoRatingColor {
 		t.Fatalf("marquee contract constants changed: prefix=%d minBody=%d noRating=%d",
-			libraryBookPrefixWidth, libraryBookMinBodyWidth, libraryBookNoRatingColor)
+			LibraryBookPrefixWidth, LibraryBookMinBodyWidth, LibraryBookNoRatingColor)
 	}
 	theme := libraryRatingTestTheme(t)
 	root := t.TempDir()
@@ -343,13 +343,13 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 
 	for _, width := range []int{11, 12, 13, 20} {
 		t.Run(fmt.Sprintf("content width %d", width), func(t *testing.T) {
-			screen := &libraryScreen{
-				mode:    librarySearchAll,
-				query:   "Needle",
-				order:   libraryDefaultOrder,
-				results: librarySearchResult{books: entries, total: len(entries), bookLabels: labels},
-				selection: openList{
-					selected: 0,
+			screen := &LibrarySearchPresenter{
+				Mode:    LibrarySearchAll,
+				Query:   "Needle",
+				Order:   LibraryDefaultOrder,
+				Results: LibrarySearchResult{Books: entries, Total: len(entries), BookLabels: labels},
+				Selection: OpenList{
+					Selected: 0,
 				},
 			}
 			prefixPresent := width >= scrollTestPrefixWidth+scrollTestMinBodyWidth
@@ -362,8 +362,8 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 				t.Fatalf("rendered %d rows, want 2", len(rows))
 			}
 			scroll := libraryTestRequireScrollState(t, screen, selectedEntry, labels[0], bodyWidth, 0, "initial")
-			if scroll.last <= 1 {
-				t.Fatalf("fixture label %q must overflow into multiple offsets, last = %d", labels[0].Text, scroll.last)
+			if scroll.Last <= 1 {
+				t.Fatalf("fixture label %q must overflow into multiple offsets, last = %d", labels[0].Text, scroll.Last)
 			}
 			expectedStart := libraryTestBookRowCells(t, labels[0], true, 5, width, true, 0, theme)
 			expectedUnselected := libraryTestBookRowCells(t, labels[1], false, 0, width, false, 0, theme)
@@ -406,22 +406,22 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 
 			var accentedFrames strings.Builder
 			sawFullNeedleAccent := false
-			for offset := 0; offset <= scroll.last; offset++ {
+			for offset := 0; offset <= scroll.Last; offset++ {
 				if offset > 0 {
-					scroll.advance()
-					if scroll.offset != offset {
-						t.Fatalf("advance to offset %d left offset %d", offset, scroll.offset)
+					scroll.Advance()
+					if scroll.Offset != offset {
+						t.Fatalf("advance to offset %d left offset %d", offset, scroll.Offset)
 					}
 				}
 				rows = libraryTestRenderRows(t, screen, width, 2)
 				if len(rows) != 2 {
 					t.Fatalf("offset %d rendered %d rows, want 2", offset, len(rows))
 				}
-				if screen.resultScroll != scroll {
+				if screen.ResultScroll != scroll {
 					t.Fatalf("offset %d replaced prepared scroll state", offset)
 				}
-				if scroll.offset != offset {
-					t.Fatalf("offset %d redraw left scroll offset %d", offset, scroll.offset)
+				if scroll.Offset != offset {
+					t.Fatalf("offset %d redraw left scroll offset %d", offset, scroll.Offset)
 				}
 				expected := libraryTestBookRowCells(t, labels[0], true, 5, width, true, offset, theme)
 				libraryTestRequireCellRows(t, rows[0], expected, fmt.Sprintf("selected row offset %d", offset))
@@ -493,9 +493,9 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 				t.Errorf("width %d scroll cycle never brought the full Needle match into view", width)
 			}
 
-			scroll.advance()
-			if scroll.offset != 0 {
-				t.Errorf("advance after last offset %d did not wrap to 0", scroll.offset)
+			scroll.Advance()
+			if scroll.Offset != 0 {
+				t.Errorf("advance after last offset %d did not wrap to 0", scroll.Offset)
 			}
 			rows = libraryTestRenderRows(t, screen, width, 2)
 			libraryTestRequireCellRows(t, rows[0], expectedStart, "wrapped selected row")
@@ -525,17 +525,17 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 			contentWidth = 12
 			rowCount     = 1
 		)
-		screen := &libraryScreen{
-			mode:    librarySearchAll,
-			query:   "Needle",
-			order:   libraryDefaultOrder,
-			results: librarySearchResult{books: entries, total: len(entries), bookLabels: labels},
-			selection: openList{
-				selected: 0,
+		screen := &LibrarySearchPresenter{
+			Mode:    LibrarySearchAll,
+			Query:   "Needle",
+			Order:   LibraryDefaultOrder,
+			Results: LibrarySearchResult{Books: entries, Total: len(entries), BookLabels: labels},
+			Selection: OpenList{
+				Selected: 0,
 			},
 		}
 		_, g := renderLibraryCountPaneView(t, screen, contentWidth+2, rowCount)
-		view, err := g.View(libraryResultsView)
+		view, err := g.View(LibraryResultsView)
 		if err != nil {
 			t.Fatalf("results view: %v", err)
 		}
@@ -628,7 +628,7 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		bodyWidth = width - scrollTestPrefixWidth
 	)
 
-	newScreen := func(selected int) *libraryScreen {
+	newScreen := func(selected int) *LibrarySearchPresenter {
 		return newScrollInvalidationScreen(entries, labels, selected)
 	}
 
@@ -636,31 +636,31 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		screen := newScreen(0)
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		scroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "initial")
-		scroll.advance()
+		scroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if scroll.offset != 1 {
-			t.Fatalf("advance left scroll offset %d, want 1", scroll.offset)
+		if scroll.Offset != 1 {
+			t.Fatalf("advance left scroll offset %d, want 1", scroll.Offset)
 		}
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, width, true, 1, theme), "scrolled selected row")
 		scrolledRow := slices.Clone(rows[0])
 
-		screen.move(1)
-		if screen.selection.selected != 1 {
-			t.Fatalf("selection = %d, want 1", screen.selection.selected)
+		screen.Move(1)
+		if screen.Selection.Selected != 1 {
+			t.Fatalf("selection = %d, want 1", screen.Selection.Selected)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		fitScroll := screen.resultScroll
+		fitScroll := screen.ResultScroll
 		if fitScroll != nil {
-			if fitScroll.last != 0 || fitScroll.offset != 0 {
-				t.Errorf("fitting row scroll state = last %d offset %d, want static", fitScroll.last, fitScroll.offset)
+			if fitScroll.Last != 0 || fitScroll.Offset != 0 {
+				t.Errorf("fitting row scroll state = last %d offset %d, want static", fitScroll.Last, fitScroll.Offset)
 			}
-			if fitScroll.timer != nil {
+			if fitScroll.Timer != nil {
 				t.Errorf("fitting row headless draw armed timer")
 			}
-			fitScroll.advance()
-			if fitScroll.offset != 0 {
-				t.Errorf("fitting row advance changed offset to %d", fitScroll.offset)
+			fitScroll.Advance()
+			if fitScroll.Offset != 0 {
+				t.Errorf("fitting row advance changed offset to %d", fitScroll.Offset)
 			}
 		}
 		expectedFit := libraryTestBookRowCells(t, labels[1], false, 0, width, true, 0, theme)
@@ -671,9 +671,9 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 			t.Error("moved-off selected row did not restart from the beginning")
 		}
 
-		screen.move(-1)
-		if screen.selection.selected != 0 {
-			t.Fatalf("selection = %d, want 0", screen.selection.selected)
+		screen.Move(-1)
+		if screen.Selection.Selected != 0 {
+			t.Fatalf("selection = %d, want 0", screen.Selection.Selected)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		restarted := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "moved back")
@@ -682,7 +682,7 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		}
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, width, true, 0, theme), "restarted selected row")
-		restarted.advance()
+		restarted.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, width, true, 1, theme), "next cycle after restart")
@@ -692,44 +692,44 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		screen := newScreen(0)
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		scroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "top initial")
-		scroll.advance()
+		scroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		expectedTop := libraryTestBookRowCells(t, labels[0], true, 5, width, true, 1, theme)
 		libraryTestRequireCellRows(t, rows[0], expectedTop, "top before clamp")
 
-		screen.move(-1)
-		if screen.selection.selected != 0 {
-			t.Fatalf("top clamp moved selection to %d", screen.selection.selected)
+		screen.Move(-1)
+		if screen.Selection.Selected != 0 {
+			t.Fatalf("top clamp moved selection to %d", screen.Selection.Selected)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if screen.resultScroll != scroll || scroll.offset != 1 {
+		if screen.ResultScroll != scroll || scroll.Offset != 1 {
 			t.Fatalf("top clamp restarted cycle: sameState=%t offset=%d, want true and 1",
-				screen.resultScroll == scroll, scroll.offset)
+				screen.ResultScroll == scroll, scroll.Offset)
 		}
 		libraryTestRequireCellRows(t, rows[0], expectedTop, "top after clamp")
-		scroll.advance()
+		scroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, width, true, 2, theme), "top continuation")
 
-		screen.move(2)
-		if screen.selection.selected != 2 {
-			t.Fatalf("selection = %d, want 2", screen.selection.selected)
+		screen.Move(2)
+		if screen.Selection.Selected != 2 {
+			t.Fatalf("selection = %d, want 2", screen.Selection.Selected)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		bottom := libraryTestRequireScrollState(t, screen, entries[2], labels[2], bodyWidth, 0, "bottom initial")
-		bottom.advance()
+		bottom.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		expectedBottom := libraryTestBookRowCells(t, labels[2], true, 3, width, true, 1, theme)
 		libraryTestRequireCellRows(t, rows[2], expectedBottom, "bottom before clamp")
-		screen.move(1)
-		if screen.selection.selected != 2 {
-			t.Fatalf("bottom clamp moved selection to %d", screen.selection.selected)
+		screen.Move(1)
+		if screen.Selection.Selected != 2 {
+			t.Fatalf("bottom clamp moved selection to %d", screen.Selection.Selected)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if screen.resultScroll != bottom || bottom.offset != 1 {
+		if screen.ResultScroll != bottom || bottom.Offset != 1 {
 			t.Fatalf("bottom clamp restarted cycle: sameState=%t offset=%d, want true and 1",
-				screen.resultScroll == bottom, bottom.offset)
+				screen.ResultScroll == bottom, bottom.Offset)
 		}
 		libraryTestRequireCellRows(t, rows[2], expectedBottom, "bottom after clamp")
 	})
@@ -738,10 +738,10 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		screen := newScreen(0)
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		scroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "width 24 initial")
-		scroll.advance()
+		scroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if scroll.offset != 1 {
-			t.Fatalf("offset = %d, want 1", scroll.offset)
+		if scroll.Offset != 1 {
+			t.Fatalf("offset = %d, want 1", scroll.Offset)
 		}
 
 		const wider = 30
@@ -749,10 +749,10 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		widerScroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], wider-scrollTestPrefixWidth, 0, "wider")
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, wider, true, 0, theme), "wider selected row")
-		widerScroll.advance()
+		widerScroll.Advance()
 		rows = libraryTestRenderRows(t, screen, wider, 3)
-		if widerScroll.offset != 1 {
-			t.Fatalf("wider offset = %d, want 1", widerScroll.offset)
+		if widerScroll.Offset != 1 {
+			t.Fatalf("wider offset = %d, want 1", widerScroll.Offset)
 		}
 
 		const narrow = 11
@@ -760,7 +760,7 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		narrowScroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], narrow, 0, "below prefix threshold")
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, narrow, true, 0, theme), "narrow selected row")
-		narrowScroll.advance()
+		narrowScroll.Advance()
 		rows = libraryTestRenderRows(t, screen, narrow, 3)
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, narrow, true, 1, theme), "narrow next offset")
@@ -770,35 +770,35 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		screen := newScreen(0)
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		scroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "before replacement")
-		scroll.advance()
+		scroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if scroll.offset != 1 {
-			t.Fatalf("offset = %d, want 1", scroll.offset)
+		if scroll.Offset != 1 {
+			t.Fatalf("offset = %d, want 1", scroll.Offset)
 		}
-		screen.source = libraryScreenSourceStub{
+		screen.Source = libraryScreenSourceStub{
 			findBooks: func(context.Context, string, library.BookScope, library.BookOrder) ([]library.Entry, int, error) {
 				return slices.Clone(entries), len(entries), nil
 			},
 		}
 		callbacks := make(chan func(), 1)
-		screen.requestSearch(0, entries[0].ID, func(apply func()) { callbacks <- apply })
-		if !screen.pending {
+		screen.RequestSearch(0, entries[0].ID, func(apply func()) { callbacks <- apply })
+		if !screen.Pending {
 			t.Fatal("replacement request was not pending")
 		}
 		receiveLibraryScreenEvent(t, callbacks)()
-		if screen.pending || screen.results.err != nil {
-			t.Fatalf("replacement apply pending=%t err=%v", screen.pending, screen.results.err)
+		if screen.Pending || screen.Results.Err != nil {
+			t.Fatalf("replacement apply pending=%t err=%v", screen.Pending, screen.Results.Err)
 		}
-		if len(screen.results.bookLabels) != len(entries) {
-			t.Fatalf("replacement labels = %d, want %d", len(screen.results.bookLabels), len(entries))
+		if len(screen.Results.BookLabels) != len(entries) {
+			t.Fatalf("replacement labels = %d, want %d", len(screen.Results.BookLabels), len(entries))
 		}
-		if screen.selection.selected != 0 {
-			t.Fatalf("replacement selection = %d, want preserved entry index 0", screen.selection.selected)
+		if screen.Selection.Selected != 0 {
+			t.Fatalf("replacement selection = %d, want preserved entry index 0", screen.Selection.Selected)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		libraryTestRequireScrollState(t, screen, entries[0], screen.results.bookLabels[0], bodyWidth, 0, "after replacement")
+		libraryTestRequireScrollState(t, screen, entries[0], screen.Results.BookLabels[0], bodyWidth, 0, "after replacement")
 		libraryTestRequireCellRows(t, rows[0],
-			libraryTestBookRowCells(t, screen.results.bookLabels[0], true, 5, width, true, 0, theme),
+			libraryTestBookRowCells(t, screen.Results.BookLabels[0], true, 5, width, true, 0, theme),
 			"replaced results selected row")
 	})
 
@@ -806,39 +806,39 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		screen := newScreen(0)
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		scroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "before group")
-		scroll.advance()
+		scroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if scroll.offset != 1 {
-			t.Fatalf("offset = %d, want 1", scroll.offset)
+		if scroll.Offset != 1 {
+			t.Fatalf("offset = %d, want 1", scroll.Offset)
 		}
-		screen.source = libraryScreenSourceStub{
+		screen.Source = libraryScreenSourceStub{
 			findBooks: func(context.Context, string, library.BookScope, library.BookOrder) ([]library.Entry, int, error) {
 				return slices.Clone(entries), len(entries), nil
 			},
 		}
 		callbacks := make(chan func(), 1)
-		screen.enterGroup("Author Group", library.BookScopeAuthor, func(apply func()) { callbacks <- apply })
-		if screen.group == nil {
+		screen.EnterGroup("Author Group", library.BookScopeAuthor, func(apply func()) { callbacks <- apply })
+		if screen.Group == nil {
 			t.Fatal("enterGroup did not install group")
 		}
 		receiveLibraryScreenEvent(t, callbacks)()
-		if screen.pending || screen.results.err != nil {
-			t.Fatalf("group result pending=%t err=%v", screen.pending, screen.results.err)
+		if screen.Pending || screen.Results.Err != nil {
+			t.Fatalf("group result pending=%t err=%v", screen.Pending, screen.Results.Err)
 		}
-		if len(screen.results.bookLabels) != 0 {
-			t.Fatalf("unfiltered group labels = %d, want plain rows", len(screen.results.bookLabels))
+		if len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("unfiltered group labels = %d, want plain rows", len(screen.Results.BookLabels))
 		}
-		plainLabel := library.BookLabel{Text: libraryResultLabel(entries[0])}
+		plainLabel := library.BookLabel{Text: LibraryResultLabel(entries[0])}
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		groupScroll := libraryTestRequireScrollState(t, screen, entries[0], plainLabel, bodyWidth, 0, "group applied")
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, plainLabel, true, 5, width, true, 0, theme), "group selected row")
-		groupScroll.advance()
+		groupScroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if groupScroll.offset != 1 {
-			t.Fatalf("group offset = %d, want 1", groupScroll.offset)
+		if groupScroll.Offset != 1 {
+			t.Fatalf("group offset = %d, want 1", groupScroll.Offset)
 		}
-		if !screen.closeGroup() {
+		if !screen.CloseGroup() {
 			t.Fatal("closeGroup returned false")
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
@@ -850,33 +850,33 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 	t.Run("menus freeze background and restart fresh", func(t *testing.T) {
 		for _, menuCase := range []struct {
 			name  string
-			open  func(*libraryScreen)
-			close func(*libraryScreen)
+			open  func(*LibrarySearchPresenter)
+			close func(*LibrarySearchPresenter)
 		}{
 			{
 				name:  "book action menu",
-				open:  func(s *libraryScreen) { s.bookMenu = &libraryBookMenu{entryID: entries[0].ID} },
-				close: func(s *libraryScreen) { s.bookMenu = nil },
+				open:  func(s *LibrarySearchPresenter) { s.BookMenu = &LibraryBookMenu{EntryID: entries[0].ID} },
+				close: func(s *LibrarySearchPresenter) { s.BookMenu = nil },
 			},
 			{
 				name:  "sort menu",
-				open:  func(s *libraryScreen) { s.sortMenu = &librarySortMenu{selected: libraryDefaultOrder} },
-				close: func(s *libraryScreen) { s.sortMenu = nil },
+				open:  func(s *LibrarySearchPresenter) { s.SortMenu = &LibrarySortMenu{Selected: LibraryDefaultOrder} },
+				close: func(s *LibrarySearchPresenter) { s.SortMenu = nil },
 			},
 		} {
 			t.Run(menuCase.name, func(t *testing.T) {
 				screen := newScreen(0)
 				rows := libraryTestRenderRows(t, screen, width, 3)
 				scroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "menu initial")
-				scroll.advance()
+				scroll.Advance()
 				rows = libraryTestRenderRows(t, screen, width, 3)
-				if scroll.offset != 1 {
-					t.Fatalf("offset = %d, want 1", scroll.offset)
+				if scroll.Offset != 1 {
+					t.Fatalf("offset = %d, want 1", scroll.Offset)
 				}
 				menuCase.open(screen)
 				rows = libraryTestRenderRows(t, screen, width, 3)
-				if screen.resultScroll != nil {
-					t.Errorf("%s left scroll state active: %+v", menuCase.name, screen.resultScroll)
+				if screen.ResultScroll != nil {
+					t.Errorf("%s left scroll state active: %+v", menuCase.name, screen.ResultScroll)
 				}
 				expected0 := libraryTestBookRowCells(t, labels[0], true, 5, width, true, 0, theme)
 				libraryTestRequireCellRows(t, rows[0], expected0, menuCase.name+" static background")
@@ -885,7 +885,7 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 				rows = libraryTestRenderRows(t, screen, width, 3)
 				fresh := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, menuCase.name+" dismissed")
 				libraryTestRequireCellRows(t, rows[0], expected0, menuCase.name+" fresh background")
-				fresh.advance()
+				fresh.Advance()
 				rows = libraryTestRenderRows(t, screen, width, 3)
 				libraryTestRequireCellRows(t, rows[0],
 					libraryTestBookRowCells(t, labels[0], true, 5, width, true, 1, theme),
@@ -896,54 +896,54 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 
 	t.Run("actual sort handlers discard cycle without intervening layout", func(t *testing.T) {
 		screen := newScreen(0)
-		screen.resultsFocused = true
+		screen.ResultsFocused = true
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		oldScroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "sort handlers initial")
 		expectedInitial := libraryTestBookRowCells(t, labels[0], true, 5, width, true, 0, theme)
 		libraryTestRequireCellRows(t, rows[0], expectedInitial, "sort handlers initial row")
-		oldScroll.advance()
+		oldScroll.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if oldScroll.offset != 1 {
-			t.Fatalf("sort handlers initial offset = %d, want 1", oldScroll.offset)
+		if oldScroll.Offset != 1 {
+			t.Fatalf("sort handlers initial offset = %d, want 1", oldScroll.Offset)
 		}
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, width, true, 1, theme), "sort handlers scrolled row")
 		originalPrefix := slices.Clone(rows[0][1 : 1+scrollTestPrefixWidth])
 
 		callbacks := make(chan func(), 1)
-		screen.scheduleResultScroll(func(apply func()) { callbacks <- apply })
-		if screen.resultScroll != oldScroll {
+		screen.ScheduleResultScroll(func(apply func()) { callbacks <- apply })
+		if screen.ResultScroll != oldScroll {
 			t.Fatal("sort handlers schedule replaced active state")
 		}
 		applyOld := receiveLibraryScreenEvent(t, callbacks)
 		if applyOld == nil {
 			t.Fatal("missing queued old result scroll callback")
 		}
-		if oldScroll.offset != 1 {
-			t.Fatalf("old sort timer advanced before queued update ran: offset=%d", oldScroll.offset)
+		if oldScroll.Offset != 1 {
+			t.Fatalf("old sort timer advanced before queued update ran: offset=%d", oldScroll.Offset)
 		}
 
-		r := reader{libraryScreen: screen}
-		if err := r.librarySortShortcut(nil); err != nil {
+		r := AppPresenter{libraryScreen: screen}
+		if err := terminalForTest(&r).librarySortShortcut(nil); err != nil {
 			t.Fatalf("librarySortShortcut: %v", err)
 		}
-		if screen.sortMenu == nil {
+		if screen.SortMenu == nil {
 			t.Fatal("librarySortShortcut did not open the sort menu")
 		}
-		if screen.resultScroll != nil {
-			t.Errorf("librarySortShortcut left active scroll state: %+v", screen.resultScroll)
+		if screen.ResultScroll != nil {
+			t.Errorf("librarySortShortcut left active scroll state: %+v", screen.ResultScroll)
 		}
-		if oldScroll.timer != nil {
-			t.Errorf("librarySortShortcut left old timer armed: %v", oldScroll.timer)
+		if oldScroll.Timer != nil {
+			t.Errorf("librarySortShortcut left old timer armed: %v", oldScroll.Timer)
 		}
-		if err := r.closeLibrarySort(nil, false); err != nil {
+		if err := terminalForTest(&r).closeLibrarySort(nil, false); err != nil {
 			t.Fatalf("closeLibrarySort: %v", err)
 		}
-		if screen.sortMenu != nil {
-			t.Errorf("closeLibrarySort left menu open: %+v", screen.sortMenu)
+		if screen.SortMenu != nil {
+			t.Errorf("closeLibrarySort left menu open: %+v", screen.SortMenu)
 		}
-		if screen.resultScroll != nil {
-			t.Errorf("closeLibrarySort left active scroll state: %+v", screen.resultScroll)
+		if screen.ResultScroll != nil {
+			t.Errorf("closeLibrarySort left active scroll state: %+v", screen.ResultScroll)
 		}
 
 		rows = libraryTestRenderRows(t, screen, width, 3)
@@ -960,17 +960,17 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		freshRow := slices.Clone(rows[0])
 
 		applyOld()
-		if screen.resultScroll != fresh {
-			t.Fatalf("stale tick replaced fresh state: got %p want %p", screen.resultScroll, fresh)
+		if screen.ResultScroll != fresh {
+			t.Fatalf("stale tick replaced fresh state: got %p want %p", screen.ResultScroll, fresh)
 		}
-		if fresh.offset != 0 {
-			t.Errorf("stale tick advanced newly prepared row offset to %d", fresh.offset)
+		if fresh.Offset != 0 {
+			t.Errorf("stale tick advanced newly prepared row offset to %d", fresh.Offset)
 		}
-		if oldScroll.offset != 1 {
-			t.Errorf("stale tick advanced discarded state offset to %d", oldScroll.offset)
+		if oldScroll.Offset != 1 {
+			t.Errorf("stale tick advanced discarded state offset to %d", oldScroll.Offset)
 		}
-		if fresh.timer != nil {
-			t.Errorf("stale tick set fresh state timer: %v", fresh.timer)
+		if fresh.Timer != nil {
+			t.Errorf("stale tick set fresh state timer: %v", fresh.Timer)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		libraryTestRequireCellRows(t, rows[0], freshRow, "fresh row after stale old tick")
@@ -979,10 +979,10 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 				rows[0][1:1+scrollTestPrefixWidth], originalPrefix)
 		}
 
-		fresh.advance()
+		fresh.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if fresh.offset != 1 {
-			t.Fatalf("fresh state offset = %d, want 1", fresh.offset)
+		if fresh.Offset != 1 {
+			t.Fatalf("fresh state offset = %d, want 1", fresh.Offset)
 		}
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, width, true, 1, theme),
@@ -998,13 +998,13 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		expectedFit := libraryTestBookRowCells(t, labels[1], false, 0, width, true, 0, theme)
 		libraryTestRequireCellRows(t, rows[1], expectedFit, "fit row static")
-		if scroll := screen.resultScroll; scroll != nil {
-			if scroll.last != 0 || scroll.offset != 0 {
-				t.Errorf("fit row state = last %d offset %d, want static", scroll.last, scroll.offset)
+		if scroll := screen.ResultScroll; scroll != nil {
+			if scroll.Last != 0 || scroll.Offset != 0 {
+				t.Errorf("fit row state = last %d offset %d, want static", scroll.Last, scroll.Offset)
 			}
-			scroll.advance()
-			if scroll.offset != 0 {
-				t.Errorf("fit row advance changed offset to %d", scroll.offset)
+			scroll.Advance()
+			if scroll.Offset != 0 {
+				t.Errorf("fit row advance changed offset to %d", scroll.Offset)
 			}
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
@@ -1012,31 +1012,31 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 
 		pendingScreen := newScreen(0)
 		libraryTestRenderRows(t, pendingScreen, width, 3)
-		if pendingScreen.resultScroll == nil {
+		if pendingScreen.ResultScroll == nil {
 			t.Fatal("fixture did not establish scroll state before pending")
 		}
-		pendingScreen.pending = true
+		pendingScreen.Pending = true
 		libraryTestRenderRows(t, pendingScreen, width, 3)
-		if pendingScreen.resultScroll != nil {
-			t.Errorf("pending list kept scroll state: %+v", pendingScreen.resultScroll)
+		if pendingScreen.ResultScroll != nil {
+			t.Errorf("pending list kept scroll state: %+v", pendingScreen.ResultScroll)
 		}
 
 		nameScreen := newScreen(0)
 		libraryTestRenderRows(t, nameScreen, width, 3)
-		nameScreen.mode = librarySearchAuthors
-		nameScreen.results = librarySearchResult{names: []string{"Author One"}}
-		nameScreen.selection = openList{selected: 0}
+		nameScreen.Mode = LibrarySearchAuthors
+		nameScreen.Results = LibrarySearchResult{Names: []string{"Author One"}}
+		nameScreen.Selection = OpenList{Selected: 0}
 		libraryTestRenderRows(t, nameScreen, width, 3)
-		if nameScreen.resultScroll != nil {
-			t.Errorf("name list kept book scroll state: %+v", nameScreen.resultScroll)
+		if nameScreen.ResultScroll != nil {
+			t.Errorf("name list kept book scroll state: %+v", nameScreen.ResultScroll)
 		}
 
 		emptyScreen := newScreen(0)
 		libraryTestRenderRows(t, emptyScreen, width, 3)
-		emptyScreen.results = librarySearchResult{}
+		emptyScreen.Results = LibrarySearchResult{}
 		libraryTestRenderRows(t, emptyScreen, width, 3)
-		if emptyScreen.resultScroll != nil {
-			t.Errorf("empty list kept scroll state: %+v", emptyScreen.resultScroll)
+		if emptyScreen.ResultScroll != nil {
+			t.Errorf("empty list kept scroll state: %+v", emptyScreen.ResultScroll)
 		}
 	})
 
@@ -1044,31 +1044,31 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		screen := newScreen(0)
 		rows := libraryTestRenderRows(t, screen, width, 3)
 		stateA := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "queued A initial")
-		if stateA.last <= 1 {
-			t.Fatalf("fixture A must have an intermediate offset, last = %d", stateA.last)
+		if stateA.Last <= 1 {
+			t.Fatalf("fixture A must have an intermediate offset, last = %d", stateA.Last)
 		}
-		stateA.advance()
+		stateA.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if stateA.offset != 1 {
-			t.Fatalf("state A offset = %d, want 1", stateA.offset)
+		if stateA.Offset != 1 {
+			t.Fatalf("state A offset = %d, want 1", stateA.Offset)
 		}
 
 		callbacks := make(chan func(), 1)
-		screen.scheduleResultScroll(func(apply func()) { callbacks <- apply })
-		if screen.resultScroll != stateA {
+		screen.ScheduleResultScroll(func(apply func()) { callbacks <- apply })
+		if screen.ResultScroll != stateA {
 			t.Fatalf("schedule replaced active state")
 		}
 		applyA := receiveLibraryScreenEvent(t, callbacks)
 		if applyA == nil {
 			t.Fatal("missing queued result scroll callback")
 		}
-		if stateA.offset != 1 {
-			t.Fatalf("timer callback advanced state before queued update ran: offset=%d", stateA.offset)
+		if stateA.Offset != 1 {
+			t.Fatalf("timer callback advanced state before queued update ran: offset=%d", stateA.Offset)
 		}
 
-		screen.move(2)
-		if screen.selection.selected != 2 {
-			t.Fatalf("selection = %d, want 2", screen.selection.selected)
+		screen.Move(2)
+		if screen.Selection.Selected != 2 {
+			t.Fatalf("selection = %d, want 2", screen.Selection.Selected)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		stateB := libraryTestRequireScrollState(t, screen, entries[2], labels[2], bodyWidth, 0, "new selection B")
@@ -1077,39 +1077,39 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		}
 		beforeRows := slices.Clone(rows[2])
 		applyA()
-		if screen.resultScroll != stateB {
-			t.Fatalf("stale callback replaced active state: got %p want %p", screen.resultScroll, stateB)
+		if screen.ResultScroll != stateB {
+			t.Fatalf("stale callback replaced active state: got %p want %p", screen.ResultScroll, stateB)
 		}
-		if stateB.offset != 0 {
-			t.Errorf("stale callback advanced new selection offset to %d", stateB.offset)
+		if stateB.Offset != 0 {
+			t.Errorf("stale callback advanced new selection offset to %d", stateB.Offset)
 		}
-		if stateA.offset != 1 {
-			t.Errorf("stale callback advanced discarded state offset to %d", stateA.offset)
+		if stateA.Offset != 1 {
+			t.Errorf("stale callback advanced discarded state offset to %d", stateA.Offset)
 		}
-		if stateB.timer != nil {
-			t.Errorf("stale callback set new selection timer: %v", stateB.timer)
+		if stateB.Timer != nil {
+			t.Errorf("stale callback set new selection timer: %v", stateB.Timer)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		libraryTestRequireCellRows(t, rows[2], beforeRows, "new selection after stale callback")
 
-		stateB.advance()
+		stateB.Advance()
 		rows = libraryTestRenderRows(t, screen, width, 3)
-		if stateB.offset != 1 {
-			t.Fatalf("state B offset = %d, want 1", stateB.offset)
+		if stateB.Offset != 1 {
+			t.Fatalf("state B offset = %d, want 1", stateB.Offset)
 		}
 		callbacksB := make(chan func(), 1)
-		screen.scheduleResultScroll(func(apply func()) { callbacksB <- apply })
+		screen.ScheduleResultScroll(func(apply func()) { callbacksB <- apply })
 		applyB := receiveLibraryScreenEvent(t, callbacksB)
 		if applyB == nil {
 			t.Fatal("missing queued result scroll callback for B")
 		}
-		if stateB.offset != 1 {
-			t.Fatalf("timer callback advanced B before queued update ran: offset=%d", stateB.offset)
+		if stateB.Offset != 1 {
+			t.Fatalf("timer callback advanced B before queued update ran: offset=%d", stateB.Offset)
 		}
 		applyB()
-		if screen.resultScroll != stateB || stateB.offset != 2 || stateB.timer != nil {
+		if screen.ResultScroll != stateB || stateB.Offset != 2 || stateB.Timer != nil {
 			t.Fatalf("queued update B state = same %t offset %d timer %v, want offset 2 and nil timer",
-				screen.resultScroll == stateB, stateB.offset, stateB.timer)
+				screen.ResultScroll == stateB, stateB.Offset, stateB.Timer)
 		}
 		rows = libraryTestRenderRows(t, screen, width, 3)
 		libraryTestRequireCellRows(t, rows[2],
@@ -1120,24 +1120,24 @@ func TestTC02_LibraryResultScrollInvalidationAndStaticRows(t *testing.T) {
 		screen := newScreen(0)
 		libraryTestRenderRows(t, screen, width, 3)
 		scroll := libraryTestRequireScrollState(t, screen, entries[0], labels[0], bodyWidth, 0, "before close")
-		scroll.advance()
+		scroll.Advance()
 		rows := libraryTestRenderRows(t, screen, width, 3)
-		if scroll.offset != 1 {
-			t.Fatalf("offset = %d, want 1", scroll.offset)
+		if scroll.Offset != 1 {
+			t.Fatalf("offset = %d, want 1", scroll.Offset)
 		}
 		libraryTestRequireCellRows(t, rows[0],
 			libraryTestBookRowCells(t, labels[0], true, 5, width, true, 1, theme), "before close selected row")
 		timer := time.AfterFunc(time.Hour, func() {})
-		scroll.timer = timer
-		r := reader{libraryScreen: screen}
-		if err := r.closeLibraryScreen(nil); err != nil {
+		scroll.Timer = timer
+		r := AppPresenter{libraryScreen: screen}
+		if err := terminalForTest(&r).closeLibraryScreen(nil); err != nil {
 			t.Fatalf("closeLibraryScreen: %v", err)
 		}
 		if r.libraryScreen != nil {
 			t.Fatalf("close left reader screen %+v", r.libraryScreen)
 		}
-		if screen.resultScroll != nil {
-			t.Errorf("close left result scroll state: %+v", screen.resultScroll)
+		if screen.ResultScroll != nil {
+			t.Errorf("close left result scroll state: %+v", screen.ResultScroll)
 		}
 		if timer.Stop() {
 			t.Error("close left pending result scroll timer running")

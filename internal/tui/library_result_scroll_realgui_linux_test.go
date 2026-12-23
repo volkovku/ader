@@ -214,25 +214,25 @@ func testLibraryResultScrollRealGUICells(t *testing.T) {
 		tuiINPXRow("Plain Writer", "Unselected Signal Unrated Book With Long Tail", "unrated", "fb2", "0", ""),
 	)
 	dir := newLibraryRatingDirectory(t, root)
-	screen := &libraryScreen{
-		source: dir,
-		mode:   librarySearchAll,
-		query:  "Signal",
-		order:  libraryDefaultOrder,
+	screen := &LibrarySearchPresenter{
+		Source: dir,
+		Mode:   LibrarySearchAll,
+		Query:  "Signal",
+		Order:  LibraryDefaultOrder,
 	}
-	t.Cleanup(screen.cancelSearch)
+	t.Cleanup(screen.CancelSearch)
 	callbacks := make(chan func(), 1)
-	screen.requestSearch(0, library.EntryID{}, func(apply func()) { callbacks <- apply })
+	screen.RequestSearch(0, library.EntryID{}, func(apply func()) { callbacks <- apply })
 	receiveLibraryScreenEvent(t, callbacks)()
-	if screen.pending || screen.results.err != nil {
-		t.Fatalf("screen search pending=%t err=%v", screen.pending, screen.results.err)
+	if screen.Pending || screen.Results.Err != nil {
+		t.Fatalf("screen search pending=%t err=%v", screen.Pending, screen.Results.Err)
 	}
-	if len(screen.results.books) != 2 || len(screen.results.bookLabels) != 2 {
+	if len(screen.Results.Books) != 2 || len(screen.Results.BookLabels) != 2 {
 		t.Fatalf("screen results = %d books, %d labels; want two fixture entries",
-			len(screen.results.books), len(screen.results.bookLabels))
+			len(screen.Results.Books), len(screen.Results.BookLabels))
 	}
 	ratedIndex, unratedIndex := -1, -1
-	for index, entry := range screen.results.books {
+	for index, entry := range screen.Results.Books {
 		switch entry.Metadata.Title {
 		case "Moving Signal Rated Book With Long Tail":
 			ratedIndex = index
@@ -241,14 +241,14 @@ func testLibraryResultScrollRealGUICells(t *testing.T) {
 		}
 	}
 	if ratedIndex < 0 || unratedIndex < 0 {
-		t.Fatalf("screen books %+v missing rated or unrated fixture", screen.results.books)
+		t.Fatalf("screen books %+v missing rated or unrated fixture", screen.Results.Books)
 	}
-	screen.selection = openList{selected: ratedIndex, top: 0}
+	screen.Selection = OpenList{Selected: ratedIndex, Top: 0}
 
-	r := reader{
+	r := AppPresenter{
 		workingDir:    root,
 		startDir:      root,
-		themeIndex:    themeIndexForID(defaultThemeID),
+		themeIndex:    ThemeIndexForID(DefaultThemeID),
 		libraryScreen: screen,
 	}
 	theme := r.activeTheme()
@@ -257,7 +257,7 @@ func testLibraryResultScrollRealGUICells(t *testing.T) {
 		t.Fatalf("gocui.NewGui: %v", err)
 	}
 	defer g.Close()
-	g.SetManagerFunc(r.layout)
+	g.SetManagerFunc(terminalForTest(&r).layout)
 	loop := startRealGUILoop(g)
 	defer func() {
 		stopErr := loop.stop(g)
@@ -283,8 +283,8 @@ func testLibraryResultScrollRealGUICells(t *testing.T) {
 		t.Fatalf("sampled %d pane rows, need rated index %d and unrated index %d",
 			len(initial.rows), ratedIndex, unratedIndex)
 	}
-	ratedLabel := screen.results.bookLabels[ratedIndex]
-	unratedLabel := screen.results.bookLabels[unratedIndex]
+	ratedLabel := screen.Results.BookLabels[ratedIndex]
+	unratedLabel := screen.Results.BookLabels[unratedIndex]
 	expectedRatedStart := libraryTestBookRowCells(t, ratedLabel, true, 5, contentWidth, true, 0, theme)
 	expectedUnrated := libraryTestBookRowCells(t, unratedLabel, false, 0, contentWidth, false, 0, theme)
 	requireLibraryScrollTerminalRow(t, initial.rows[ratedIndex], expectedRatedStart, "initial rated row")
@@ -425,38 +425,38 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 		tuiINPXRow("S", "B", "short-b", "fb2", "0", ""),
 	)
 	dir := newLibraryRatingDirectory(t, root)
-	screen := &libraryScreen{
-		source: dir,
-		mode:   librarySearchAll,
-		query:  "S",
-		order:  libraryDefaultOrder,
+	screen := &LibrarySearchPresenter{
+		Source: dir,
+		Mode:   LibrarySearchAll,
+		Query:  "S",
+		Order:  LibraryDefaultOrder,
 	}
-	t.Cleanup(screen.cancelSearch)
+	t.Cleanup(screen.CancelSearch)
 	callbacks := make(chan func(), 1)
-	screen.requestSearch(0, library.EntryID{}, func(apply func()) { callbacks <- apply })
+	screen.RequestSearch(0, library.EntryID{}, func(apply func()) { callbacks <- apply })
 	receiveLibraryScreenEvent(t, callbacks)()
-	if screen.pending || screen.results.err != nil {
-		t.Fatalf("ambiguous search pending=%t err=%v", screen.pending, screen.results.err)
+	if screen.Pending || screen.Results.Err != nil {
+		t.Fatalf("ambiguous search pending=%t err=%v", screen.Pending, screen.Results.Err)
 	}
-	if len(screen.results.books) != 3 || len(screen.results.bookLabels) != 3 {
+	if len(screen.Results.Books) != 3 || len(screen.Results.BookLabels) != 3 {
 		t.Fatalf("ambiguous results = %d books, %d labels; want three fixture books",
-			len(screen.results.books), len(screen.results.bookLabels))
+			len(screen.Results.Books), len(screen.Results.BookLabels))
 	}
 	selectedIndex := -1
-	for index, entry := range screen.results.books {
+	for index, entry := range screen.Results.Books {
 		if entry.Metadata.Title == "Long Selected Overflowing Title" {
 			selectedIndex = index
 		}
 	}
 	if selectedIndex < 0 {
-		t.Fatalf("ambiguous books %+v missing long selected fixture", screen.results.books)
+		t.Fatalf("ambiguous books %+v missing long selected fixture", screen.Results.Books)
 	}
-	screen.selection = openList{selected: selectedIndex, top: 0}
+	screen.Selection = OpenList{Selected: selectedIndex, Top: 0}
 
-	r := reader{
+	r := AppPresenter{
 		workingDir:    root,
 		startDir:      root,
-		themeIndex:    themeIndexForID(defaultThemeID),
+		themeIndex:    ThemeIndexForID(DefaultThemeID),
 		libraryScreen: screen,
 	}
 	theme := r.activeTheme()
@@ -465,7 +465,7 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 		t.Fatalf("gocui.NewGui: %v", err)
 	}
 	defer g.Close()
-	g.SetManagerFunc(r.layout)
+	g.SetManagerFunc(terminalForTest(&r).layout)
 	loop := startRealGUILoop(g)
 	defer func() {
 		stopErr := loop.stop(g)
@@ -482,8 +482,8 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 		return realGUIUpdate(t, g, loop, "ambiguous scroll sample", func() ambiguousSnapshot {
 			return ambiguousSnapshot{
 				pane:     sampleLibraryMatchPane(g),
-				top:      screen.selection.top,
-				selected: screen.selection.selected,
+				top:      screen.Selection.Top,
+				selected: screen.Selection.Selected,
 			}
 		})
 	}
@@ -522,9 +522,9 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 		t.Fatalf("ambiguous selected index %d top %d maps to row %d outside %d visible rows",
 			snap.selected, snap.top, selectedRow, visibleRows)
 	}
-	bar := libraryCountExpectedScrollbar(visibleRows, snap.top, len(screen.results.books))
+	bar := libraryCountExpectedScrollbar(visibleRows, snap.top, len(screen.Results.Books))
 	if len(bar) != visibleRows {
-		t.Fatalf("ambiguous fixture count=%d rows=%d produced no vertical scrollbar", len(screen.results.books), visibleRows)
+		t.Fatalf("ambiguous fixture count=%d rows=%d produced no vertical scrollbar", len(screen.Results.Books), visibleRows)
 	}
 	normalFG := termbox.Attribute(theme.FooterText)
 	background := termbox.Attribute(theme.FooterBackground)
@@ -548,8 +548,8 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 	}
 
 	selectedCells := snap.pane.rows[selectedRow]
-	selectedEntry := screen.results.books[snap.selected]
-	selectedLabel := screen.results.bookLabels[snap.selected]
+	selectedEntry := screen.Results.Books[snap.selected]
+	selectedLabel := screen.Results.BookLabels[snap.selected]
 	score, present := selectedEntry.LibraryRating()
 	if !present || score != 5 {
 		t.Fatalf("ambiguous selected entry rating = (%d, %t), want (5, true)", score, present)

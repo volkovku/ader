@@ -67,13 +67,13 @@ func indexedCycleBooks(t *testing.T) []library.Entry {
 	return books
 }
 
-func renderLibraryResultRows(t *testing.T, screen *libraryScreen, width, height int) []string {
+func renderLibraryResultRows(t *testing.T, screen *LibrarySearchPresenter, width, height int) []string {
 	t.Helper()
 	g := newLibraryScreenGUI(t)
-	if err := drawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, width, height); err != nil {
+	if err := DrawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, width, height); err != nil {
 		t.Fatalf("draw results pane %dx%d: %v", width, height, err)
 	}
-	view, err := g.View(libraryResultsView)
+	view, err := g.View(LibraryResultsView)
 	if err != nil {
 		t.Fatalf("results view: %v", err)
 	}
@@ -99,19 +99,19 @@ func TestTC01_LibraryResultLabelPadsIndexedSeriesNumber(t *testing.T) {
 	books := indexedCycleBooks(t)
 	snapshot := snapshotLibraryResultEntry(books[0])
 	const want = "Ursula K. Le Guin, Stanislaw Lem. Cycle #02. A Shared World"
-	if got := libraryResultLabel(books[0]); got != want {
+	if got := LibraryResultLabel(books[0]); got != want {
 		t.Fatalf("libraryResultLabel(first) = %q, want %q", got, want)
 	}
 	if !reflect.DeepEqual(books[0], snapshot) {
 		t.Errorf("libraryResultLabel changed source entry: got %+v, want %+v", books[0], snapshot)
 	}
-	if got, want := libraryResultLabel(books[1]), "Stanislaw Lem. Cycle #10. A Second World"; got != want {
+	if got, want := LibraryResultLabel(books[1]), "Stanislaw Lem. Cycle #10. A Second World"; got != want {
 		t.Errorf("libraryResultLabel(second) = %q, want %q", got, want)
 	}
 
-	screen := &libraryScreen{
-		mode:    librarySearchAll,
-		results: librarySearchResult{books: []library.Entry{books[0]}},
+	screen := &LibrarySearchPresenter{
+		Mode:    LibrarySearchAll,
+		Results: LibrarySearchResult{Books: []library.Entry{books[0]}},
 	}
 	rows := nonblankLibraryResultRows(t, renderLibraryResultRows(t, screen, 80, 6))
 	if len(rows) != 1 {
@@ -224,7 +224,7 @@ func TestTC02_LibraryResultLabelHandlesOmittedFieldsAndFallbacks(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			snapshot := snapshotLibraryResultEntry(tc.entry)
-			got := libraryResultLabel(tc.entry)
+			got := LibraryResultLabel(tc.entry)
 			if got != tc.want {
 				t.Errorf("libraryResultLabel() = %q, want %q", got, tc.want)
 			}
@@ -260,7 +260,7 @@ func TestTC02_LibraryResultLabelHandlesOmittedFieldsAndFallbacks(t *testing.T) {
 		}
 		snapshot := snapshotLibraryResultEntry(entry)
 		const want = "Loose Author. unnamed.fb2"
-		if got := libraryResultLabel(entry); got != want {
+		if got := LibraryResultLabel(entry); got != want {
 			t.Errorf("libraryResultLabel(loose) = %q, want %q", got, want)
 		}
 		if !reflect.DeepEqual(entry, snapshot) {
@@ -291,7 +291,7 @@ func TestTC02_LibraryResultLabelHandlesOmittedFieldsAndFallbacks(t *testing.T) {
 		}
 		snapshot := snapshotLibraryResultEntry(entry)
 		const want = "INPX Author. secret-member.fb2"
-		got := libraryResultLabel(entry)
+		got := LibraryResultLabel(entry)
 		if got != want {
 			t.Errorf("libraryResultLabel(INPX) = %q, want %q", got, want)
 		}
@@ -314,56 +314,56 @@ func TestTC03_LibraryResultLabelRendersAcrossBookListsNamesAndWidths(t *testing.
 	}
 	bookLists := []struct {
 		name   string
-		screen *libraryScreen
+		screen *LibrarySearchPresenter
 	}{
 		{
 			name:   "general",
-			screen: &libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: books}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchAll, Results: LibrarySearchResult{Books: books}},
 		},
 		{
 			name:   "title",
-			screen: &libraryScreen{mode: librarySearchTitles, results: librarySearchResult{books: books}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchTitles, Results: LibrarySearchResult{Books: books}},
 		},
 		{
 			name: "author group",
-			screen: &libraryScreen{
-				mode:    librarySearchAuthors,
-				group:   &libraryGroupView{name: "Stanislaw Lem"},
-				results: librarySearchResult{books: books},
+			screen: &LibrarySearchPresenter{
+				Mode:    LibrarySearchAuthors,
+				Group:   &LibraryGroupView{Name: "Stanislaw Lem"},
+				Results: LibrarySearchResult{Books: books},
 			},
 		},
 		{
 			name: "series group",
-			screen: &libraryScreen{
-				mode:    librarySearchSeries,
-				group:   &libraryGroupView{name: "Cycle"},
-				results: librarySearchResult{books: books},
+			screen: &LibrarySearchPresenter{
+				Mode:    LibrarySearchSeries,
+				Group:   &LibraryGroupView{Name: "Cycle"},
+				Results: LibrarySearchResult{Books: books},
 			},
 		},
 	}
 	nameLists := []struct {
 		name   string
-		screen *libraryScreen
+		screen *LibrarySearchPresenter
 		want   []string
 	}{
 		{
 			name: "author names",
-			screen: &libraryScreen{
-				mode: librarySearchAuthors,
-				results: librarySearchResult{
-					names: []string{"Ursula K. Le Guin", "Stanislaw Lem"},
-					books: books,
+			screen: &LibrarySearchPresenter{
+				Mode: LibrarySearchAuthors,
+				Results: LibrarySearchResult{
+					Names: []string{"Ursula K. Le Guin", "Stanislaw Lem"},
+					Books: books,
 				},
 			},
 			want: []string{"Ursula K. Le Guin", "Stanislaw Lem"},
 		},
 		{
 			name: "series names",
-			screen: &libraryScreen{
-				mode: librarySearchSeries,
-				results: librarySearchResult{
-					names: []string{"Cycle", "Хроника"},
-					books: books,
+			screen: &LibrarySearchPresenter{
+				Mode: LibrarySearchSeries,
+				Results: LibrarySearchResult{
+					Names: []string{"Cycle", "Хроника"},
+					Books: books,
 				},
 			},
 			want: []string{"Cycle", "Хроника"},

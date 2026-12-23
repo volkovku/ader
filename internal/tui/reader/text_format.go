@@ -1,0 +1,323 @@
+package reader
+
+import (
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"ader/internal/book"
+	"ader/internal/tui/ui"
+
+	"github.com/jroimartin/gocui"
+	"github.com/mattn/go-runewidth"
+)
+
+type TextStyle struct {
+	Start, End int
+	Attributes gocui.Attribute
+}
+
+type TextInsertion struct{ start, end, total int }
+
+func (row SourceLine) LogicalOffset(displayOffset int) int {
+	i := sort.Search(len(row.Insertions), func(i int) bool { return row.Insertions[i].end > displayOffset })
+	removed := 0
+	if i > 0 {
+		removed = row.Insertions[i-1].total
+	}
+	if i < len(row.Insertions) {
+		removed += max(0, displayOffset-row.Insertions[i].start)
+	}
+	return displayOffset - removed
+}
+
+func (row SourceLine) LogicalText() string {
+	if len(row.Insertions) == 0 {
+		return row.Text
+	}
+	var text strings.Builder
+	for start, ch := range row.Text {
+		if row.LogicalOffset(start+utf8.RuneLen(ch)) == row.LogicalOffset(start) {
+			continue
+		}
+		if unicode.IsSpace(ch) {
+			ch = ' '
+		}
+		text.WriteRune(ch)
+	}
+	return text.String()
+}
+
+type sourceText struct {
+	text       strings.Builder
+	styles     []TextStyle
+	markers    []TextInsertion
+	column     int
+	space      bool
+	spaceStyle gocui.Attribute
+	quotation  bool
+	preserve   bool
+}
+
+func (p *sourceText) write(run book.Inline) {
+	p.quotation = p.quotation || run.Quotation
+	var attrs gocui.Attribute
+	if run.Strong {
+		attrs |= gocui.AttrBold
+	}
+	if run.Emphasis {
+		attrs |= gocui.AttrItalic
+	}
+	var marker string
+	switch run.Kind {
+	case book.Superscript:
+		marker = "^{"
+	case book.Subscript:
+		marker = "_{"
+	case book.ScriptEnd:
+		marker = "}"
+	}
+	if marker != "" {
+		p.flushSpace()
+		start := p.text.Len()
+		p.text.WriteString(marker)
+		p.column += len(marker)
+		p.markers = append(p.markers, TextInsertion{start: start, end: p.text.Len()})
+		p.styles = AppendStyle(p.styles, start, p.text.Len(), attrs)
+		return
+	}
+	for _, ch := range run.Text {
+		if !p.preserve && unicode.IsSpace(ch) {
+			if !p.space {
+				p.spaceStyle = attrs
+			}
+			p.space = p.text.Len() != 0
+			continue
+		}
+		p.flushSpace()
+		start := p.text.Len()
+		if p.preserve && ch == '\t' {
+			cells := 8 - p.column%8
+			p.text.WriteString(strings.Repeat(" ", cells))
+			p.column += cells
+		} else {
+			p.text.WriteRune(ch)
+			p.column += runewidth.RuneWidth(ch)
+		}
+		p.styles = AppendStyle(p.styles, start, p.text.Len(), attrs)
+	}
+}
+
+func (p *sourceText) flushSpace() {
+	if p.space {
+		start := p.text.Len()
+		p.text.WriteByte(' ')
+		p.styles = AppendStyle(p.styles, start, p.text.Len(), p.spaceStyle)
+		p.space = false
+	}
+}
+
+// Saved positions use the reader's whitespace-normalized source lines.
+// The displayed form can include additional spaces and script delimiters.
+func (p *sourceText) logicalInsertions() []TextInsertion {
+	if !p.preserve && len(p.markers) == 0 {
+		return nil
+	}
+	text := p.text.String()
+	var insertions []TextInsertion
+	total := 0
+	omit := func(start, end int) {
+		if start < end {
+			total += end - start
+			insertions = append(insertions, TextInsertion{start, end, total})
+		}
+	}
+	// A gap can include both whitespace and delimiters. Keep one byte for
+	// whitespace between words, matching strings.Fields joined by spaces.
+	gap, space, marker := 0, -1, 0
+	seenWord := false
+	for i := 0; i < len(text); {
+		if marker < len(p.markers) && i == p.markers[marker].start {
+			i = p.markers[marker].end
+			marker++
+			continue
+		}
+		ch, size := utf8.DecodeRuneInString(text[i:])
+		if unicode.IsSpace(ch) {
+			if space < 0 {
+				space = i
+			}
+		} else {
+			if seenWord && space >= 0 {
+				omit(gap, space)
+				gap = space + 1
+			}
+			omit(gap, i)
+			gap, space, seenWord = i+size, -1, true
+		}
+		i += size
+	}
+	omit(gap, len(text))
+	return insertions
+}
+
+func AppendStyle(styles []TextStyle, start, end int, attrs gocui.Attribute) []TextStyle {
+	if attrs == 0 {
+		return styles
+	}
+	if last := len(styles) - 1; last >= 0 && styles[last].End == start && styles[last].Attributes == attrs {
+		styles[last].End = end
+		return styles
+	}
+	return append(styles, TextStyle{start, end, attrs})
+}
+
+func SliceStyles(styles []TextStyle, start, end, padding int) *[]TextStyle {
+	i := sort.Search(len(styles), func(i int) bool { return styles[i].End > start })
+	var result []TextStyle
+	for ; i < len(styles) && styles[i].Start < end; i++ {
+		s := styles[i]
+		result = append(result, TextStyle{max(start, s.Start) - start + padding, min(end, s.End) - start + padding, s.Attributes})
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return &result
+}
+
+// ui.Alignment and chapter casing preserve the order of non-space runes.
+// Rebase their spans after inserting or collapsing spaces and changing case.
+func ProjectStyles(source, formatted string, styles []TextStyle) []TextStyle {
+	if len(styles) == 0 || source == formatted {
+		return styles
+	}
+	var result []TextStyle
+	pos, index := 0, 0
+	for start, ch := range formatted {
+		if pos == len(source) {
+			break
+		}
+		if ch != ' ' {
+			for pos < len(source) && source[pos] == ' ' {
+				pos++
+			}
+			if pos == len(source) {
+				break
+			}
+		} else if source[pos] != ' ' {
+			continue
+		}
+		for index < len(styles) && styles[index].End <= pos {
+			index++
+		}
+		if index < len(styles) && styles[index].Start <= pos {
+			result = AppendStyle(result, start, start+utf8.RuneLen(ch), styles[index].Attributes)
+		}
+		_, size := utf8.DecodeRuneInString(source[pos:])
+		pos += size
+	}
+	return result
+}
+
+func StyledLine(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle) string {
+	return StyledLineWithSelection(text, row, color, foreground, highlights, 0, 0)
+}
+
+func StyledLineWithSelection(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int) string {
+	var styles []TextStyle
+	if row.Styles != nil {
+		styles = *row.Styles
+	}
+	if len(highlights) != 0 {
+		styles = MergeSpeechStyles(row.Text, styles, highlights)
+	}
+	if len(styles) == 0 && start == end {
+		return ui.AnsiText(text, color)
+	}
+	styles = ProjectStyles(row.Text, text, styles)
+	if len(highlights) != 0 {
+		styles = fillSpeechWhitespace(text, styles, highlights[0].Attributes)
+	}
+	if start != end {
+		styles = MergeSpeechStyles(text, styles, []TextStyle{{start, end, gocui.AttrReverse}})
+	}
+	var output strings.Builder
+	at := 0
+	for _, style := range styles {
+		output.WriteString(ui.AnsiText(text[at:style.Start], color))
+		base := color
+		if base == gocui.ColorDefault {
+			base = foreground
+		}
+		output.WriteString(ui.AnsiText(text[style.Start:style.End], base|style.Attributes))
+		at = style.End
+	}
+	output.WriteString(ui.AnsiText(text[at:], color))
+	return output.String()
+}
+
+func fillSpeechWhitespace(text string, styles []TextStyle, highlight gocui.Attribute) []TextStyle {
+	var gaps []TextStyle
+	end := -1
+	for _, style := range styles {
+		if style.Attributes&highlight == 0 {
+			continue
+		}
+		if end >= 0 && end < style.Start && strings.TrimSpace(text[end:style.Start]) == "" {
+			gaps = append(gaps, TextStyle{end, style.Start, highlight})
+		}
+		end = style.End
+	}
+	if len(gaps) == 0 {
+		return styles
+	}
+	return MergeSpeechStyles(text, styles, gaps)
+}
+
+func MergeSpeechStyles(text string, styles, highlights []TextStyle) []TextStyle {
+	var merged []TextStyle
+	for i, ch := range text {
+		for len(styles) != 0 && styles[0].End <= i {
+			styles = styles[1:]
+		}
+		for len(highlights) != 0 && highlights[0].End <= i {
+			highlights = highlights[1:]
+		}
+		var attrs gocui.Attribute
+		if len(styles) != 0 && styles[0].Start <= i {
+			attrs = styles[0].Attributes
+		}
+		if len(highlights) != 0 && highlights[0].Start <= i {
+			attrs |= highlights[0].Attributes
+		}
+		merged = AppendStyle(merged, i, i+utf8.RuneLen(ch), attrs)
+	}
+	return merged
+}
+
+func (row SourceLine) NarrationText(start, end int) string {
+	if start >= end {
+		return ""
+	}
+	if len(row.Insertions) == 0 {
+		return row.Text[start:end]
+	}
+	var text strings.Builder
+	for i, r := range row.Text {
+		pos := row.LogicalOffset(i)
+		if pos >= end {
+			break
+		}
+		size := utf8.RuneLen(r)
+		logicalSize := row.LogicalOffset(i+size) - pos
+		if pos >= start && logicalSize > 0 {
+			if logicalSize != size && unicode.IsSpace(r) {
+				text.WriteByte(' ')
+			} else {
+				text.WriteRune(r)
+			}
+		}
+	}
+	return text.String()
+}

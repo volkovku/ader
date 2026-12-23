@@ -52,28 +52,28 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 		tuiINPXRow("Other Writer", "Signal Unrated", "unrated", "fb2", "0", ""),
 	)
 	dir := newLibraryRatingDirectory(t, root)
-	screen := &libraryScreen{
-		source: dir,
-		mode:   librarySearchAll,
-		query:  "Signal",
-		order:  libraryDefaultOrder,
+	screen := &LibrarySearchPresenter{
+		Source: dir,
+		Mode:   LibrarySearchAll,
+		Query:  "Signal",
+		Order:  LibraryDefaultOrder,
 	}
-	t.Cleanup(screen.cancelSearch)
+	t.Cleanup(screen.CancelSearch)
 	callbacks := make(chan func(), 1)
-	screen.requestSearch(0, library.EntryID{}, func(apply func()) { callbacks <- apply })
+	screen.RequestSearch(0, library.EntryID{}, func(apply func()) { callbacks <- apply })
 	apply := receiveLibraryScreenEvent(t, callbacks)
 	apply()
-	if screen.pending || screen.results.err != nil {
-		t.Fatalf("Screen search pending=%t err=%v", screen.pending, screen.results.err)
+	if screen.Pending || screen.Results.Err != nil {
+		t.Fatalf("Screen search pending=%t err=%v", screen.Pending, screen.Results.Err)
 	}
-	if len(screen.results.books) != 2 {
-		t.Fatalf("Screen books = %+v, want two INPX entries", screen.results.books)
+	if len(screen.Results.Books) != 2 {
+		t.Fatalf("Screen books = %+v, want two INPX entries", screen.Results.Books)
 	}
-	if len(screen.results.bookLabels) != len(screen.results.books) {
-		t.Fatalf("Screen labels = %d, want %d", len(screen.results.bookLabels), len(screen.results.books))
+	if len(screen.Results.BookLabels) != len(screen.Results.Books) {
+		t.Fatalf("Screen labels = %d, want %d", len(screen.Results.BookLabels), len(screen.Results.Books))
 	}
 	ratedIndex, unratedIndex := -1, -1
-	for index, entry := range screen.results.books {
+	for index, entry := range screen.Results.Books {
 		switch entry.Metadata.Title {
 		case "Signal Rated":
 			ratedIndex = index
@@ -82,9 +82,9 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 		}
 	}
 	if ratedIndex < 0 || unratedIndex < 0 {
-		t.Fatalf("Screen books %+v missing rated or unrated fixture entry", screen.results.books)
+		t.Fatalf("Screen books %+v missing rated or unrated fixture entry", screen.Results.Books)
 	}
-	screen.selection = openList{selected: ratedIndex, top: 0}
+	screen.Selection = OpenList{Selected: ratedIndex, Top: 0}
 
 	g, err := gocui.NewGui(gocui.Output256)
 	if err != nil {
@@ -99,7 +99,7 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 		paneHeight = 12
 	)
 	g.SetManagerFunc(func(g *gocui.Gui) error {
-		return drawLibraryResultsPane(g, theme, screen, paneX, paneY, paneWidth, paneHeight)
+		return DrawLibraryResultsPane(g, theme, screen, paneX, paneY, paneWidth, paneHeight)
 	})
 	loop := startRealGUILoop(g)
 	defer func() {
@@ -149,7 +149,7 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 
 	checkLabel := func(description string, cells []libraryMatchPaneCell, startColumn int, label library.BookLabel, selected bool) {
 		t.Helper()
-		display := libraryDisplayText(displayOpenText(label.Text))
+		display := LibraryDisplayText(DisplayOpenText(label.Text))
 		if label.Text != display {
 			t.Fatalf("%s label %q was sanitized to %q, test fixture must be simple text", description, label.Text, display)
 		}
@@ -172,8 +172,8 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 		}
 	}
 
-	ratedSelected := ratedIndex == screen.selection.selected
-	unratedSelected := unratedIndex == screen.selection.selected
+	ratedSelected := ratedIndex == screen.Selection.Selected
+	unratedSelected := unratedIndex == screen.Selection.Selected
 	ratedRow := sample.rows[ratedIndex]
 	unratedRow := sample.rows[unratedIndex]
 	if len(ratedRow) <= contentWidth || len(unratedRow) <= contentWidth {
@@ -191,7 +191,7 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 	requireCell("rated row separator left", ratedRow[6], 6, ' ', normalFG, ratedSelected)
 	requireCell("rated row separator bar", ratedRow[7], 7, '|', normalFG, ratedSelected)
 	requireCell("rated row separator right", ratedRow[8], 8, ' ', normalFG, ratedSelected)
-	checkLabel("rated row label", ratedRow, 1+scrollTestPrefixWidth, screen.results.bookLabels[ratedIndex], ratedSelected)
+	checkLabel("rated row label", ratedRow, 1+scrollTestPrefixWidth, screen.Results.BookLabels[ratedIndex], ratedSelected)
 	for column := 1; column <= contentWidth; column++ {
 		if got := ratedRow[column].fg&termbox.AttrReverse != 0; got != ratedSelected {
 			t.Errorf("rated row column %d reverse = %t, want %t", column, got, ratedSelected)
@@ -201,7 +201,7 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 		}
 	}
 	if ratedSelected {
-		ratedLabelWidth := len([]rune(libraryDisplayText(displayOpenText(screen.results.bookLabels[ratedIndex].Text))))
+		ratedLabelWidth := len([]rune(LibraryDisplayText(DisplayOpenText(screen.Results.BookLabels[ratedIndex].Text))))
 		for column := 1 + scrollTestPrefixWidth + ratedLabelWidth; column <= contentWidth; column++ {
 			requireCell("rated row padding", ratedRow[column], column, ' ', normalFG, true)
 		}
@@ -215,7 +215,7 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 	for offset, ch := range []rune(" | ") {
 		requireCell("unrated row separator", unratedRow[6+offset], 6+offset, ch, normalFG, unratedSelected)
 	}
-	checkLabel("unrated row label", unratedRow, 1+scrollTestPrefixWidth, screen.results.bookLabels[unratedIndex], unratedSelected)
+	checkLabel("unrated row label", unratedRow, 1+scrollTestPrefixWidth, screen.Results.BookLabels[unratedIndex], unratedSelected)
 	for column := 0; column <= contentWidth; column++ {
 		cell := unratedRow[column]
 		if libraryMatchPaneBaseFG(cell.fg) == ratingFG {
@@ -230,7 +230,7 @@ func testLibraryResultRatingRealGUICells(t *testing.T) {
 			t.Errorf("unrated row column %d reverse = %t, want %t", column, got, unratedSelected)
 		}
 	}
-	unratedLabelWidth := len([]rune(libraryDisplayText(displayOpenText(screen.results.bookLabels[unratedIndex].Text))))
+	unratedLabelWidth := len([]rune(LibraryDisplayText(DisplayOpenText(screen.Results.BookLabels[unratedIndex].Text))))
 	for column := 1 + scrollTestPrefixWidth + unratedLabelWidth; column <= contentWidth; column++ {
 		if libraryMatchPaneBaseFG(unratedRow[column].fg) == accentFG {
 			t.Errorf("unrated row padding column %d inherited match accent: %+v", column, unratedRow[column])

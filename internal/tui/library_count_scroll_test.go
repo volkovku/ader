@@ -43,25 +43,25 @@ func libraryCountTestNames(count int) []string {
 	return names
 }
 
-func renderLibraryCountPaneView(t *testing.T, screen *libraryScreen, columns, rows int) (string, *gocui.Gui) {
+func renderLibraryCountPaneView(t *testing.T, screen *LibrarySearchPresenter, columns, rows int) (string, *gocui.Gui) {
 	t.Helper()
 	g := newLibraryScreenGUI(t)
 	libraryCountSetOutputMode(t, g, gocui.Output256)
 	theme := libraryLoadingTheme()
-	if err := drawLibraryResultsPane(g, theme, screen, 2, 2, columns+2, rows+2); err != nil {
+	if err := DrawLibraryResultsPane(g, theme, screen, 2, 2, columns+2, rows+2); err != nil {
 		t.Fatalf("draw results pane interior %dx%d: %v", columns, rows, err)
 	}
-	frame, err := g.View(libraryResultsView + "-frame")
+	frame, err := g.View(LibraryResultsView + "-frame")
 	if err != nil {
 		t.Fatalf("results frame view: %v", err)
 	}
 	return libraryFormRow(frame, 0), g
 }
 
-func renderLibraryCountPane(t *testing.T, screen *libraryScreen, columns, rows int) (string, []string) {
+func renderLibraryCountPane(t *testing.T, screen *LibrarySearchPresenter, columns, rows int) (string, []string) {
 	t.Helper()
 	title, g := renderLibraryCountPaneView(t, screen, columns, rows)
-	view, err := g.View(libraryResultsView)
+	view, err := g.View(LibraryResultsView)
 	if err != nil {
 		t.Fatalf("results view: %v", err)
 	}
@@ -176,71 +176,71 @@ func TestTC03_LibraryResultCountTitles(t *testing.T) {
 	books := func(count int) []library.Entry { return libraryCountTestBooks(count) }
 	textCases := []struct {
 		name   string
-		screen *libraryScreen
+		screen *LibrarySearchPresenter
 		want   string
 		base   string
 	}{
 		{
 			name:   "twelve books all",
-			screen: &libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: books(12), total: 12}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchAll, Results: LibrarySearchResult{Books: books(12), Total: 12}},
 			want:   "[Books] 12",
 			base:   "[Books]",
 		},
 		{
 			name:   "twelve books title",
-			screen: &libraryScreen{mode: librarySearchTitles, results: librarySearchResult{books: books(12), total: 12}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchTitles, Results: LibrarySearchResult{Books: books(12), Total: 12}},
 			want:   "[Books] 12",
 			base:   "[Books]",
 		},
 		{
 			name:   "five hundred books",
-			screen: &libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: books(library.SearchResultLimit), total: 500}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchAll, Results: LibrarySearchResult{Books: books(library.SearchResultLimit), Total: 500}},
 			want:   "[Books] 500",
 			base:   "[Books]",
 		},
 		{
 			name:   "capped 502 books",
-			screen: &libraryScreen{mode: librarySearchAll, results: librarySearchResult{books: books(library.SearchResultLimit), total: 502}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchAll, Results: LibrarySearchResult{Books: books(library.SearchResultLimit), Total: 502}},
 			want:   "[Books] 502 · 500 shown",
 			base:   "[Books]",
 		},
 		{
 			name: "group with 503 books",
-			screen: &libraryScreen{
-				mode:    librarySearchAuthors,
-				group:   &libraryGroupView{name: "Group"},
-				results: librarySearchResult{books: books(503), total: 503},
+			screen: &LibrarySearchPresenter{
+				Mode:    LibrarySearchAuthors,
+				Group:   &LibraryGroupView{Name: "Group"},
+				Results: LibrarySearchResult{Books: books(503), Total: 503},
 			},
 			want: "[Books: Group] 503",
 			base: "[Books: Group]",
 		},
 		{
 			name:   "authors 499 names",
-			screen: &libraryScreen{mode: librarySearchAuthors, results: librarySearchResult{names: libraryCountTestNames(499)}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchAuthors, Results: LibrarySearchResult{Names: libraryCountTestNames(499)}},
 			want:   "[Authors]",
 			base:   "[Authors]",
 		},
 		{
 			name:   "authors 500 names",
-			screen: &libraryScreen{mode: librarySearchAuthors, results: librarySearchResult{names: libraryCountTestNames(500)}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchAuthors, Results: LibrarySearchResult{Names: libraryCountTestNames(500)}},
 			want:   "[Authors] Limit: 500",
 			base:   "[Authors]",
 		},
 		{
 			name:   "series 499 names",
-			screen: &libraryScreen{mode: librarySearchSeries, results: librarySearchResult{names: libraryCountTestNames(499)}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchSeries, Results: LibrarySearchResult{Names: libraryCountTestNames(499)}},
 			want:   "[Series]",
 			base:   "[Series]",
 		},
 		{
 			name:   "series 500 names",
-			screen: &libraryScreen{mode: librarySearchSeries, results: librarySearchResult{names: libraryCountTestNames(500)}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchSeries, Results: LibrarySearchResult{Names: libraryCountTestNames(500)}},
 			want:   "[Series] Limit: 500",
 			base:   "[Series]",
 		},
 		{
 			name:   "zero book results",
-			screen: &libraryScreen{mode: librarySearchAll, results: librarySearchResult{}},
+			screen: &LibrarySearchPresenter{Mode: LibrarySearchAll, Results: LibrarySearchResult{}},
 			want:   "[Books]",
 			base:   "[Books]",
 		},
@@ -248,15 +248,15 @@ func TestTC03_LibraryResultCountTitles(t *testing.T) {
 	for _, tc := range textCases {
 		t.Run(tc.name, func(t *testing.T) {
 			const roomy = 200
-			if got := libraryResultsTitle(tc.screen, roomy); got != tc.want {
+			if got := LibraryResultsTitle(tc.screen, roomy); got != tc.want {
 				t.Errorf("title at roomy width = %q, want %q", got, tc.want)
 			}
 			fullCells := runewidth.StringWidth(tc.want)
-			if got := libraryResultsTitle(tc.screen, fullCells); got != tc.want {
+			if got := LibraryResultsTitle(tc.screen, fullCells); got != tc.want {
 				t.Errorf("title at exact fit %d cells = %q, want %q", fullCells, got, tc.want)
 			}
 			if tc.want != tc.base {
-				if got := libraryResultsTitle(tc.screen, fullCells-1); got != tc.base {
+				if got := LibraryResultsTitle(tc.screen, fullCells-1); got != tc.base {
 					t.Errorf("title one cell too narrow = %q, want %q with count or notice omitted", got, tc.base)
 				}
 			}
@@ -267,43 +267,43 @@ func TestTC03_LibraryResultCountTitles(t *testing.T) {
 	inlineSuffix := " INPX: 1 files, 2 rows skipped"
 	warningCases := []struct {
 		name   string
-		screen *libraryScreen
+		screen *LibrarySearchPresenter
 		want   string
 		base   string
 	}{
 		{
 			name: "book twelve warning",
-			screen: &libraryScreen{
-				mode:    librarySearchAll,
-				results: librarySearchResult{books: books(12), total: 12, status: warning},
+			screen: &LibrarySearchPresenter{
+				Mode:    LibrarySearchAll,
+				Results: LibrarySearchResult{Books: books(12), Total: 12, Status: warning},
 			},
 			want: "[!] [Books] 12" + inlineSuffix,
 			base: "[!] [Books]" + inlineSuffix,
 		},
 		{
 			name: "capped 502 warning",
-			screen: &libraryScreen{
-				mode:    librarySearchAll,
-				results: librarySearchResult{books: books(library.SearchResultLimit), total: 502, status: warning},
+			screen: &LibrarySearchPresenter{
+				Mode:    LibrarySearchAll,
+				Results: LibrarySearchResult{Books: books(library.SearchResultLimit), Total: 502, Status: warning},
 			},
 			want: "[!] [Books] 502 · 500 shown" + inlineSuffix,
 			base: "[!] [Books]" + inlineSuffix,
 		},
 		{
 			name: "group 503 warning",
-			screen: &libraryScreen{
-				mode:    librarySearchSeries,
-				group:   &libraryGroupView{name: "Group"},
-				results: librarySearchResult{books: books(503), total: 503, status: warning},
+			screen: &LibrarySearchPresenter{
+				Mode:    LibrarySearchSeries,
+				Group:   &LibraryGroupView{Name: "Group"},
+				Results: LibrarySearchResult{Books: books(503), Total: 503, Status: warning},
 			},
 			want: "[!] [Books: Group] 503" + inlineSuffix,
 			base: "[!] [Books: Group]" + inlineSuffix,
 		},
 		{
 			name: "names 500 warning",
-			screen: &libraryScreen{
-				mode:    librarySearchAuthors,
-				results: librarySearchResult{names: libraryCountTestNames(500), status: warning},
+			screen: &LibrarySearchPresenter{
+				Mode:    LibrarySearchAuthors,
+				Results: LibrarySearchResult{Names: libraryCountTestNames(500), Status: warning},
 			},
 			want: "[!] [Authors] Limit: 500" + inlineSuffix,
 			base: "[!] [Authors]" + inlineSuffix,
@@ -311,14 +311,14 @@ func TestTC03_LibraryResultCountTitles(t *testing.T) {
 	}
 	for _, tc := range warningCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := libraryResultsTitle(tc.screen, 200); got != tc.want {
+			if got := LibraryResultsTitle(tc.screen, 200); got != tc.want {
 				t.Errorf("warned title = %q, want %q", got, tc.want)
 			}
 			fullCells := runewidth.StringWidth(tc.want)
-			if got := libraryResultsTitle(tc.screen, fullCells); got != tc.want {
+			if got := LibraryResultsTitle(tc.screen, fullCells); got != tc.want {
 				t.Errorf("warned title at exact fit = %q, want %q", got, tc.want)
 			}
-			got := libraryResultsTitle(tc.screen, fullCells-1)
+			got := LibraryResultsTitle(tc.screen, fullCells-1)
 			if got != tc.base {
 				t.Errorf("warned title one cell too narrow = %q, want %q with prefix and suffix preserved", got, tc.base)
 			}
@@ -329,19 +329,19 @@ func TestTC03_LibraryResultCountTitles(t *testing.T) {
 	}
 
 	t.Run("rendered roomy and narrow titles", func(t *testing.T) {
-		screen := &libraryScreen{
-			mode:    librarySearchAll,
-			results: librarySearchResult{books: books(library.SearchResultLimit), total: 502, status: warning},
+		screen := &LibrarySearchPresenter{
+			Mode:    LibrarySearchAll,
+			Results: LibrarySearchResult{Books: books(library.SearchResultLimit), Total: 502, Status: warning},
 		}
 		want := "[!] [Books] 502 · 500 shown" + inlineSuffix
 		wantCells := runewidth.StringWidth(want)
-		paddedWant := paneCells(want)
+		paddedWant := PaneCells(want)
 		top, _ := renderLibraryCountPane(t, screen, wantCells, 4)
 		if !strings.HasPrefix(top, "╭"+paddedWant) {
 			t.Errorf("roomy results frame top = %q, want title %q", top, paddedWant)
 		}
 		base := "[!] [Books]" + inlineSuffix
-		paddedBase := paneCells(base)
+		paddedBase := PaneCells(base)
 		top, _ = renderLibraryCountPane(t, screen, wantCells-1, 4)
 		if !strings.HasPrefix(top, "╭"+paddedBase) {
 			t.Errorf("narrow results frame top = %q, want %q with count omitted", top, paddedBase)
@@ -363,7 +363,7 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 			{rows: 500, top: 0, count: 500},
 		}
 		for _, tc := range fitCases {
-			got := drawLibraryResultsScrollbar(tc.rows, tc.top, tc.count)
+			got := DrawLibraryResultsScrollbar(tc.rows, tc.top, tc.count)
 			if len(got) > tc.rows {
 				t.Errorf("drawLibraryResultsScrollbar(%d,%d,%d) returned %d cells, want at most %d",
 					tc.rows, tc.top, tc.count, len(got), tc.rows)
@@ -391,7 +391,7 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 			{rows: 20, top: 480, count: 500},
 		}
 		for _, tc := range scrollCases {
-			got := drawLibraryResultsScrollbar(tc.rows, tc.top, tc.count)
+			got := DrawLibraryResultsScrollbar(tc.rows, tc.top, tc.count)
 			want := libraryCountExpectedScrollbar(tc.rows, tc.top, tc.count)
 			if !slices.Equal(got, want) {
 				t.Errorf("drawLibraryResultsScrollbar(%d,%d,%d) = %q, want %q",
@@ -427,9 +427,9 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 				case strings.HasPrefix(tc.name, "20 "):
 					count = 20
 				}
-				screen := &libraryScreen{
-					mode:    librarySearchAll,
-					results: librarySearchResult{books: libraryCountTestBooks(count), total: count},
+				screen := &LibrarySearchPresenter{
+					Mode:    LibrarySearchAll,
+					Results: LibrarySearchResult{Books: libraryCountTestBooks(count), Total: count},
 				}
 				const columns = 32
 				_, lines := renderLibraryCountPane(t, screen, columns, tc.rows)
@@ -448,10 +448,10 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 
 	t.Run("tracks computed top and preserves visible rows", func(t *testing.T) {
 		const columns, rows = 32, 8
-		screen := &libraryScreen{
-			mode:      librarySearchAll,
-			results:   librarySearchResult{books: libraryCountTestBooks(20), total: 20},
-			selection: openList{selected: 12, top: 0},
+		screen := &LibrarySearchPresenter{
+			Mode:      LibrarySearchAll,
+			Results:   LibrarySearchResult{Books: libraryCountTestBooks(20), Total: 20},
+			Selection: OpenList{Selected: 12, Top: 0},
 		}
 		_, lines := renderLibraryCountPane(t, screen, columns, rows)
 		got := libraryCountRenderedScrollbar(t, lines, columns, rows)
@@ -459,8 +459,8 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 		if got != want {
 			t.Errorf("rendered scrollbar = %q, want %q for computed top 5", got, want)
 		}
-		if screen.selection.top != 5 {
-			t.Errorf("selection top after draw = %d, want preserved computed origin 5", screen.selection.top)
+		if screen.Selection.Top != 5 {
+			t.Errorf("selection top after draw = %d, want preserved computed origin 5", screen.Selection.Top)
 		}
 		if len(lines) < rows {
 			t.Fatalf("rendered %d rows, want %d visible rows", len(lines), rows)
@@ -471,22 +471,22 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 		const columns, rows = 32, 8
 		for _, tc := range []struct {
 			name   string
-			screen *libraryScreen
+			screen *LibrarySearchPresenter
 		}{
 			{
 				name:   "author names",
-				screen: &libraryScreen{mode: librarySearchAuthors, results: librarySearchResult{names: libraryCountTestNames(20)}},
+				screen: &LibrarySearchPresenter{Mode: LibrarySearchAuthors, Results: LibrarySearchResult{Names: libraryCountTestNames(20)}},
 			},
 			{
 				name:   "series names",
-				screen: &libraryScreen{mode: librarySearchSeries, results: librarySearchResult{names: libraryCountTestNames(20)}},
+				screen: &LibrarySearchPresenter{Mode: LibrarySearchSeries, Results: LibrarySearchResult{Names: libraryCountTestNames(20)}},
 			},
 			{
 				name: "author group",
-				screen: &libraryScreen{
-					mode:    librarySearchAuthors,
-					group:   &libraryGroupView{name: "Group"},
-					results: librarySearchResult{books: libraryCountTestBooks(20), total: 20},
+				screen: &LibrarySearchPresenter{
+					Mode:    LibrarySearchAuthors,
+					Group:   &LibraryGroupView{Name: "Group"},
+					Results: LibrarySearchResult{Books: libraryCountTestBooks(20), Total: 20},
 				},
 			},
 		} {
@@ -500,10 +500,10 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 			})
 		}
 		t.Run("group that fits", func(t *testing.T) {
-			screen := &libraryScreen{
-				mode:    librarySearchAuthors,
-				group:   &libraryGroupView{name: "Group"},
-				results: librarySearchResult{books: libraryCountTestBooks(2), total: 2},
+			screen := &LibrarySearchPresenter{
+				Mode:    LibrarySearchAuthors,
+				Group:   &LibraryGroupView{Name: "Group"},
+				Results: LibrarySearchResult{Books: libraryCountTestBooks(2), Total: 2},
 			}
 			_, lines := renderLibraryCountPane(t, screen, 32, 8)
 			libraryCountAssertNoScrollbar(t, lines, 8, "fitting group")
@@ -515,48 +515,48 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 		base := libraryCountTestBooks(20)
 		cases := []struct {
 			name   string
-			screen *libraryScreen
+			screen *LibrarySearchPresenter
 		}{
 			{
 				name:   "empty",
-				screen: &libraryScreen{mode: librarySearchAll, query: "x", results: librarySearchResult{books: []library.Entry{}}},
+				screen: &LibrarySearchPresenter{Mode: LibrarySearchAll, Query: "x", Results: LibrarySearchResult{Books: []library.Entry{}}},
 			},
 			{
 				name:   "blank status",
-				screen: &libraryScreen{mode: librarySearchAll, results: librarySearchResult{}},
+				screen: &LibrarySearchPresenter{Mode: LibrarySearchAll, Results: LibrarySearchResult{}},
 			},
 			{
 				name: "loading",
-				screen: &libraryScreen{
-					mode:    librarySearchAll,
-					loading: &libraryLoading{},
-					results: librarySearchResult{books: base, total: len(base)},
+				screen: &LibrarySearchPresenter{
+					Mode:    LibrarySearchAll,
+					Loading: &LibraryLoading{},
+					Results: LibrarySearchResult{Books: base, Total: len(base)},
 				},
 			},
 			{
 				name: "pending",
-				screen: &libraryScreen{
-					mode:    librarySearchAll,
-					query:   "x",
-					pending: true,
-					results: librarySearchResult{books: base, total: len(base)},
+				screen: &LibrarySearchPresenter{
+					Mode:    LibrarySearchAll,
+					Query:   "x",
+					Pending: true,
+					Results: LibrarySearchResult{Books: base, Total: len(base)},
 				},
 			},
 			{
 				name: "index error",
-				screen: &libraryScreen{
-					mode:     librarySearchAll,
-					query:    "x",
-					indexErr: errors.New("index failed"),
-					results:  librarySearchResult{books: base, total: len(base)},
+				screen: &LibrarySearchPresenter{
+					Mode:     LibrarySearchAll,
+					Query:    "x",
+					IndexErr: errors.New("index failed"),
+					Results:  LibrarySearchResult{Books: base, Total: len(base)},
 				},
 			},
 			{
 				name: "search error",
-				screen: &libraryScreen{
-					mode:    librarySearchAll,
-					query:   "x",
-					results: librarySearchResult{books: base, total: len(base), err: errors.New("search failed")},
+				screen: &LibrarySearchPresenter{
+					Mode:    LibrarySearchAll,
+					Query:   "x",
+					Results: LibrarySearchResult{Books: base, Total: len(base), Err: errors.New("search failed")},
 				},
 			},
 		}
@@ -581,18 +581,18 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 				Matches: []library.MatchSpan{{Start: start, End: start + len("match")}},
 			}
 		}
-		screen := &libraryScreen{
-			mode:      librarySearchAll,
-			query:     "match",
-			results:   librarySearchResult{books: entries, total: len(entries), bookLabels: labels},
-			selection: openList{selected: 0, top: 0},
+		screen := &LibrarySearchPresenter{
+			Mode:      LibrarySearchAll,
+			Query:     "match",
+			Results:   LibrarySearchResult{Books: entries, Total: len(entries), BookLabels: labels},
+			Selection: OpenList{Selected: 0, Top: 0},
 		}
 		theme := libraryLoadingTheme()
 		normal := libraryCountAttrIndex(theme.FooterText)
 		accent := libraryCountAttrIndex(theme.FocusColor)
 		background := libraryCountAttrIndex(theme.FooterBackground)
 		_, g := renderLibraryCountPaneView(t, screen, columns, rows)
-		view, err := g.View(libraryResultsView)
+		view, err := g.View(LibraryResultsView)
 		if err != nil {
 			t.Fatalf("results view: %v", err)
 		}
@@ -874,15 +874,15 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 		}
 		callbacks := make(chan func(), 4)
 		enqueue := func(apply func()) { callbacks <- apply }
-		screen := &libraryScreen{
-			source: source,
-			mode:   librarySearchAll,
-			query:  "old",
-			order:  library.BookOrderAuthor,
+		screen := &LibrarySearchPresenter{
+			Source: source,
+			Mode:   LibrarySearchAll,
+			Query:  "old",
+			Order:  library.BookOrderAuthor,
 		}
-		defer screen.cancelSearch()
+		defer screen.CancelSearch()
 
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 		oldCall := receiveLibraryScreenEvent(t, requests)
 		if oldCall.text != "old" || oldCall.scope != library.BookScopeAll || oldCall.order != library.BookOrderAuthor {
 			t.Fatalf("old request = %+v, want all/old/author", oldCall)
@@ -891,10 +891,10 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 		replies <- libraryCountReply{books: oldBooks, total: 502}
 		oldApply := receiveLibraryScreenEvent(t, callbacks)
 
-		if !screen.edit(0, 'x') || screen.query != "oldx" {
-			t.Fatalf("query edit left %q, want oldx", screen.query)
+		if !screen.Edit(0, 'x') || screen.Query != "oldx" {
+			t.Fatalf("query edit left %q, want oldx", screen.Query)
 		}
-		screen.applySortOrder(library.BookOrderTitle, enqueue)
+		screen.ApplySortOrder(library.BookOrderTitle, enqueue)
 		newCall := receiveLibraryScreenEvent(t, requests)
 		if newCall.text != "oldx" || newCall.scope != library.BookScopeAll || newCall.order != library.BookOrderTitle {
 			t.Fatalf("new request = %+v, want all/oldx/title", newCall)
@@ -902,16 +902,16 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 		newBooks := libraryCountTestBooks(20)
 		replies <- libraryCountReply{books: newBooks, total: len(newBooks)}
 		newApply := receiveLibraryScreenEvent(t, callbacks)
-		if !screen.pending {
+		if !screen.Pending {
 			t.Fatal("new result arrived without pending state")
 		}
 		newApply()
-		if screen.pending || screen.results.total != len(newBooks) ||
-			!slices.Equal(entryKeysForTest(screen.results.books), entryKeysForTest(newBooks)) {
+		if screen.Pending || screen.Results.Total != len(newBooks) ||
+			!slices.Equal(entryKeysForTest(screen.Results.Books), entryKeysForTest(newBooks)) {
 			t.Fatalf("new results = total %d len %d pending=%t, want total %d len %d",
-				screen.results.total, len(screen.results.books), screen.pending, len(newBooks), len(newBooks))
+				screen.Results.Total, len(screen.Results.Books), screen.Pending, len(newBooks), len(newBooks))
 		}
-		screen.selection = openList{selected: 12, top: 5}
+		screen.Selection = OpenList{Selected: 12, Top: 5}
 		beforeTitle, beforeLines := renderLibraryCountPane(t, screen, 40, 8)
 		if !strings.Contains(beforeTitle, "[Books] 20") || strings.Contains(beforeTitle, "502") {
 			t.Fatalf("active title = %q, want [Books] 20 without stale total", beforeTitle)
@@ -921,13 +921,13 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 		}
 
 		oldApply()
-		if screen.query != "oldx" || screen.order != library.BookOrderTitle ||
-			screen.pending || screen.selection != (openList{selected: 12, top: 5}) ||
-			screen.results.total != len(newBooks) ||
-			!slices.Equal(entryKeysForTest(screen.results.books), entryKeysForTest(newBooks)) {
+		if screen.Query != "oldx" || screen.Order != library.BookOrderTitle ||
+			screen.Pending || screen.Selection != (OpenList{Selected: 12, Top: 5}) ||
+			screen.Results.Total != len(newBooks) ||
+			!slices.Equal(entryKeysForTest(screen.Results.Books), entryKeysForTest(newBooks)) {
 			t.Fatalf("stale reply changed state: query=%q order=%d pending=%t selection=%+v total=%d books=%v",
-				screen.query, screen.order, screen.pending, screen.selection,
-				screen.results.total, entryKeysForTest(screen.results.books))
+				screen.Query, screen.Order, screen.Pending, screen.Selection,
+				screen.Results.Total, entryKeysForTest(screen.Results.Books))
 		}
 		afterTitle, afterLines := renderLibraryCountPane(t, screen, 40, 8)
 		if afterTitle != beforeTitle || !slices.Equal(afterLines, beforeLines) {
@@ -967,35 +967,35 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 		}
 		callbacks := make(chan func(), 4)
 		enqueue := func(apply func()) { callbacks <- apply }
-		screen := &libraryScreen{
-			source: source,
-			mode:   librarySearchAll,
-			query:  "old",
-			order:  library.BookOrderTitle,
+		screen := &LibrarySearchPresenter{
+			Source: source,
+			Mode:   LibrarySearchAll,
+			Query:  "old",
+			Order:  library.BookOrderTitle,
 		}
-		defer screen.cancelSearch()
+		defer screen.CancelSearch()
 
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 		oldRequest := receiveLibraryScreenEvent(t, oldCall)
 		canceledCtx := oldRequest.ctx
 		if oldRequest.goroutine == 0 {
 			t.Fatal("could not determine canceled worker goroutine ID")
 		}
-		if !screen.edit(0, 'x') || screen.query != "oldx" {
-			t.Fatalf("query edit left %q, want oldx", screen.query)
+		if !screen.Edit(0, 'x') || screen.Query != "oldx" {
+			t.Fatalf("query edit left %q, want oldx", screen.Query)
 		}
 		if !errors.Is(canceledCtx.Err(), context.Canceled) {
 			t.Fatalf("old context err = %v, want context.Canceled", canceledCtx.Err())
 		}
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 		newApply := receiveLibraryScreenEvent(t, callbacks)
 		newApply()
-		if screen.pending || screen.results.total != len(newBooks) ||
-			!slices.Equal(entryKeysForTest(screen.results.books), entryKeysForTest(newBooks)) {
+		if screen.Pending || screen.Results.Total != len(newBooks) ||
+			!slices.Equal(entryKeysForTest(screen.Results.Books), entryKeysForTest(newBooks)) {
 			t.Fatalf("new results = total %d len %d pending=%t, want %d books",
-				screen.results.total, len(screen.results.books), screen.pending, len(newBooks))
+				screen.Results.Total, len(screen.Results.Books), screen.Pending, len(newBooks))
 		}
-		screen.selection = openList{selected: 12, top: 5}
+		screen.Selection = OpenList{Selected: 12, Top: 5}
 		beforeTitle, beforeLines := renderLibraryCountPane(t, screen, 40, 8)
 
 		releaseOld()
@@ -1010,13 +1010,13 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 				drained = true
 			}
 		}
-		if screen.query != "oldx" || screen.order != library.BookOrderTitle ||
-			screen.pending || screen.selection != (openList{selected: 12, top: 5}) ||
-			screen.results.total != len(newBooks) ||
-			!slices.Equal(entryKeysForTest(screen.results.books), entryKeysForTest(newBooks)) {
+		if screen.Query != "oldx" || screen.Order != library.BookOrderTitle ||
+			screen.Pending || screen.Selection != (OpenList{Selected: 12, Top: 5}) ||
+			screen.Results.Total != len(newBooks) ||
+			!slices.Equal(entryKeysForTest(screen.Results.Books), entryKeysForTest(newBooks)) {
 			t.Fatalf("canceled result changed state: query=%q order=%d pending=%t selection=%+v total=%d books=%v",
-				screen.query, screen.order, screen.pending, screen.selection,
-				screen.results.total, entryKeysForTest(screen.results.books))
+				screen.Query, screen.Order, screen.Pending, screen.Selection,
+				screen.Results.Total, entryKeysForTest(screen.Results.Books))
 		}
 		afterTitle, afterLines := renderLibraryCountPane(t, screen, 40, 8)
 		if afterTitle != beforeTitle || !slices.Equal(afterLines, beforeLines) {

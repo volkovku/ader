@@ -298,24 +298,24 @@ func TestTC04_LibraryBookResultRowRendersRatingsAndStyles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			labels := make([]library.BookLabel, len(entries))
-			screen := &libraryScreen{
-				mode:      librarySearchAll,
-				query:     "Atlas",
-				order:     libraryDefaultOrder,
-				results:   librarySearchResult{books: entries, total: len(entries)},
-				selection: openList{selected: 0, top: 0},
+			screen := &LibrarySearchPresenter{
+				Mode:      LibrarySearchAll,
+				Query:     "Atlas",
+				Order:     LibraryDefaultOrder,
+				Results:   LibrarySearchResult{Books: entries, Total: len(entries)},
+				Selection: OpenList{Selected: 0, Top: 0},
 			}
 			if tc.cached {
 				copy(labels, cachedLabels)
-				screen.results.bookLabels = labels
+				screen.Results.BookLabels = labels
 			} else {
 				for index, entry := range entries {
-					labels[index] = library.BookLabel{Text: libraryResultLabel(entry)}
+					labels[index] = library.BookLabel{Text: LibraryResultLabel(entry)}
 				}
 			}
 
 			_, g := renderLibraryCountPaneView(t, screen, contentWidth+2, len(entries)+2)
-			view, err := g.View(libraryResultsView)
+			view, err := g.View(LibraryResultsView)
 			if err != nil {
 				t.Fatalf("results view: %v", err)
 			}
@@ -345,15 +345,15 @@ func TestTC04_LibraryBookResultRowRendersRatingsAndStyles(t *testing.T) {
 	t.Run("name-only results unchanged", func(t *testing.T) {
 		const width = 40
 		names := []string{"Atlas Writer", "Other Author"}
-		screen := &libraryScreen{
-			mode:      librarySearchAuthors,
-			query:     "atlas",
-			order:     libraryDefaultOrder,
-			results:   librarySearchResult{names: names, total: len(names)},
-			selection: openList{selected: 0, top: 0},
+		screen := &LibrarySearchPresenter{
+			Mode:      LibrarySearchAuthors,
+			Query:     "atlas",
+			Order:     LibraryDefaultOrder,
+			Results:   LibrarySearchResult{Names: names, Total: len(names)},
+			Selection: OpenList{Selected: 0, Top: 0},
 		}
 		_, g := renderLibraryCountPaneView(t, screen, width+2, len(names)+2)
-		view, err := g.View(libraryResultsView)
+		view, err := g.View(LibraryResultsView)
 		if err != nil {
 			t.Fatalf("results view: %v", err)
 		}
@@ -363,7 +363,7 @@ func TestTC04_LibraryBookResultRowRendersRatingsAndStyles(t *testing.T) {
 		}
 		for rowIndex, name := range names {
 			selected := rowIndex == 0
-			raw := libraryDisplayRow(displayOpenText(name), width, selected, theme.FooterText)
+			raw := LibraryDisplayRow(DisplayOpenText(name), width, selected, theme.FooterText)
 			expected := parseLibraryCountStyledLine(t, raw, theme.FooterText, theme.FooterBackground)
 			if len(rendered[rowIndex]) != len(expected) {
 				t.Fatalf("name row %d rendered %d cells, want %d: %+v",
@@ -423,18 +423,18 @@ func TestTC05_LibraryBookResultRowRatingWidthsSelectionAndLeaks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			const rows = 3
 			columns := tc.width + 2
-			screen := &libraryScreen{
-				mode:    librarySearchAll,
-				query:   "Atlas",
-				order:   libraryDefaultOrder,
-				results: librarySearchResult{books: entries, total: len(entries), bookLabels: labels},
-				selection: openList{
-					selected: 0,
-					top:      0,
+			screen := &LibrarySearchPresenter{
+				Mode:    LibrarySearchAll,
+				Query:   "Atlas",
+				Order:   LibraryDefaultOrder,
+				Results: LibrarySearchResult{Books: entries, Total: len(entries), BookLabels: labels},
+				Selection: OpenList{
+					Selected: 0,
+					Top:      0,
 				},
 			}
 			_, g := renderLibraryCountPaneView(t, screen, columns, rows)
-			view, err := g.View(libraryResultsView)
+			view, err := g.View(LibraryResultsView)
 			if err != nil {
 				t.Fatalf("results view: %v", err)
 			}
@@ -442,7 +442,7 @@ func TestTC05_LibraryBookResultRowRatingWidthsSelectionAndLeaks(t *testing.T) {
 			if len(rendered) != rows {
 				t.Fatalf("rendered %d rows, want %d", len(rendered), rows)
 			}
-			bar := drawLibraryResultsScrollbar(rows, 0, len(entries))
+			bar := DrawLibraryResultsScrollbar(rows, 0, len(entries))
 			if len(bar) != rows {
 				t.Fatalf("expected scrollbar rows = %d, want %d", len(bar), rows)
 			}

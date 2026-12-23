@@ -59,68 +59,6 @@ func (s libraryScreenSourceStub) Status() library.IndexStatus {
 	return s.status()
 }
 
-func TestTC04_LibraryScreenSearchModes(t *testing.T) {
-	const query = "  Ветер "
-	general := []library.Entry{{ID: library.EntryID{Key: "b.fb2"}}, {ID: library.EntryID{Key: "a.fb2"}}}
-	titles := []library.Entry{{ID: library.EntryID{Key: "a.fb2"}}}
-	authors, series := []string{"Lem"}, []string{"Terra"}
-	const order = library.BookOrderSeries
-	var calls []string
-	source := libraryScreenSourceStub{
-		findBooks: func(_ context.Context, q string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
-			calls = append(calls, fmt.Sprintf("books:%s:%d:%d", q, scope, order))
-			switch scope {
-			case library.BookScopeAll:
-				return general, len(general), nil
-			case library.BookScopeTitle:
-				return titles, len(titles), nil
-			default:
-				return nil, 0, fmt.Errorf("unexpected book scope %d", scope)
-			}
-		},
-		author: func(_ context.Context, q string) ([]string, error) {
-			calls = append(calls, "authors:"+q)
-			return authors, nil
-		},
-		series: func(_ context.Context, q string) ([]string, error) {
-			calls = append(calls, "series:"+q)
-			return series, nil
-		},
-	}
-
-	screen := libraryScreen{source: source, order: libraryDefaultOrder, query: query}
-	for _, tc := range []struct {
-		step    int
-		mode    librarySearchMode
-		section string
-		call    string
-		result  librarySearchResult
-	}{
-		{0, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general, total: len(general)}},
-		{1, librarySearchAuthors, "Authors", "authors:" + query, librarySearchResult{names: authors}},
-		{1, librarySearchSeries, "Series", "series:" + query, librarySearchResult{names: series}},
-		{1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles, total: len(titles)}},
-		{1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general, total: len(general)}},
-		{-1, librarySearchTitles, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeTitle, order), librarySearchResult{books: titles, total: len(titles)}},
-		{-1, librarySearchSeries, "Series", "series:" + query, librarySearchResult{names: series}},
-		{-1, librarySearchAuthors, "Authors", "authors:" + query, librarySearchResult{names: authors}},
-		{-1, librarySearchAll, "Books", fmt.Sprintf("books:%s:%d:%d", query, library.BookScopeAll, order), librarySearchResult{books: general, total: len(general)}},
-	} {
-		if tc.step != 0 {
-			screen.switchMode(tc.step)
-		}
-		if screen.query != query || screen.mode != tc.mode || screen.mode.sectionTitle() != tc.section {
-			t.Fatalf("switch by %d left mode %v, section %q, query %q, want %v, %q, %q",
-				tc.step, screen.mode, screen.mode.sectionTitle(), screen.query, tc.mode, tc.section, query)
-		}
-		calls = nil
-		got := searchLibrary(context.Background(), screen.source, screen.mode, screen.query, order)
-		if !reflect.DeepEqual(got, tc.result) || !slices.Equal(calls, []string{tc.call}) {
-			t.Errorf("mode %v returned %+v from calls %q, want %+v from %s", tc.mode, got, calls, tc.result, tc.call)
-		}
-	}
-}
-
 func receiveLibraryScreenEvent[T any](t *testing.T, events <-chan T) T {
 	t.Helper()
 	select {
@@ -146,16 +84,16 @@ func TestTC05_LibraryScreenDiscardsStaleSearches(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	searchErr := errors.New("old search error")
 	oldBook := library.Entry{ID: library.EntryID{Key: "old.fb2"}}
-	screen := libraryScreen{
-		order: libraryDefaultOrder,
-		query: "С",
-		results: librarySearchResult{
-			books: []library.Entry{oldBook},
-			total: 2,
-			err:   searchErr,
+	screen := LibrarySearchPresenter{
+		Order: LibraryDefaultOrder,
+		Query: "С",
+		Results: LibrarySearchResult{
+			Books: []library.Entry{oldBook},
+			Total: 2,
+			Err:   searchErr,
 		},
-		selection: openList{selected: 3, top: 2},
-		source: libraryScreenSourceStub{
+		Selection: OpenList{Selected: 3, Top: 2},
+		Source: libraryScreenSourceStub{
 			findBooks: func(ctx context.Context, text string, scope library.BookScope, order library.BookOrder) ([]library.Entry, int, error) {
 				if scope != library.BookScopeAll || order != library.BookOrderAuthor {
 					t.Errorf("book search scope=%d order=%d, want all and author default", scope, order)
@@ -174,43 +112,43 @@ func TestTC05_LibraryScreenDiscardsStaleSearches(t *testing.T) {
 			},
 		},
 	}
-	defer screen.cancelSearch()
+	defer screen.CancelSearch()
 
 	// Seed a pending timer far in the future so replacing it requires no wall-clock race.
 	pendingTimer := time.AfterFunc(time.Hour, func() {})
 	defer pendingTimer.Stop()
-	screen.timer = pendingTimer
+	screen.Timer = pendingTimer
 	for _, ch := range "е́" {
-		if !screen.edit(0, ch) {
+		if !screen.Edit(0, ch) {
 			t.Fatalf("editor rejected %q", ch)
 		}
 	}
-	screen.scheduleSearch(func(apply func()) { allCallbacks <- apply })
+	screen.ScheduleSearch(func(apply func()) { allCallbacks <- apply })
 	if pendingTimer.Stop() {
 		t.Error("rapid edits left the prior debounce timer armed")
 	}
-	if !screen.pending || screen.selection != (openList{}) ||
-		!reflect.DeepEqual(screen.results, librarySearchResult{}) {
-		t.Fatalf("query edit left pending=%t, selection=%+v, results=%+v", screen.pending, screen.selection, screen.results)
+	if !screen.Pending || screen.Selection != (OpenList{}) ||
+		!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
+		t.Fatalf("query edit left pending=%t, selection=%+v, results=%+v", screen.Pending, screen.Selection, screen.Results)
 	}
 	first := receiveLibraryScreenEvent(t, started)
 	if first.query != "Се́" {
 		t.Fatalf("dispatched query = %q, want latest text %q", first.query, "Се́")
 	}
 
-	screen.switchMode(1)
+	screen.SwitchMode(1)
 	if !errors.Is(first.ctx.Err(), context.Canceled) {
 		t.Fatal("changing mode did not cancel the running search")
 	}
 	scheduleAuthor := func() {
-		screen.scheduleSearch(func(apply func()) { authorCallbacks <- apply })
+		screen.ScheduleSearch(func(apply func()) { authorCallbacks <- apply })
 	}
 	scheduleAuthor()
 	if got := receiveLibraryScreenEvent(t, authorCalls); got != first.query {
 		t.Errorf("changed mode dispatched %q, want preserved query %q", got, first.query)
 	}
 	stale := receiveLibraryScreenEvent(t, authorCallbacks)
-	if !screen.pending || len(screen.results.names) != 0 {
+	if !screen.Pending || len(screen.Results.Names) != 0 {
 		t.Fatal("worker applied author results before the queue callback")
 	}
 	select {
@@ -219,40 +157,40 @@ func TestTC05_LibraryScreenDiscardsStaleSearches(t *testing.T) {
 	default:
 	}
 
-	if !screen.edit(gocui.KeyBackspace2, 0) || screen.query != "Се" {
-		t.Fatalf("backspace left query %q, want Се", screen.query)
+	if !screen.Edit(gocui.KeyBackspace2, 0) || screen.Query != "Се" {
+		t.Fatalf("backspace left query %q, want Се", screen.Query)
 	}
 	scheduleAuthor()
 	stale()
-	if !screen.pending || len(screen.results.names) != 0 {
+	if !screen.Pending || len(screen.Results.Names) != 0 {
 		t.Fatal("outdated queue callback changed current search state")
 	}
 	if got := receiveLibraryScreenEvent(t, authorCalls); got != "Се" {
 		t.Errorf("replacement search dispatched %q, want Се", got)
 	}
 	receiveLibraryScreenEvent(t, authorCallbacks)()
-	if screen.pending || !slices.Equal(screen.results.names, []string{"Се"}) {
-		t.Fatalf("applying latest callback left pending=%t, results=%+v", screen.pending, screen.results)
+	if screen.Pending || !slices.Equal(screen.Results.Names, []string{"Се"}) {
+		t.Fatalf("applying latest callback left pending=%t, results=%+v", screen.Pending, screen.Results)
 	}
 
 	scheduleAuthor()
 	receiveLibraryScreenEvent(t, authorCalls)
 	canceled := receiveLibraryScreenEvent(t, authorCallbacks)
-	screen.cancelSearch()
+	screen.CancelSearch()
 	canceled()
-	if screen.pending || !reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	if screen.Pending || !reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatal("explicitly canceled callback changed search state")
 	}
 
 	for range "Се" {
-		screen.edit(gocui.KeyBackspace, 0)
+		screen.Edit(gocui.KeyBackspace, 0)
 	}
-	screen.edit(gocui.KeySpace, 0)
+	screen.Edit(gocui.KeySpace, 0)
 	scheduleAuthor()
-	if screen.query != " " || screen.pending || screen.timer != nil || screen.cancel != nil ||
-		!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	if screen.Query != " " || screen.Pending || screen.Timer != nil || screen.Cancel != nil ||
+		!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatalf("blank input left query=%q, pending=%t, timer=%v, results=%+v",
-			screen.query, screen.pending, screen.timer, screen.results)
+			screen.Query, screen.Pending, screen.Timer, screen.Results)
 	}
 	select {
 	case query := <-authorCalls:
@@ -268,45 +206,45 @@ func TestTC06_LibraryScreenSelectionAndLabels(t *testing.T) {
 			Title: "Книга\nдва", Authors: []string{"A\tB", "C"},
 		}},
 	}
-	screen := libraryScreen{order: libraryDefaultOrder, results: librarySearchResult{books: entries}}
+	screen := LibrarySearchPresenter{Order: LibraryDefaultOrder, Results: LibrarySearchResult{Books: entries}}
 	for _, tc := range []struct {
 		step  int
 		index int
 	}{{-5, 0}, {1, 1}, {5, 1}, {-1, 0}} {
-		screen.move(tc.step)
-		if entry, ok := screen.selectedBook(); !ok || entry.ID != entries[tc.index].ID {
+		screen.Move(tc.step)
+		if entry, ok := screen.SelectedBook(); !ok || entry.ID != entries[tc.index].ID {
 			t.Errorf("moving by %d selected %v (%t), want %v", tc.step, entry.ID, ok, entries[tc.index].ID)
 		}
 	}
 	for i, want := range []string{"untitled.fb2", "A B, C. Книга два"} {
-		if got := libraryResultLabel(entries[i]); got != want {
+		if got := LibraryResultLabel(entries[i]); got != want {
 			t.Errorf("label for %q = %q, want %q", entries[i].ID.Key, got, want)
 		}
 	}
 
-	screen.switchMode(-1)
-	screen.results.books = entries
-	if entry, ok := screen.selectedBook(); !ok || entry.ID != entries[0].ID {
+	screen.SwitchMode(-1)
+	screen.Results.Books = entries
+	if entry, ok := screen.SelectedBook(); !ok || entry.ID != entries[0].ID {
 		t.Errorf("title search selected %v (%t), want %v", entry.ID, ok, entries[0].ID)
 	}
 	for _, tc := range []struct {
 		name      string
-		mode      librarySearchMode
-		result    librarySearchResult
+		mode      LibrarySearchMode
+		result    LibrarySearchResult
 		pending   bool
 		selection int
 	}{
-		{name: "authors", mode: librarySearchAuthors, result: librarySearchResult{books: entries, names: []string{"Author"}}},
-		{name: "series", mode: librarySearchSeries, result: librarySearchResult{books: entries, names: []string{"Series"}}},
-		{name: "error", result: librarySearchResult{books: entries, err: errors.New("search failed")}},
-		{name: "pending", result: librarySearchResult{books: entries}, pending: true},
+		{name: "authors", mode: LibrarySearchAuthors, result: LibrarySearchResult{Books: entries, Names: []string{"Author"}}},
+		{name: "series", mode: LibrarySearchSeries, result: LibrarySearchResult{Books: entries, Names: []string{"Series"}}},
+		{name: "error", result: LibrarySearchResult{Books: entries, Err: errors.New("search failed")}},
+		{name: "pending", result: LibrarySearchResult{Books: entries}, pending: true},
 		{name: "empty"},
-		{name: "missing", result: librarySearchResult{books: entries}, selection: len(entries)},
+		{name: "missing", result: LibrarySearchResult{Books: entries}, selection: len(entries)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			screen.switchMode(int(tc.mode - screen.mode))
-			screen.results, screen.pending, screen.selection.selected = tc.result, tc.pending, tc.selection
-			if entry, ok := screen.selectedBook(); ok {
+			screen.SwitchMode(int(tc.mode - screen.Mode))
+			screen.Results, screen.Pending, screen.Selection.Selected = tc.result, tc.pending, tc.selection
+			if entry, ok := screen.SelectedBook(); ok {
 				t.Errorf("selected unexpected book %v", entry.ID)
 			}
 		})
@@ -334,59 +272,59 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 
 	selected := library.RegistryEntry{Name: "Домашняя 漢界", Path: root}
 	libraries := []library.RegistryEntry{{Name: "Other", Path: t.TempDir()}, selected}
-	position := openList{selected: 1, top: 1}
+	position := OpenList{Selected: 1, Top: 1}
 	previousPath := filepath.Join(root, "current.txt")
-	r := reader{
+	r := AppPresenter{Reader: Reader{Loaded: true},
 		bookPath: previousPath,
-		loaded:   true,
-		opener:   bookDialog{active: true, tab: librariesTab, libraries: libraries, librariesList: position},
+
+		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position}, Active: true, Tab: LibrariesTab},
 	}
-	if err := r.selectBook(nil); err != nil {
+	if err := terminalForTest(&r).selectBook(nil); err != nil {
 		t.Fatal(err)
 	}
 	first := r.libraryScreen
-	if first == nil || first.entry != selected || first.mode != librarySearchAll ||
-		first.order != library.BookOrderAuthor ||
-		first.query != "" || first.pending || !reflect.DeepEqual(first.results, librarySearchResult{}) {
+	if first == nil || first.Entry != selected || first.Mode != LibrarySearchAll ||
+		first.Order != library.BookOrderAuthor ||
+		first.Query != "" || first.Pending || !reflect.DeepEqual(first.Results, LibrarySearchResult{}) {
 		t.Fatalf("new screen = %+v, want the selected library with empty all-mode author-order search", first)
 	}
-	if dir, ok := first.source.(*library.Directory); !ok || dir.Status() != (library.IndexStatus{}) {
-		t.Fatalf("opening screen initialized its snapshot or used unexpected source %T", first.source)
+	if dir, ok := first.Source.(*library.Directory); !ok || dir.Status() != (library.IndexStatus{}) {
+		t.Fatalf("opening screen initialized its snapshot or used unexpected source %T", first.Source)
 	}
 
-	shortcut := r.readerKey('o', func(*gocui.Gui, *gocui.View) error {
+	shortcut := terminalForTest(&r).readerKey('o', func(*gocui.Gui, *gocui.View) error {
 		t.Fatal("reader shortcut ran with library screen active")
 		return nil
 	})
-	for _, handler := range []func(*gocui.Gui, *gocui.View) error{shortcut, r.toggleHelp, r.toggleNarrationPause} {
+	for _, handler := range []func(*gocui.Gui, *gocui.View) error{shortcut, terminalForTest(&r).toggleHelp, terminalForTest(&r).toggleNarrationPause} {
 		if err := handler(nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	first.edit(0, '界')
-	first.switchMode(1)
-	if first.query != "o? 界" || first.mode != librarySearchAuthors || r.helpOpen {
-		t.Fatalf("editing and switching left query %q, mode %v, help open %t", first.query, first.mode, r.helpOpen)
+	first.Edit(0, '界')
+	first.SwitchMode(1)
+	if first.Query != "o? 界" || first.Mode != LibrarySearchAuthors || r.HelpOpen {
+		t.Fatalf("editing and switching left query %q, mode %v, help open %t", first.Query, first.Mode, r.HelpOpen)
 	}
 
 	g := &gocui.Gui{}
-	for _, name := range []string{"status", openView} {
+	for _, name := range []string{"status", OpenView} {
 		if _, err := g.SetView(name, 0, 0, 8, 3); err != gocui.ErrUnknownView {
 			t.Fatal(err)
 		}
 	}
-	x, y, width, height, ok := libraryScreenRect(80, 24)
+	x, y, width, height, ok := LibraryScreenRect(80, 24)
 	if !ok || x != 10 || y != 3 || width != 60 || height != 18 {
 		t.Fatalf("modal rectangle = (%d, %d, %d, %d, %t), want (10, 3, 60, 18, true)", x, y, width, height, ok)
 	}
 	theme := r.activeTheme()
-	if err := r.drawLibrarySearchPane(g, theme, first, x, y, width); err != nil {
+	if err := terminalForTest(&r).drawLibrarySearchPane(g, theme, first, x, y, width); err != nil {
 		t.Fatal(err)
 	}
-	if err := drawLibraryResultsPane(g, theme, first, x, y+3, width, height-3); err != nil {
+	if err := DrawLibraryResultsPane(g, theme, first, x, y+3, width, height-3); err != nil {
 		t.Fatal(err)
 	}
-	searchFrame, err := g.View(librarySearchView + "-frame")
+	searchFrame, err := g.View(LibrarySearchPane + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,14 +332,14 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 		!strings.HasSuffix(top, "[Домашняя 漢 界 ]╮") || len([]rune(top)) != width {
 		t.Errorf("search frame border = %q, want four English tabs and right-aligned full-width registry label in %d buffer cells", top, width)
 	}
-	resultsFrame, err := g.View(libraryResultsView + "-frame")
+	resultsFrame, err := g.View(LibraryResultsView + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if top := libraryFormRow(resultsFrame, 0); !strings.HasPrefix(top, "╭[Authors]") {
 		t.Errorf("results frame border = %q, want author section title", top)
 	}
-	input, err := g.SetCurrentView(librarySearchView)
+	input, err := g.SetCurrentView(LibrarySearchPane)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,69 +350,75 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 	if cx, cy := input.Cursor(); cx != 14 || cy != 0 {
 		t.Errorf("search cursor = (%d, %d), want (14, 0)", cx, cy)
 	}
-	if err := r.closeLibraryScreen(g); err != nil {
+	if err := terminalForTest(&r).closeLibraryScreen(g); err != nil {
 		t.Fatal(err)
 	}
-	if r.libraryScreen != nil || g.Cursor || g.CurrentView() == nil || g.CurrentView().Name() != openView ||
-		!r.opener.active || r.opener.tab != librariesTab || r.opener.librariesList != position {
+	if r.libraryScreen != nil || g.Cursor || g.CurrentView() == nil || g.CurrentView().Name() != OpenView ||
+		!r.opener.Active || r.opener.Tab != LibrariesTab || r.opener.LibrariesList != position {
 		t.Fatalf("closing search left screen=%+v, cursor=%t, focus=%v and dialog=%+v",
 			r.libraryScreen, g.Cursor, g.CurrentView(), r.opener)
 	}
-	for _, name := range []string{librarySearchView, librarySearchView + "-frame", libraryResultsView, libraryResultsView + "-frame"} {
+	for _, name := range []string{LibrarySearchPane, LibrarySearchPane + "-frame", LibraryResultsView, LibraryResultsView + "-frame"} {
 		if _, err := g.View(name); err != gocui.ErrUnknownView {
 			t.Errorf("closing search left %q: %v", name, err)
 		}
 	}
 
-	if err := r.selectBook(nil); err != nil {
+	if err := terminalForTest(&r).selectBook(nil); err != nil {
 		t.Fatal(err)
 	}
 	reopened := r.libraryScreen
-	if reopened == nil || reopened == first || reopened.entry != selected || reopened.mode != librarySearchAll ||
-		reopened.order != library.BookOrderAuthor || reopened.query != "" {
+	if reopened == nil || reopened == first || reopened.Entry != selected || reopened.Mode != LibrarySearchAll ||
+		reopened.Order != library.BookOrderAuthor || reopened.Query != "" {
 		t.Fatalf("reopened search = %+v, want fresh author-order state for %v", reopened, selected)
 	}
-	defer reopened.cancelSearch()
+	defer reopened.CancelSearch()
 	for _, ch := range "Ветер" {
-		reopened.edit(0, ch)
+		reopened.Edit(0, ch)
 	}
 	callbacks := make(chan func(), 1)
-	reopened.scheduleSearch(func(apply func()) { callbacks <- apply })
+	reopened.ScheduleSearch(func(apply func()) { callbacks <- apply })
 	receiveLibraryScreenEvent(t, callbacks)()
-	if entry, ok := reopened.selectedBook(); !ok || entry.ID.Key != "nested/a-book.fb2" {
+	if entry, ok := reopened.SelectedBook(); !ok || entry.ID.Key != "nested/a-book.fb2" {
 		t.Fatalf("selected book = %v (%t), want first fixture", entry.ID, ok)
 	}
 	if err := os.Remove(unavailable); err != nil {
 		t.Fatal(err)
 	}
 	activateLibraryBookFromMenu(t, &r, g)
-	if r.libraryScreen != reopened || reopened.selection != (openList{}) ||
-		len(reopened.results.books) != 2 || !r.loaded || r.bookPath != previousPath {
-		t.Fatalf("failed open left screen=%+v, reader loaded=%t and path=%q", r.libraryScreen, r.loaded, r.bookPath)
+	if r.libraryScreen != reopened || reopened.Selection != (OpenList{}) ||
+		len(reopened.Results.Books) != 2 || !r.Loaded || r.bookPath != previousPath {
+		t.Fatalf("failed open left screen=%+v, reader loaded=%t and path=%q", r.libraryScreen, r.Loaded, r.bookPath)
 	}
-	if err := drawLibraryResultsPane(g, theme, reopened, x, y+3, width, height-3); err != nil {
+	if err := DrawLibraryResultsPane(g, theme, reopened, x, y+3, width, height-3); err != nil {
 		t.Fatal(err)
 	}
-	results, err := g.View(libraryResultsView)
+	results, err := g.View(LibraryResultsView)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first, second, message := libraryFormRow(results, 0), libraryFormRow(results, 1), libraryFormRow(results, 2); !strings.Contains(first, "Ветер") || !strings.Contains(second, "Ветер") || strings.TrimSpace(message) == "" {
 		t.Errorf("failed open displayed rows %q, %q, %q, want both books followed by the error", first, second, message)
 	}
-	reopened.move(1)
-	if entry, ok := reopened.selectedBook(); !ok || entry.ID.Key != "nested/book.fb2" {
+	if err := terminalForTest(&r).escapeLibraryScreen(g); err != nil {
+		t.Fatal(err)
+	}
+	if reopened.BookMenu != nil || r.libraryScreen != reopened {
+		t.Fatalf("first Escape should close the failed book menu and restore the library: %+v", r.libraryScreen)
+	}
+	reopened.Move(1)
+	if entry, ok := reopened.SelectedBook(); !ok || entry.ID.Key != "nested/book.fb2" {
 		t.Fatalf("selected book = %v (%t), want nested fixture", entry.ID, ok)
 	}
 	activateLibraryBookFromMenu(t, &r, g)
 	if r.session != nil {
 		defer r.session.Close()
 	}
-	if r.libraryScreen != nil || r.opener.active || !r.loaded || r.bookPath != path ||
-		len(r.sourceLines) == 0 || !slices.Equal(r.opener.libraries, libraries) ||
+	if r.libraryScreen != nil || r.opener.Active || !r.Loaded || r.bookPath != path ||
+		len(r.SourceLines) == 0 || !slices.Equal(r.opener.Libraries, libraries) ||
 		g.CurrentView() == nil || g.CurrentView().Name() != "status" {
 		t.Fatalf("opening result left path=%q, loaded=%t, lines=%d, screen=%+v, dialog=%+v, focus=%v",
-			r.bookPath, r.loaded, len(r.sourceLines), r.libraryScreen, r.opener, g.CurrentView())
+			r.bookPath, r.Loaded, len(r.SourceLines), r.libraryScreen, r.opener, g.CurrentView())
 	}
 	recents, err := history.Recents()
 	if err != nil || len(recents) != 1 || recents[0].Path != path || recents[0].Title != "Ветер" {
@@ -483,7 +427,7 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 }
 
 func TestLibraryScreenWideGroupTitleAlignsResultsBorder(t *testing.T) {
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	for _, tc := range []struct {
 		name       string
@@ -512,11 +456,11 @@ func TestLibraryScreenWideGroupTitleAlignsResultsBorder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newLibraryScreenGUI(t)
-			screen := &libraryScreen{group: &libraryGroupView{name: "漢字"}}
-			if err := drawLibraryResultsPane(g, theme, screen, 2, 4, tc.width, 6); err != nil {
+			screen := &LibrarySearchPresenter{Group: &LibraryGroupView{Name: "漢字"}}
+			if err := DrawLibraryResultsPane(g, theme, screen, 2, 4, tc.width, 6); err != nil {
 				t.Fatal(err)
 			}
-			frame, err := g.View(libraryResultsView + "-frame")
+			frame, err := g.View(LibraryResultsView + "-frame")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -534,38 +478,36 @@ func TestLibraryScreenWideGroupTitleAlignsResultsBorder(t *testing.T) {
 }
 
 func TestLibraryScreenSmallTerminalShowsEnglishMessage(t *testing.T) {
-	r := reader{opener: bookDialog{
-		active: true,
-		tab:    librariesTab,
-		libraries: []library.RegistryEntry{{
-			Name: "Fixture",
-			Path: t.TempDir(),
-		}},
-		librariesList: openList{},
+	r := AppPresenter{opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{
+		Name: "Fixture",
+		Path: t.TempDir(),
+	}}, LibrariesList: OpenList{}},
+		Active: true,
+		Tab:    LibrariesTab,
 	}}
-	if err := r.openLibraryScreen(&gocui.Gui{}); err != nil {
+	if err := terminalForTest(&r).openLibraryScreen(&gocui.Gui{}); err != nil {
 		t.Fatalf("openLibraryScreen in too-small terminal: %v", err)
 	}
 	if r.libraryScreen != nil {
 		t.Fatalf("too-small terminal opened library screen %+v", r.libraryScreen)
 	}
-	if r.opener.message != "Enlarge the terminal" {
-		t.Fatalf("too-small terminal message = %q, want %q", r.opener.message, "Enlarge the terminal")
+	if r.opener.Message() != "Enlarge the terminal" {
+		t.Fatalf("too-small terminal message = %q, want %q", r.opener.Message(), "Enlarge the terminal")
 	}
-	if !r.opener.active || r.opener.tab != librariesTab {
+	if !r.opener.Active || r.opener.Tab != LibrariesTab {
 		t.Fatalf("too-small terminal changed dialog: %+v", r.opener)
 	}
 }
 
 func TestLibraryScreenCompactSearchPrefixUsesFind(t *testing.T) {
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	g := newLibraryScreenGUI(t)
-	screen := &libraryScreen{mode: librarySearchAll, order: libraryDefaultOrder, query: "x"}
-	if err := r.drawLibrarySearchPane(g, theme, screen, 0, 0, libraryScreenMinWidth); err != nil {
+	screen := &LibrarySearchPresenter{Mode: LibrarySearchAll, Order: LibraryDefaultOrder, Query: "x"}
+	if err := terminalForTest(&r).drawLibrarySearchPane(g, theme, screen, 0, 0, LibraryScreenMinWidth); err != nil {
 		t.Fatalf("draw compact search pane: %v", err)
 	}
-	input, err := g.View(librarySearchView)
+	input, err := g.View(LibrarySearchPane)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -579,36 +521,36 @@ func TestLibraryScreenCompactSearchPrefixUsesFind(t *testing.T) {
 }
 
 func TestLibraryScreenStatusMessagesAreEnglish(t *testing.T) {
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	for _, tc := range []struct {
 		name           string
-		screen         *libraryScreen
+		screen         *LibrarySearchPresenter
 		want           string
 		absent         []string
 		wantFrameTitle string
 	}{
 		{
 			name:           "pending",
-			screen:         &libraryScreen{mode: librarySearchAll, order: libraryDefaultOrder, query: "x", pending: true},
+			screen:         &LibrarySearchPresenter{Mode: LibrarySearchAll, Order: LibraryDefaultOrder, Query: "x", Pending: true},
 			want:           "Searching…",
 			absent:         []string{"Поиск…", "Loading"},
 			wantFrameTitle: "[Books]",
 		},
 		{
 			name:           "no results",
-			screen:         &libraryScreen{mode: librarySearchAll, order: libraryDefaultOrder, query: "x"},
+			screen:         &LibrarySearchPresenter{Mode: LibrarySearchAll, Order: LibraryDefaultOrder, Query: "x"},
 			want:           "No results",
 			absent:         []string{"Ничего не найдено"},
 			wantFrameTitle: "[Books]",
 		},
 		{
 			name: "group no results",
-			screen: &libraryScreen{
-				mode:  librarySearchAuthors,
-				order: libraryDefaultOrder,
-				query: "x",
-				group: &libraryGroupView{name: "Автор"},
+			screen: &LibrarySearchPresenter{
+				Mode:  LibrarySearchAuthors,
+				Order: LibraryDefaultOrder,
+				Query: "x",
+				Group: &LibraryGroupView{Name: "Автор"},
 			},
 			want:           "No results",
 			absent:         []string{"Ничего не найдено"},
@@ -617,10 +559,10 @@ func TestLibraryScreenStatusMessagesAreEnglish(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newLibraryScreenGUI(t)
-			if err := drawLibraryResultsPane(g, theme, tc.screen, 2, 4, 40, 6); err != nil {
+			if err := DrawLibraryResultsPane(g, theme, tc.screen, 2, 4, 40, 6); err != nil {
 				t.Fatalf("draw results pane: %v", err)
 			}
-			view, err := g.View(libraryResultsView)
+			view, err := g.View(LibraryResultsView)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -633,7 +575,7 @@ func TestLibraryScreenStatusMessagesAreEnglish(t *testing.T) {
 					t.Errorf("results pane = %q, must not contain %q", rendered, absent)
 				}
 			}
-			frame, err := g.View(libraryResultsView + "-frame")
+			frame, err := g.View(LibraryResultsView + "-frame")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -645,7 +587,7 @@ func TestLibraryScreenStatusMessagesAreEnglish(t *testing.T) {
 }
 
 func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	entriesFor := func(count int) []library.Entry {
 		entries := make([]library.Entry, count)
@@ -669,13 +611,13 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 	namesAtLimit := namesFor(library.SearchResultLimit)
 	namesBelowLimit := namesFor(library.SearchResultLimit - 1)
 	warning := library.IndexStatus{SkippedINPXFiles: 1, SkippedINPXRows: 2}
-	renderTitle := func(t *testing.T, screen *libraryScreen) string {
+	renderTitle := func(t *testing.T, screen *LibrarySearchPresenter) string {
 		t.Helper()
 		g := newLibraryScreenGUI(t)
-		if err := drawLibraryResultsPane(g, theme, screen, 2, 4, 80, 6); err != nil {
+		if err := DrawLibraryResultsPane(g, theme, screen, 2, 4, 80, 6); err != nil {
 			t.Fatalf("draw results pane: %v", err)
 		}
-		frame, err := g.View(libraryResultsView + "-frame")
+		frame, err := g.View(LibraryResultsView + "-frame")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -683,22 +625,22 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 	}
 	modes := []struct {
 		name    string
-		mode    librarySearchMode
+		mode    LibrarySearchMode
 		books   []library.Entry
 		names   []string
 		section string
 	}{
-		{name: "all", mode: librarySearchAll, books: booksAtLimit, section: "Books"},
-		{name: "title", mode: librarySearchTitles, books: booksAtLimit, section: "Books"},
-		{name: "authors", mode: librarySearchAuthors, names: namesAtLimit, section: "Authors"},
-		{name: "series", mode: librarySearchSeries, names: namesAtLimit, section: "Series"},
+		{name: "all", mode: LibrarySearchAll, books: booksAtLimit, section: "Books"},
+		{name: "title", mode: LibrarySearchTitles, books: booksAtLimit, section: "Books"},
+		{name: "authors", mode: LibrarySearchAuthors, names: namesAtLimit, section: "Authors"},
+		{name: "series", mode: LibrarySearchSeries, names: namesAtLimit, section: "Series"},
 	}
-	topLevelScreen := func(mode librarySearchMode, books []library.Entry, names []string) *libraryScreen {
-		return &libraryScreen{
-			mode:    mode,
-			order:   libraryDefaultOrder,
-			query:   "query",
-			results: librarySearchResult{books: books, names: names, total: len(books)},
+	topLevelScreen := func(mode LibrarySearchMode, books []library.Entry, names []string) *LibrarySearchPresenter {
+		return &LibrarySearchPresenter{
+			Mode:    mode,
+			Order:   LibraryDefaultOrder,
+			Query:   "query",
+			Results: LibrarySearchResult{Books: books, Names: names, Total: len(books)},
 		}
 	}
 
@@ -752,7 +694,7 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 		for _, tc := range modes {
 			t.Run(tc.name, func(t *testing.T) {
 				screen := topLevelScreen(tc.mode, tc.books, tc.names)
-				screen.results.status = warning
+				screen.Results.Status = warning
 				wantPrefix := fmt.Sprintf("╭[!] [%s] Limit: 500 INPX: 1 files, 2 rows skipped", tc.section)
 				if tc.books != nil {
 					wantPrefix = "╭[!] [Books] 500 INPX: 1 files, 2 rows skipped"
@@ -765,8 +707,8 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 	})
 
 	t.Run("INPX warning below limit", func(t *testing.T) {
-		screen := topLevelScreen(librarySearchAll, booksBelowLimit, nil)
-		screen.results.status = warning
+		screen := topLevelScreen(LibrarySearchAll, booksBelowLimit, nil)
+		screen.Results.Status = warning
 		got := renderTitle(t, screen)
 		if wantPrefix := "╭[!] [Books] 499 INPX: 1 files, 2 rows skipped"; !strings.HasPrefix(got, wantPrefix) {
 			t.Errorf("results frame = %q, want prefix %q", got, wantPrefix)
@@ -779,25 +721,25 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 	t.Run("groups never show limit", func(t *testing.T) {
 		for _, tc := range []struct {
 			name   string
-			mode   librarySearchMode
+			mode   LibrarySearchMode
 			count  int
 			status library.IndexStatus
 			want   string
 		}{
-			{name: "500 rows", mode: librarySearchAuthors, count: library.SearchResultLimit, want: "╭[Books: Group] 500"},
-			{name: "more than 500 rows", mode: librarySearchSeries, count: library.SearchResultLimit + 20, want: "╭[Books: Group] 520"},
-			{name: "with INPX warning", mode: librarySearchAuthors, count: library.SearchResultLimit + 20, status: warning, want: "╭[!] [Books: Group] 520 INPX: 1 files, 2 rows skipped"},
+			{name: "500 rows", mode: LibrarySearchAuthors, count: library.SearchResultLimit, want: "╭[Books: Group] 500"},
+			{name: "more than 500 rows", mode: LibrarySearchSeries, count: library.SearchResultLimit + 20, want: "╭[Books: Group] 520"},
+			{name: "with INPX warning", mode: LibrarySearchAuthors, count: library.SearchResultLimit + 20, status: warning, want: "╭[!] [Books: Group] 520 INPX: 1 files, 2 rows skipped"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				screen := &libraryScreen{
-					mode:  tc.mode,
-					order: libraryDefaultOrder,
-					query: "query",
-					group: &libraryGroupView{name: "Group"},
-					results: librarySearchResult{
-						books:  entriesFor(tc.count),
-						total:  tc.count,
-						status: tc.status,
+				screen := &LibrarySearchPresenter{
+					Mode:  tc.mode,
+					Order: LibraryDefaultOrder,
+					Query: "query",
+					Group: &LibraryGroupView{Name: "Group"},
+					Results: LibrarySearchResult{
+						Books:  entriesFor(tc.count),
+						Total:  tc.count,
+						Status: tc.status,
 					},
 				}
 				got := renderTitle(t, screen)
@@ -825,9 +767,9 @@ func TestTC07_LibraryScreenShowsResultLimit(t *testing.T) {
 			} {
 				t.Run(tc.name+"/"+state.name, func(t *testing.T) {
 					screen := topLevelScreen(tc.mode, tc.books, tc.names)
-					screen.pending = state.pending
-					screen.results.err = state.err
-					screen.indexErr = state.indexErr
+					screen.Pending = state.pending
+					screen.Results.Err = state.err
+					screen.IndexErr = state.indexErr
 					got := renderTitle(t, screen)
 					wantPrefix := "╭[" + tc.section + "]"
 					if !strings.HasPrefix(got, wantPrefix) {
@@ -952,7 +894,7 @@ func isolateLibraryScreenHistory(t *testing.T) {
 func newLibraryScreenGUI(t *testing.T) *gocui.Gui {
 	t.Helper()
 	g := &gocui.Gui{}
-	for _, name := range []string{"status", openView} {
+	for _, name := range []string{"status", OpenView} {
 		if _, err := g.SetView(name, 0, 0, 8, 3); err != nil && err != gocui.ErrUnknownView {
 			t.Fatal(err)
 		}
@@ -963,11 +905,11 @@ func newLibraryScreenGUI(t *testing.T) *gocui.Gui {
 func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		mode   librarySearchMode
+		mode   LibrarySearchMode
 		lookup string
 	}{
-		{name: "author", mode: librarySearchAuthors, lookup: "author"},
-		{name: "series", mode: librarySearchSeries, lookup: "series"},
+		{name: "author", mode: LibrarySearchAuthors, lookup: "author"},
+		{name: "series", mode: LibrarySearchSeries, lookup: "series"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateLibraryScreenHistory(t)
@@ -1004,34 +946,34 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 					return openedBook, book.Location{Path: openedPath}, nil
 				},
 			)
-			parentSelection := openList{selected: 1, top: 0}
-			screen := &libraryScreen{
-				source:    source,
-				mode:      tc.mode,
-				order:     libraryDefaultOrder,
-				query:     query,
-				results:   librarySearchResult{names: names},
-				selection: parentSelection,
-				openErr:   errors.New("старая ошибка"),
+			parentSelection := OpenList{Selected: 1, Top: 0}
+			screen := &LibrarySearchPresenter{
+				Source:    source,
+				Mode:      tc.mode,
+				Order:     LibraryDefaultOrder,
+				Query:     query,
+				Results:   LibrarySearchResult{Names: names},
+				Selection: parentSelection,
+				OpenErr:   errors.New("старая ошибка"),
 			}
-			defer screen.cancelSearch()
+			defer screen.CancelSearch()
 			callbacks := make(chan func(), 2)
-			screen.openGroup(func(apply func()) { callbacks <- apply })
+			screen.OpenGroup(func(apply func()) { callbacks <- apply })
 
-			if screen.group == nil || screen.group.name != selectedName {
-				t.Fatalf("opened group = %+v, want %q", screen.group, selectedName)
+			if screen.Group == nil || screen.Group.Name != selectedName {
+				t.Fatalf("opened group = %+v, want %q", screen.Group, selectedName)
 			}
-			if screen.group.parentSelection != parentSelection {
-				t.Errorf("saved parent selection = %+v, want %+v", screen.group.parentSelection, parentSelection)
+			if screen.Group.ParentSelection != parentSelection {
+				t.Errorf("saved parent selection = %+v, want %+v", screen.Group.ParentSelection, parentSelection)
 			}
-			if len(screen.group.parentResults.names) != len(names) || screen.group.parentResults.err != nil ||
-				&screen.group.parentResults.names[0] != &names[0] {
-				t.Errorf("saved parent results = %+v, want the original names slice", screen.group.parentResults)
+			if len(screen.Group.ParentResults.Names) != len(names) || screen.Group.ParentResults.Err != nil ||
+				&screen.Group.ParentResults.Names[0] != &names[0] {
+				t.Errorf("saved parent results = %+v, want the original names slice", screen.Group.ParentResults)
 			}
-			if !screen.pending || len(screen.results.books) != 0 || len(screen.results.names) != 0 ||
-				screen.results.err != nil || screen.openErr != nil || screen.selection != (openList{}) {
+			if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.Names) != 0 ||
+				screen.Results.Err != nil || screen.OpenErr != nil || screen.Selection != (OpenList{}) {
 				t.Fatalf("group start left pending=%t, results=%+v, openErr=%v, selection=%+v",
-					screen.pending, screen.results, screen.openErr, screen.selection)
+					screen.Pending, screen.Results, screen.OpenErr, screen.Selection)
 			}
 
 			event := receiveLibraryScreenEvent(t, events)
@@ -1042,14 +984,14 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 				t.Fatal("group lookup used nil context")
 			}
 			apply := receiveLibraryScreenEvent(t, callbacks)
-			if !screen.pending || len(screen.results.books) != 0 {
+			if !screen.Pending || len(screen.Results.Books) != 0 {
 				t.Fatal("group result mutated state before its queued callback ran")
 			}
 			apply()
-			if screen.pending || screen.results.err != nil || !reflect.DeepEqual(screen.results.books, books) ||
-				screen.selection != (openList{}) || screen.group == nil || screen.group.name != selectedName {
+			if screen.Pending || screen.Results.Err != nil || !reflect.DeepEqual(screen.Results.Books, books) ||
+				screen.Selection != (OpenList{}) || screen.Group == nil || screen.Group.Name != selectedName {
 				t.Fatalf("applied group result: pending=%t results=%+v selection=%+v group=%+v",
-					screen.pending, screen.results, screen.selection, screen.group)
+					screen.Pending, screen.Results, screen.Selection, screen.Group)
 			}
 			if got := log.list(); !slices.Equal(got, []string{tc.lookup + ":" + selectedName}) {
 				t.Fatalf("group calls = %q, want only %s:%q", got, tc.lookup, selectedName)
@@ -1057,34 +999,33 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 
 			for i := range books {
 				if i > 0 {
-					screen.move(1)
+					screen.Move(1)
 				}
-				entry, ok := screen.selectedBook()
+				entry, ok := screen.SelectedBook()
 				if !ok || entry.ID != books[i].ID {
 					t.Fatalf("selected book %d = %v (%t), want %v", i, entry.ID, ok, books[i].ID)
 				}
 			}
-			screen.move(1)
-			if screen.selection.selected != len(books)-1 {
-				t.Errorf("moving past the end selected %d, want %d", screen.selection.selected, len(books)-1)
+			screen.Move(1)
+			if screen.Selection.Selected != len(books)-1 {
+				t.Errorf("moving past the end selected %d, want %d", screen.Selection.Selected, len(books)-1)
 			}
-			screen.move(-len(books) - 5)
-			if entry, ok := screen.selectedBook(); !ok || entry.ID != books[0].ID {
+			screen.Move(-len(books) - 5)
+			if entry, ok := screen.SelectedBook(); !ok || entry.ID != books[0].ID {
 				t.Fatalf("moving to first selected %v (%t), want %v", entry.ID, ok, books[0].ID)
 			}
-			screen.move(len(books) + 5)
+			screen.Move(len(books) + 5)
 			last := books[len(books)-1]
-			if entry, ok := screen.selectedBook(); !ok || entry.ID != last.ID {
+			if entry, ok := screen.SelectedBook(); !ok || entry.ID != last.ID {
 				t.Fatalf("selected book before opening = %v (%t), want %v", entry.ID, ok, last.ID)
 			}
 
 			libraries := []library.RegistryEntry{{Name: "Библиотека", Path: "/library"}}
-			r := reader{
+			r := AppPresenter{Reader: Reader{Loaded: true},
 				bookPath: "previous.fb2",
-				loaded:   true,
-				opener: bookDialog{
-					active: true, tab: librariesTab, tabs: []bookTab{filesTab, librariesTab},
-					libraries: libraries, librariesList: openList{selected: 0, top: 0},
+
+				opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: OpenList{Selected: 0, Top: 0}},
+					Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
 				},
 				libraryScreen: screen,
 			}
@@ -1096,12 +1037,12 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 			if got := log.list(); !slices.Equal(got, []string{tc.lookup + ":" + selectedName, "open:stub:" + last.ID.Key}) {
 				t.Fatalf("calls after opening = %q, want lookup then open %q", got, last.ID.Key)
 			}
-			if r.libraryScreen != nil || r.opener.active || !r.loaded || r.bookPath != openedPath ||
-				len(r.sourceLines) == 0 || !strings.Contains(r.bookLabel, "Открытая книга") ||
-				!slices.Equal(r.opener.libraries, libraries) ||
+			if r.libraryScreen != nil || r.opener.Active || !r.Loaded || r.bookPath != openedPath ||
+				len(r.SourceLines) == 0 || !strings.Contains(r.bookLabel, "Открытая книга") ||
+				!slices.Equal(r.opener.Libraries, libraries) ||
 				g.CurrentView() == nil || g.CurrentView().Name() != "status" {
 				t.Fatalf("opening group book left path=%q, loaded=%t, lines=%d, label=%q, screen=%+v, dialog=%+v, focus=%v",
-					r.bookPath, r.loaded, len(r.sourceLines), r.bookLabel, r.libraryScreen, r.opener, g.CurrentView())
+					r.bookPath, r.Loaded, len(r.SourceLines), r.bookLabel, r.libraryScreen, r.opener, g.CurrentView())
 			}
 			recents, err := history.Recents()
 			if err != nil || len(recents) != 1 || recents[0].Path != openedPath ||
@@ -1115,11 +1056,11 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 		names := []string{"Первый", "Целевой"}
 		for _, tc := range []struct {
 			name   string
-			mode   librarySearchMode
+			mode   LibrarySearchMode
 			lookup string
 		}{
-			{name: "author", mode: librarySearchAuthors, lookup: "author"},
-			{name: "series", mode: librarySearchSeries, lookup: "series"},
+			{name: "author", mode: LibrarySearchAuthors, lookup: "author"},
+			{name: "series", mode: LibrarySearchSeries, lookup: "series"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				log := &libraryScreenCallLog{}
@@ -1128,21 +1069,21 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 					func(context.Context, string, string) ([]library.Entry, error) { return nil, nil },
 					nil,
 				)
-				screen := &libraryScreen{
-					source:    source,
-					mode:      tc.mode,
-					order:     libraryDefaultOrder,
-					query:     "з",
-					results:   librarySearchResult{names: names},
-					selection: openList{selected: 1},
+				screen := &LibrarySearchPresenter{
+					Source:    source,
+					Mode:      tc.mode,
+					Order:     LibraryDefaultOrder,
+					Query:     "з",
+					Results:   LibrarySearchResult{Names: names},
+					Selection: OpenList{Selected: 1},
 				}
-				defer screen.cancelSearch()
-				r := reader{libraryScreen: screen}
-				if err := r.openLibraryResult(nil); err != nil {
+				defer screen.CancelSearch()
+				r := AppPresenter{libraryScreen: screen}
+				if err := terminalForTest(&r).openLibraryResult(nil); err != nil {
 					t.Fatal(err)
 				}
-				if screen.group == nil || screen.group.name != names[1] || !screen.pending {
-					t.Fatalf("Enter on selected name left group=%+v pending=%t", screen.group, screen.pending)
+				if screen.Group == nil || screen.Group.Name != names[1] || !screen.Pending {
+					t.Fatalf("Enter on selected name left group=%+v pending=%t", screen.Group, screen.Pending)
 				}
 				event := receiveLibraryScreenEvent(t, events)
 				if event.kind != tc.lookup || event.name != names[1] {
@@ -1156,11 +1097,11 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 func TestTC09_LibraryScreenGroupEscapeRestoresParentState(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		mode   librarySearchMode
+		mode   LibrarySearchMode
 		lookup string
 	}{
-		{name: "author", mode: librarySearchAuthors, lookup: "author"},
-		{name: "series", mode: librarySearchSeries, lookup: "series"},
+		{name: "author", mode: LibrarySearchAuthors, lookup: "author"},
+		{name: "series", mode: LibrarySearchSeries, lookup: "series"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const query = "имя"
@@ -1170,8 +1111,8 @@ func TestTC09_LibraryScreenGroupEscapeRestoresParentState(t *testing.T) {
 				{ID: library.EntryID{Source: "stub", Key: "group-1.fb2"}},
 				{ID: library.EntryID{Source: "stub", Key: "group-2.fb2"}},
 			}
-			parent := librarySearchResult{names: names}
-			parentSelection := openList{selected: 2, top: 1}
+			parent := LibrarySearchResult{Names: names}
+			parentSelection := OpenList{Selected: 2, Top: 1}
 			const parentOrder = library.BookOrderTitle
 			const parentFocused = true
 			log := &libraryScreenCallLog{}
@@ -1180,80 +1121,78 @@ func TestTC09_LibraryScreenGroupEscapeRestoresParentState(t *testing.T) {
 				func(context.Context, string, string) ([]library.Entry, error) { return groupBooks, nil },
 				nil,
 			)
-			screen := &libraryScreen{
-				source:         source,
-				mode:           tc.mode,
-				order:          parentOrder,
-				query:          query,
-				results:        parent,
-				selection:      parentSelection,
-				resultsFocused: parentFocused,
+			screen := &LibrarySearchPresenter{
+				Source:         source,
+				Mode:           tc.mode,
+				Order:          parentOrder,
+				Query:          query,
+				Results:        parent,
+				Selection:      parentSelection,
+				ResultsFocused: parentFocused,
 			}
-			defer screen.cancelSearch()
-			r := reader{
-				opener: bookDialog{
-					active: true, tab: librariesTab, tabs: []bookTab{filesTab, librariesTab},
-					libraries:     []library.RegistryEntry{{Name: "Lib", Path: "/lib"}},
-					librariesList: openList{selected: 3, top: 2},
+			defer screen.CancelSearch()
+			r := AppPresenter{
+				opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{Selected: 3, Top: 2}},
+					Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
 				},
 				libraryScreen: screen,
 			}
 			callbacks := make(chan func(), 2)
-			screen.openGroup(func(apply func()) { callbacks <- apply })
-			if screen.group == nil || screen.group.name != names[2] ||
-				screen.group.scope != scopeForMode(tc.mode) ||
-				screen.group.parentMode != tc.mode || screen.group.parentQuery != query ||
-				screen.group.parentOrder != parentOrder || screen.group.parentResultsFocused != parentFocused ||
-				screen.group.parentSelection != parentSelection ||
-				!slices.Equal(screen.group.parentResults.names, names) ||
-				screen.group.parentResults.err != nil {
-				t.Fatalf("opened group = %+v, want %q with saved name results and parent state", screen.group, names[2])
+			screen.OpenGroup(func(apply func()) { callbacks <- apply })
+			if screen.Group == nil || screen.Group.Name != names[2] ||
+				screen.Group.Scope != scopeForMode(tc.mode) ||
+				screen.Group.ParentMode != tc.mode || screen.Group.ParentQuery != query ||
+				screen.Group.ParentOrder != parentOrder || screen.Group.ParentResultsFocused != parentFocused ||
+				screen.Group.ParentSelection != parentSelection ||
+				!slices.Equal(screen.Group.ParentResults.Names, names) ||
+				screen.Group.ParentResults.Err != nil {
+				t.Fatalf("opened group = %+v, want %q with saved name results and parent state", screen.Group, names[2])
 			}
-			if screen.query != "" || screen.mode != librarySearchAll || screen.resultsFocused || !screen.pending ||
-				screen.selection != (openList{}) {
+			if screen.Query != "" || screen.Mode != LibrarySearchAll || screen.ResultsFocused || !screen.Pending ||
+				screen.Selection != (OpenList{}) {
 				t.Fatalf("group open left query=%q mode=%v focused=%t pending=%t selection=%+v",
-					screen.query, screen.mode, screen.resultsFocused, screen.pending, screen.selection)
+					screen.Query, screen.Mode, screen.ResultsFocused, screen.Pending, screen.Selection)
 			}
 			event := receiveLibraryScreenEvent(t, events)
 			if event.kind != tc.lookup || event.name != names[2] || event.ctx == nil {
 				t.Fatalf("group lookup = %s:%q ctx nil=%t, want %s:%q", event.kind, event.name, event.ctx == nil, tc.lookup, names[2])
 			}
 			receiveLibraryScreenEvent(t, callbacks)()
-			if screen.pending || screen.results.err != nil || !reflect.DeepEqual(screen.results.books, groupBooks) {
-				t.Fatalf("group result = %+v pending=%t, want %+v", screen.results, screen.pending, groupBooks)
+			if screen.Pending || screen.Results.Err != nil || !reflect.DeepEqual(screen.Results.Books, groupBooks) {
+				t.Fatalf("group result = %+v pending=%t, want %+v", screen.Results, screen.Pending, groupBooks)
 			}
 
-			queryBefore, modeBefore := screen.query, screen.mode
+			queryBefore, modeBefore := screen.Query, screen.Mode
 			for _, step := range []int{1, -1} {
-				screen.switchMode(step)
-				if screen.query != queryBefore || screen.mode != modeBefore ||
-					!reflect.DeepEqual(screen.results.books, groupBooks) || screen.results.err != nil ||
-					screen.pending || screen.timer != nil || screen.cancel != nil || screen.group == nil ||
-					screen.group.name != names[2] || screen.group.scope != scopeForMode(tc.mode) {
+				screen.SwitchMode(step)
+				if screen.Query != queryBefore || screen.Mode != modeBefore ||
+					!reflect.DeepEqual(screen.Results.Books, groupBooks) || screen.Results.Err != nil ||
+					screen.Pending || screen.Timer != nil || screen.Cancel != nil || screen.Group == nil ||
+					screen.Group.Name != names[2] || screen.Group.Scope != scopeForMode(tc.mode) {
 					t.Fatalf("mode switch %d inside group changed query=%q mode=%v pending=%t results=%+v timer=%v cancel=%v group=%+v",
-						step, screen.query, screen.mode, screen.pending, screen.results, screen.timer, screen.cancel, screen.group)
+						step, screen.Query, screen.Mode, screen.Pending, screen.Results, screen.Timer, screen.Cancel, screen.Group)
 				}
 			}
-			screen.move(1)
-			if entry, ok := screen.selectedBook(); !ok || entry.ID != groupBooks[1].ID {
+			screen.Move(1)
+			if entry, ok := screen.SelectedBook(); !ok || entry.ID != groupBooks[1].ID {
 				t.Fatalf("moving in group selected %v (%t), want %v", entry.ID, ok, groupBooks[1].ID)
 			}
-			screen.openErr = errors.New("failed to open group book")
+			screen.OpenErr = errors.New("failed to open group book")
 			if got := log.list(); !slices.Equal(got, []string{tc.lookup + ":" + names[2]}) {
 				t.Fatalf("calls before Esc = %q, want %s:%q", got, tc.lookup, names[2])
 			}
 
-			if err := r.escapeLibraryScreen(nil); err != nil {
+			if err := terminalForTest(&r).escapeLibraryScreen(nil); err != nil {
 				t.Fatal(err)
 			}
-			if screen.group != nil || screen.pending || screen.openErr != nil || screen.timer != nil ||
-				screen.mode != tc.mode || screen.query != query ||
-				screen.selection != parentSelection || screen.results.err != nil ||
-				screen.order != parentOrder || screen.resultsFocused != parentFocused ||
-				!slices.Equal(screen.results.names, names) || len(screen.results.books) != 0 {
+			if screen.Group != nil || screen.Pending || screen.OpenErr != nil || screen.Timer != nil ||
+				screen.Mode != tc.mode || screen.Query != query ||
+				screen.Selection != parentSelection || screen.Results.Err != nil ||
+				screen.Order != parentOrder || screen.ResultsFocused != parentFocused ||
+				!slices.Equal(screen.Results.Names, names) || len(screen.Results.Books) != 0 {
 				t.Fatalf("first Esc left group=%+v pending=%t openErr=%v mode=%v query=%q selection=%+v order=%d focused=%t results=%+v",
-					screen.group, screen.pending, screen.openErr, screen.mode, screen.query, screen.selection,
-					screen.order, screen.resultsFocused, screen.results)
+					screen.Group, screen.Pending, screen.OpenErr, screen.Mode, screen.Query, screen.Selection,
+					screen.Order, screen.ResultsFocused, screen.Results)
 			}
 			if r.libraryScreen != screen {
 				t.Fatal("group Esc closed the whole library screen")
@@ -1263,12 +1202,12 @@ func TestTC09_LibraryScreenGroupEscapeRestoresParentState(t *testing.T) {
 			}
 
 			g := newLibraryScreenGUI(t)
-			if err := r.escapeLibraryScreen(g); err != nil {
+			if err := terminalForTest(&r).escapeLibraryScreen(g); err != nil {
 				t.Fatal(err)
 			}
-			if r.libraryScreen != nil || !r.opener.active || r.opener.tab != librariesTab ||
-				r.opener.librariesList != (openList{selected: 3, top: 2}) || g.Cursor ||
-				g.CurrentView() == nil || g.CurrentView().Name() != openView {
+			if r.libraryScreen != nil || !r.opener.Active || r.opener.Tab != LibrariesTab ||
+				r.opener.LibrariesList != (OpenList{Selected: 3, Top: 2}) || g.Cursor ||
+				g.CurrentView() == nil || g.CurrentView().Name() != OpenView {
 				t.Fatalf("second Esc left screen=%+v dialog=%+v cursor=%t focus=%v",
 					r.libraryScreen, r.opener, g.Cursor, g.CurrentView())
 			}
@@ -1304,56 +1243,55 @@ func TestTC10_LibraryScreenDiscardsStaleGroupCallback(t *testing.T) {
 		},
 		nil,
 	)
-	screen := &libraryScreen{
-		source:    source,
-		mode:      librarySearchAuthors,
-		order:     libraryDefaultOrder,
-		query:     "имя",
-		results:   librarySearchResult{names: names},
-		selection: openList{},
+	screen := &LibrarySearchPresenter{
+		Source:    source,
+		Mode:      LibrarySearchAuthors,
+		Order:     LibraryDefaultOrder,
+		Query:     "имя",
+		Results:   LibrarySearchResult{Names: names},
+		Selection: OpenList{},
 	}
-	defer screen.cancelSearch()
-	r := reader{
-		opener: bookDialog{
-			active: true, tab: librariesTab,
-			libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, librariesList: openList{},
+	defer screen.CancelSearch()
+	r := AppPresenter{
+		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{}},
+			Active: true, Tab: LibrariesTab,
 		},
 		libraryScreen: screen,
 	}
 	callbacks := make(chan func(), 4)
-	screen.openGroup(func(apply func()) { callbacks <- apply })
-	if screen.group == nil || screen.group.name != names[0] || !screen.pending {
-		t.Fatalf("first group = %+v pending=%t", screen.group, screen.pending)
+	screen.OpenGroup(func(apply func()) { callbacks <- apply })
+	if screen.Group == nil || screen.Group.Name != names[0] || !screen.Pending {
+		t.Fatalf("first group = %+v pending=%t", screen.Group, screen.Pending)
 	}
 	firstEvent := receiveLibraryScreenEvent(t, events)
 	if firstEvent.kind != "author" || firstEvent.name != names[0] || firstEvent.ctx == nil {
 		t.Fatalf("first lookup = %s:%q ctx nil=%t", firstEvent.kind, firstEvent.name, firstEvent.ctx == nil)
 	}
 	firstApply := receiveLibraryScreenEvent(t, callbacks)
-	if !screen.pending || len(screen.results.books) != 0 {
+	if !screen.Pending || len(screen.Results.Books) != 0 {
 		t.Fatal("first queued callback applied before delivery")
 	}
 
-	if err := r.escapeLibraryScreen(nil); err != nil {
+	if err := terminalForTest(&r).escapeLibraryScreen(nil); err != nil {
 		t.Fatal(err)
 	}
 	if !errors.Is(firstEvent.ctx.Err(), context.Canceled) {
 		t.Fatalf("Esc left first lookup context err = %v, want context.Canceled", firstEvent.ctx.Err())
 	}
-	if screen.group != nil || screen.pending || !slices.Equal(screen.results.names, names) ||
-		screen.selection != (openList{}) || len(screen.results.books) != 0 {
+	if screen.Group != nil || screen.Pending || !slices.Equal(screen.Results.Names, names) ||
+		screen.Selection != (OpenList{}) || len(screen.Results.Books) != 0 {
 		t.Fatalf("Esc while pending left group=%+v pending=%t results=%+v selection=%+v",
-			screen.group, screen.pending, screen.results, screen.selection)
+			screen.Group, screen.Pending, screen.Results, screen.Selection)
 	}
 
-	screen.move(1)
-	if screen.selection.selected != 1 {
-		t.Fatalf("selection after moving to second name = %d, want 1", screen.selection.selected)
+	screen.Move(1)
+	if screen.Selection.Selected != 1 {
+		t.Fatalf("selection after moving to second name = %d, want 1", screen.Selection.Selected)
 	}
-	screen.openGroup(func(apply func()) { callbacks <- apply })
-	if screen.group == nil || screen.group.name != names[1] || !screen.pending ||
-		len(screen.results.names) != 0 || len(screen.results.books) != 0 {
-		t.Fatalf("second group = %+v pending=%t results=%+v", screen.group, screen.pending, screen.results)
+	screen.OpenGroup(func(apply func()) { callbacks <- apply })
+	if screen.Group == nil || screen.Group.Name != names[1] || !screen.Pending ||
+		len(screen.Results.Names) != 0 || len(screen.Results.Books) != 0 {
+		t.Fatalf("second group = %+v pending=%t results=%+v", screen.Group, screen.Pending, screen.Results)
 	}
 	secondEvent := receiveLibraryScreenEvent(t, events)
 	if secondEvent.kind != "author" || secondEvent.name != names[1] || secondEvent.ctx == nil {
@@ -1361,23 +1299,23 @@ func TestTC10_LibraryScreenDiscardsStaleGroupCallback(t *testing.T) {
 	}
 	secondApply := receiveLibraryScreenEvent(t, callbacks)
 	firstApply()
-	if screen.group == nil || screen.group.name != names[1] || !screen.pending ||
-		len(screen.results.books) != 0 || len(screen.results.names) != 0 || secondEvent.ctx.Err() != nil {
+	if screen.Group == nil || screen.Group.Name != names[1] || !screen.Pending ||
+		len(screen.Results.Books) != 0 || len(screen.Results.Names) != 0 || secondEvent.ctx.Err() != nil {
 		t.Fatalf("stale callback changed active lookup: group=%+v pending=%t results=%+v second ctx err=%v",
-			screen.group, screen.pending, screen.results, secondEvent.ctx.Err())
+			screen.Group, screen.Pending, screen.Results, secondEvent.ctx.Err())
 	}
 	secondApply()
-	if screen.group == nil || screen.group.name != names[1] || screen.pending ||
-		screen.results.err != nil || !reflect.DeepEqual(screen.results.books, secondBooks) ||
-		screen.selection != (openList{}) {
+	if screen.Group == nil || screen.Group.Name != names[1] || screen.Pending ||
+		screen.Results.Err != nil || !reflect.DeepEqual(screen.Results.Books, secondBooks) ||
+		screen.Selection != (OpenList{}) {
 		t.Fatalf("latest group result = %+v group=%+v pending=%t selection=%+v",
-			screen.results, screen.group, screen.pending, screen.selection)
+			screen.Results, screen.Group, screen.Pending, screen.Selection)
 	}
-	if entry, ok := screen.selectedBook(); !ok || entry.ID != secondBooks[0].ID {
+	if entry, ok := screen.SelectedBook(); !ok || entry.ID != secondBooks[0].ID {
 		t.Fatalf("selected book = %v (%t), want %v", entry.ID, ok, secondBooks[0].ID)
 	}
-	screen.move(1)
-	if entry, ok := screen.selectedBook(); !ok || entry.ID != secondBooks[1].ID {
+	screen.Move(1)
+	if entry, ok := screen.SelectedBook(); !ok || entry.ID != secondBooks[1].ID {
 		t.Fatalf("second selected book = %v (%t), want %v", entry.ID, ok, secondBooks[1].ID)
 	}
 	if got := log.list(); !slices.Equal(got, []string{"author:" + names[0], "author:" + names[1]}) {
@@ -1390,32 +1328,32 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 		searchErr := errors.New("failed name search")
 		for _, tc := range []struct {
 			name      string
-			mode      librarySearchMode
-			results   librarySearchResult
-			selection openList
+			mode      LibrarySearchMode
+			results   LibrarySearchResult
+			selection OpenList
 			pending   bool
 		}{
-			{name: "failed-author", mode: librarySearchAuthors, results: librarySearchResult{names: []string{"Частичный"}, err: searchErr}},
-			{name: "failed-series", mode: librarySearchSeries, results: librarySearchResult{names: []string{"Частичный"}, err: searchErr}},
-			{name: "pending-author", mode: librarySearchAuthors, results: librarySearchResult{names: []string{"Частичный"}}, pending: true},
-			{name: "pending-series", mode: librarySearchSeries, results: librarySearchResult{names: []string{"Частичный"}}, pending: true},
-			{name: "missing-author", mode: librarySearchAuthors, results: librarySearchResult{}},
-			{name: "missing-series", mode: librarySearchSeries, results: librarySearchResult{names: []string{}}},
-			{name: "out-of-range-author", mode: librarySearchAuthors, results: librarySearchResult{names: []string{"Only"}}, selection: openList{selected: 1}},
-			{name: "out-of-range-series", mode: librarySearchSeries, results: librarySearchResult{names: []string{"Only"}}, selection: openList{selected: 2, top: 1}},
+			{name: "failed-author", mode: LibrarySearchAuthors, results: LibrarySearchResult{Names: []string{"Частичный"}, Err: searchErr}},
+			{name: "failed-series", mode: LibrarySearchSeries, results: LibrarySearchResult{Names: []string{"Частичный"}, Err: searchErr}},
+			{name: "pending-author", mode: LibrarySearchAuthors, results: LibrarySearchResult{Names: []string{"Частичный"}}, pending: true},
+			{name: "pending-series", mode: LibrarySearchSeries, results: LibrarySearchResult{Names: []string{"Частичный"}}, pending: true},
+			{name: "missing-author", mode: LibrarySearchAuthors, results: LibrarySearchResult{}},
+			{name: "missing-series", mode: LibrarySearchSeries, results: LibrarySearchResult{Names: []string{}}},
+			{name: "out-of-range-author", mode: LibrarySearchAuthors, results: LibrarySearchResult{Names: []string{"Only"}}, selection: OpenList{Selected: 1}},
+			{name: "out-of-range-series", mode: LibrarySearchSeries, results: LibrarySearchResult{Names: []string{"Only"}}, selection: OpenList{Selected: 2, Top: 1}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				log := &libraryScreenCallLog{}
 				events := make(chan libraryScreenLookupEvent, 2)
 				source := libraryScreenTestSource(log, events, nil, nil)
-				screen := &libraryScreen{
-					source:    source,
-					mode:      tc.mode,
-					order:     libraryDefaultOrder,
-					query:     "запрос",
-					results:   tc.results,
-					selection: tc.selection,
-					pending:   tc.pending,
+				screen := &LibrarySearchPresenter{
+					Source:    source,
+					Mode:      tc.mode,
+					Order:     LibraryDefaultOrder,
+					Query:     "запрос",
+					Results:   tc.results,
+					Selection: tc.selection,
+					Pending:   tc.pending,
 				}
 				var pendingCtx context.Context
 				var pendingTimer *time.Timer
@@ -1423,36 +1361,34 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 					var cancel context.CancelFunc
 					pendingCtx, cancel = context.WithCancel(context.Background())
 					pendingTimer = time.AfterFunc(time.Hour, func() {})
-					screen.timer = pendingTimer
-					screen.cancel = cancel
+					screen.Timer = pendingTimer
+					screen.Cancel = cancel
 					t.Cleanup(func() {
 						cancel()
 						pendingTimer.Stop()
 					})
 				}
-				defer screen.cancelSearch()
-				r := reader{
+				defer screen.CancelSearch()
+				r := AppPresenter{Reader: Reader{Loaded: true},
 					bookPath: "previous.fb2",
-					loaded:   true,
-					opener: bookDialog{
-						active: true, tab: librariesTab,
-						libraries:     []library.RegistryEntry{{Name: "Lib", Path: "/lib"}},
-						librariesList: openList{selected: 0, top: 0},
+
+					opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{Selected: 0, Top: 0}},
+						Active: true, Tab: LibrariesTab,
 					},
 					libraryScreen: screen,
 				}
 				callbacks := make(chan func(), 2)
-				if err := r.openLibraryResult(nil); err != nil {
+				if err := terminalForTest(&r).openLibraryResult(nil); err != nil {
 					t.Fatal(err)
 				}
-				screen.openGroup(func(apply func()) { callbacks <- apply })
-				if screen.group != nil || screen.mode != tc.mode || screen.query != "запрос" ||
-					screen.selection != tc.selection || screen.pending != tc.pending ||
-					!errors.Is(screen.results.err, tc.results.err) ||
-					!slices.Equal(screen.results.names, tc.results.names) ||
-					len(screen.results.books) != 0 || screen.timer != pendingTimer {
+				screen.OpenGroup(func(apply func()) { callbacks <- apply })
+				if screen.Group != nil || screen.Mode != tc.mode || screen.Query != "запрос" ||
+					screen.Selection != tc.selection || screen.Pending != tc.pending ||
+					!errors.Is(screen.Results.Err, tc.results.Err) ||
+					!slices.Equal(screen.Results.Names, tc.results.Names) ||
+					len(screen.Results.Books) != 0 || screen.Timer != pendingTimer {
 					t.Fatalf("invalid selection changed screen: group=%+v mode=%v query=%q selection=%+v pending=%t results=%+v timer=%v",
-						screen.group, screen.mode, screen.query, screen.selection, screen.pending, screen.results, screen.timer)
+						screen.Group, screen.Mode, screen.Query, screen.Selection, screen.Pending, screen.Results, screen.Timer)
 				}
 				if tc.pending && pendingCtx.Err() != nil {
 					t.Fatalf("invalid selection canceled pending search context: %v", pendingCtx.Err())
@@ -1470,10 +1406,10 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 				if got := log.list(); len(got) != 0 {
 					t.Fatalf("invalid name selection made source calls %q", got)
 				}
-				if r.libraryScreen != screen || r.bookPath != "previous.fb2" || !r.loaded ||
-					!r.opener.active || r.opener.tab != librariesTab {
+				if r.libraryScreen != screen || r.bookPath != "previous.fb2" || !r.Loaded ||
+					!r.opener.Active || r.opener.Tab != LibrariesTab {
 					t.Fatalf("invalid selection changed reader: screen=%+v path=%q loaded=%t dialog=%+v",
-						r.libraryScreen, r.bookPath, r.loaded, r.opener)
+						r.libraryScreen, r.bookPath, r.Loaded, r.opener)
 				}
 			})
 		}
@@ -1484,20 +1420,20 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 		partial := []library.Entry{{ID: library.EntryID{Source: "stub", Key: "partial.fb2"}}}
 		for _, tc := range []struct {
 			name   string
-			mode   librarySearchMode
+			mode   LibrarySearchMode
 			lookup string
 			books  []library.Entry
 			err    error
 		}{
-			{name: "author-empty", mode: librarySearchAuthors, lookup: "author"},
-			{name: "author-error-partial", mode: librarySearchAuthors, lookup: "author", books: partial, err: lookupErr},
-			{name: "series-empty", mode: librarySearchSeries, lookup: "series"},
-			{name: "series-error-partial", mode: librarySearchSeries, lookup: "series", books: partial, err: lookupErr},
+			{name: "author-empty", mode: LibrarySearchAuthors, lookup: "author"},
+			{name: "author-error-partial", mode: LibrarySearchAuthors, lookup: "author", books: partial, err: lookupErr},
+			{name: "series-empty", mode: LibrarySearchSeries, lookup: "series"},
+			{name: "series-error-partial", mode: LibrarySearchSeries, lookup: "series", books: partial, err: lookupErr},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				const query = "по"
 				names := []string{"Первый", "Второй", "Третий"}
-				parentSelection := openList{selected: 1, top: 1}
+				parentSelection := OpenList{Selected: 1, Top: 1}
 				log := &libraryScreenCallLog{}
 				events := make(chan libraryScreenLookupEvent, 2)
 				source := libraryScreenTestSource(log, events,
@@ -1509,71 +1445,69 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 					},
 					nil,
 				)
-				screen := &libraryScreen{
-					source:    source,
-					mode:      tc.mode,
-					order:     libraryDefaultOrder,
-					query:     query,
-					results:   librarySearchResult{names: names},
-					selection: parentSelection,
+				screen := &LibrarySearchPresenter{
+					Source:    source,
+					Mode:      tc.mode,
+					Order:     LibraryDefaultOrder,
+					Query:     query,
+					Results:   LibrarySearchResult{Names: names},
+					Selection: parentSelection,
 				}
-				defer screen.cancelSearch()
-				r := reader{
+				defer screen.CancelSearch()
+				r := AppPresenter{Reader: Reader{Loaded: true},
 					bookPath: "previous.fb2",
-					loaded:   true,
-					opener: bookDialog{
-						active: true, tab: librariesTab,
-						libraries:     []library.RegistryEntry{{Name: "Lib", Path: "/lib"}},
-						librariesList: openList{selected: 2, top: 1},
+
+					opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{Selected: 2, Top: 1}},
+						Active: true, Tab: LibrariesTab,
 					},
 					libraryScreen: screen,
 				}
 				callbacks := make(chan func(), 2)
-				screen.openGroup(func(apply func()) { callbacks <- apply })
-				if screen.group == nil || screen.group.name != names[1] || !screen.pending ||
-					screen.group.parentSelection != parentSelection ||
-					!slices.Equal(screen.group.parentResults.names, names) {
-					t.Fatalf("opened group = %+v pending=%t selection=%+v", screen.group, screen.pending, screen.selection)
+				screen.OpenGroup(func(apply func()) { callbacks <- apply })
+				if screen.Group == nil || screen.Group.Name != names[1] || !screen.Pending ||
+					screen.Group.ParentSelection != parentSelection ||
+					!slices.Equal(screen.Group.ParentResults.Names, names) {
+					t.Fatalf("opened group = %+v pending=%t selection=%+v", screen.Group, screen.Pending, screen.Selection)
 				}
 				event := receiveLibraryScreenEvent(t, events)
 				if event.kind != tc.lookup || event.name != names[1] || event.ctx == nil {
 					t.Fatalf("group lookup = %s:%q ctx nil=%t, want %s:%q", event.kind, event.name, event.ctx == nil, tc.lookup, names[1])
 				}
 				receiveLibraryScreenEvent(t, callbacks)()
-				if screen.pending || !errors.Is(screen.results.err, tc.err) ||
-					screen.group == nil || screen.group.name != names[1] {
-					t.Fatalf("applied group result: pending=%t results=%+v group=%+v", screen.pending, screen.results, screen.group)
+				if screen.Pending || !errors.Is(screen.Results.Err, tc.err) ||
+					screen.Group == nil || screen.Group.Name != names[1] {
+					t.Fatalf("applied group result: pending=%t results=%+v group=%+v", screen.Pending, screen.Results, screen.Group)
 				}
-				if tc.err == nil && len(screen.results.books) != 0 {
-					t.Fatalf("empty group has books %+v", screen.results.books)
+				if tc.err == nil && len(screen.Results.Books) != 0 {
+					t.Fatalf("empty group has books %+v", screen.Results.Books)
 				}
 
-				screen.move(1)
-				if entry, ok := screen.selectedBook(); ok {
+				screen.Move(1)
+				if entry, ok := screen.SelectedBook(); ok {
 					t.Fatalf("empty/error group selected book %v", entry.ID)
 				}
-				if err := r.openLibraryResult(nil); err != nil {
+				if err := terminalForTest(&r).openLibraryResult(nil); err != nil {
 					t.Fatal(err)
 				}
-				if screen.group == nil || screen.group.name != names[1] ||
-					!errors.Is(screen.results.err, tc.err) || r.libraryScreen != screen ||
-					r.bookPath != "previous.fb2" || !r.loaded || !r.opener.active {
+				if screen.Group == nil || screen.Group.Name != names[1] ||
+					!errors.Is(screen.Results.Err, tc.err) || r.libraryScreen != screen ||
+					r.bookPath != "previous.fb2" || !r.Loaded || !r.opener.Active {
 					t.Fatalf("opening empty/error group changed state: group=%+v results=%+v screen=%+v path=%q loaded=%t dialog=%+v",
-						screen.group, screen.results, r.libraryScreen, r.bookPath, r.loaded, r.opener)
+						screen.Group, screen.Results, r.libraryScreen, r.bookPath, r.Loaded, r.opener)
 				}
 				if got := log.list(); !slices.Equal(got, []string{tc.lookup + ":" + names[1]}) {
 					t.Fatalf("opening empty/error group made calls %q, want only initial lookup", got)
 				}
 
-				if err := r.escapeLibraryScreen(nil); err != nil {
+				if err := terminalForTest(&r).escapeLibraryScreen(nil); err != nil {
 					t.Fatal(err)
 				}
-				if screen.group != nil || screen.pending || screen.openErr != nil ||
-					screen.mode != tc.mode || screen.query != query ||
-					screen.selection != parentSelection || screen.results.err != nil ||
-					!slices.Equal(screen.results.names, names) || len(screen.results.books) != 0 {
+				if screen.Group != nil || screen.Pending || screen.OpenErr != nil ||
+					screen.Mode != tc.mode || screen.Query != query ||
+					screen.Selection != parentSelection || screen.Results.Err != nil ||
+					!slices.Equal(screen.Results.Names, names) || len(screen.Results.Books) != 0 {
 					t.Fatalf("Esc from empty/error group left group=%+v pending=%t openErr=%v mode=%v query=%q selection=%+v results=%+v",
-						screen.group, screen.pending, screen.openErr, screen.mode, screen.query, screen.selection, screen.results)
+						screen.Group, screen.Pending, screen.OpenErr, screen.Mode, screen.Query, screen.Selection, screen.Results)
 				}
 				if r.libraryScreen != screen {
 					t.Fatal("Esc from empty/error group closed the whole library screen")

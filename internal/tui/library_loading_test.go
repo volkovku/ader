@@ -76,7 +76,7 @@ func newBlockedLibraryIndex(t *testing.T, result error) (func(context.Context, f
 }
 
 func libraryLoadingTheme() Theme {
-	r := reader{}
+	r := AppPresenter{}
 	return r.activeTheme()
 }
 
@@ -94,20 +94,20 @@ func assertNoLibraryCallback(t *testing.T, callbacks <-chan func(), label string
 	}
 }
 
-func drawLibraryResultsLines(t *testing.T, g *gocui.Gui, theme Theme, screen *libraryScreen, columns, rows int) []string {
+func drawLibraryResultsLines(t *testing.T, g *gocui.Gui, theme Theme, screen *LibrarySearchPresenter, columns, rows int) []string {
 	t.Helper()
 	x, y := 2, 2
-	if err := drawLibraryResultsPane(g, theme, screen, x, y, columns+2, rows+2); err != nil {
+	if err := DrawLibraryResultsPane(g, theme, screen, x, y, columns+2, rows+2); err != nil {
 		t.Fatalf("draw results pane interior %dx%d: %v", columns, rows, err)
 	}
-	view, err := g.View(libraryResultsView)
+	view, err := g.View(LibraryResultsView)
 	if err != nil {
 		t.Fatalf("results view after draw: %v", err)
 	}
 	return view.BufferLines()
 }
 
-func assertLibraryLoadingFrame(t *testing.T, g *gocui.Gui, theme Theme, screen *libraryScreen, columns, rows int, glyph rune, label string) {
+func assertLibraryLoadingFrame(t *testing.T, g *gocui.Gui, theme Theme, screen *LibrarySearchPresenter, columns, rows int, glyph rune, label string) {
 	t.Helper()
 	lines := drawLibraryResultsLines(t, g, theme, screen, columns, rows)
 	wantLine := string(glyph) + " Loading"
@@ -139,7 +139,7 @@ func assertLibraryLoadingFrame(t *testing.T, g *gocui.Gui, theme Theme, screen *
 	}
 }
 
-func assertBlankLibraryResultsPane(t *testing.T, g *gocui.Gui, theme Theme, screen *libraryScreen, columns, rows int, label string) {
+func assertBlankLibraryResultsPane(t *testing.T, g *gocui.Gui, theme Theme, screen *LibrarySearchPresenter, columns, rows int, label string) {
 	t.Helper()
 	for row, line := range drawLibraryResultsLines(t, g, theme, screen, columns, rows) {
 		if strings.TrimSpace(line) != "" {
@@ -150,22 +150,22 @@ func assertBlankLibraryResultsPane(t *testing.T, g *gocui.Gui, theme Theme, scre
 
 func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 	log := &libraryScreenCallLog{}
-	screen := &libraryScreen{source: libraryLoadingSource(log, nil)}
+	screen := &LibrarySearchPresenter{Source: libraryLoadingSource(log, nil)}
 	reindex, started, _, _ := newBlockedLibraryIndex(t, nil)
 	enqueue, enqueued := libraryLoadingCallbacks(32)
-	screen.startIndex(reindex, enqueue)
-	t.Cleanup(screen.cancelIndex)
+	screen.StartIndex(reindex, enqueue)
+	t.Cleanup(screen.CancelIndex)
 
-	if screen.loading == nil {
+	if screen.Loading == nil {
 		t.Fatal("startIndex did not mark the screen loading")
 	}
-	if screen.loading.frame != 0 {
-		t.Fatalf("initial loading frame = %d, want 0", screen.loading.frame)
+	if screen.Loading.Frame != 0 {
+		t.Fatalf("initial loading frame = %d, want 0", screen.Loading.Frame)
 	}
-	if screen.query != "" || screen.mode != librarySearchAll || screen.pending ||
-		screen.indexErr != nil || !reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	if screen.Query != "" || screen.Mode != LibrarySearchAll || screen.Pending ||
+		screen.IndexErr != nil || !reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatalf("startIndex changed screen state: query=%q mode=%v pending=%t indexErr=%v results=%+v",
-			screen.query, screen.mode, screen.pending, screen.indexErr, screen.results)
+			screen.Query, screen.Mode, screen.Pending, screen.IndexErr, screen.Results)
 	}
 	ctx := receiveLibraryScreenEvent(t, started)
 	if ctx == nil || ctx.Err() != nil {
@@ -175,7 +175,7 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 		t.Fatalf("indexing started search calls %q", got)
 	}
 
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	g := newLibraryScreenGUI(t)
 	interiors := []struct {
@@ -192,10 +192,10 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 		assertLibraryLoadingFrame(t, g, theme, screen, interior.columns, interior.rows, '|', "initial "+interior.name)
 	}
 
-	if err := r.drawLibrarySearchPane(g, theme, screen, 2, 2, 60); err != nil {
+	if err := terminalForTest(&r).drawLibrarySearchPane(g, theme, screen, 2, 2, 60); err != nil {
 		t.Fatal(err)
 	}
-	input, err := g.View(librarySearchView)
+	input, err := g.View(LibrarySearchPane)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 	if x, y := input.Cursor(); x != 9 || y != 0 {
 		t.Errorf("search cursor while loading = (%d, %d), want (9, 0)", x, y)
 	}
-	searchFrame, err := g.View(librarySearchView + "-frame")
+	searchFrame, err := g.View(LibrarySearchPane + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 	}
 	gResults := newLibraryScreenGUI(t)
 	assertLibraryLoadingFrame(t, gResults, theme, screen, 20, 5, '|', "results frame while loading")
-	resultsFrame, err := gResults.View(libraryResultsView + "-frame")
+	resultsFrame, err := gResults.View(LibraryResultsView + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,13 +225,13 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 		t.Errorf("results frame border while loading = %q, want section title prefix", top)
 	}
 
-	screen.move(1)
-	screen.move(-1)
-	if entry, ok := screen.selectedBook(); ok {
+	screen.Move(1)
+	screen.Move(-1)
+	if entry, ok := screen.SelectedBook(); ok {
 		t.Errorf("loading screen selected book %v", entry.ID)
 	}
-	enterReader := reader{libraryScreen: screen}
-	if err := enterReader.openLibraryResult(gResults); err != nil {
+	enterReader := AppPresenter{libraryScreen: screen}
+	if err := terminalForTest(&enterReader).openLibraryResult(gResults); err != nil {
 		t.Fatal(err)
 	}
 	if enterReader.libraryScreen != screen || len(log.list()) != 0 {
@@ -250,11 +250,11 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 		}
 		assertLibraryLoadingFrame(t, g, theme, screen, 12, 4, oldGlyph, "before applying next frame")
 		apply()
-		if screen.loading == nil {
+		if screen.Loading == nil {
 			t.Fatalf("step %d: applying frame cleared loading", step)
 		}
-		if wantFrame := step % len(frames); screen.loading.frame != wantFrame {
-			t.Errorf("step %d: loading frame = %d, want %d", step, screen.loading.frame, wantFrame)
+		if wantFrame := step % len(frames); screen.Loading.Frame != wantFrame {
+			t.Errorf("step %d: loading frame = %d, want %d", step, screen.Loading.Frame, wantFrame)
 		}
 		interior := interiors[step%len(interiors)]
 		assertLibraryLoadingFrame(t, g, theme, screen, interior.columns, interior.rows, wantGlyph,
@@ -265,21 +265,21 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 	if withheld == nil {
 		t.Fatal("expected a queued frame callback after wrapping")
 	}
-	if screen.loading == nil || screen.loading.frame != 0 {
-		t.Fatalf("wrapped loading state = %+v, want frame 0", screen.loading)
+	if screen.Loading == nil || screen.Loading.Frame != 0 {
+		t.Fatalf("wrapped loading state = %+v, want frame 0", screen.Loading)
 	}
 	assertLibraryLoadingFrame(t, g, theme, screen, 15, 4, '|', "after frame wrap")
 	// Hold the queued tick and verify no successor is armed until it applies.
 	time.Sleep(400 * time.Millisecond)
 	assertNoLibraryCallback(t, enqueued, "successor while frame withheld")
-	if screen.loading == nil || screen.loading.frame != 0 {
-		t.Fatalf("withheld frame changed loading state = %+v, want frame 0", screen.loading)
+	if screen.Loading == nil || screen.Loading.Frame != 0 {
+		t.Fatalf("withheld frame changed loading state = %+v, want frame 0", screen.Loading)
 	}
 	assertLibraryLoadingFrame(t, g, theme, screen, 15, 4, '|', "while frame withheld")
 
 	withheld()
-	if screen.loading == nil || screen.loading.frame != 1 {
-		t.Fatalf("applying withheld frame left loading = %+v, want frame 1", screen.loading)
+	if screen.Loading == nil || screen.Loading.Frame != 1 {
+		t.Fatalf("applying withheld frame left loading = %+v, want frame 1", screen.Loading)
 	}
 	assertLibraryLoadingFrame(t, g, theme, screen, 15, 4, '/', "after applying withheld frame")
 	next := receiveLibraryScreenEvent(t, enqueued)
@@ -287,8 +287,8 @@ func TestTC01_LibraryLoadingSpinnerCentersAndAdvances(t *testing.T) {
 		t.Fatal("applying withheld frame did not resume the animation")
 	}
 	next()
-	if screen.loading == nil || screen.loading.frame != 2 {
-		t.Fatalf("successor frame left loading = %+v, want frame 2", screen.loading)
+	if screen.Loading == nil || screen.Loading.Frame != 2 {
+		t.Fatalf("successor frame left loading = %+v, want frame 2", screen.Loading)
 	}
 	assertLibraryLoadingFrame(t, g, theme, screen, 15, 4, '-', "after resuming animation")
 	if got := log.list(); len(got) != 0 {
@@ -306,12 +306,12 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	source.status = func() library.IndexStatus {
 		return library.IndexStatus{SkippedINPXFiles: 1, SkippedINPXRows: 2}
 	}
-	screen := &libraryScreen{source: source, order: libraryDefaultOrder}
+	screen := &LibrarySearchPresenter{Source: source, Order: LibraryDefaultOrder}
 	reindex, started, release, _ := newBlockedLibraryIndex(t, nil)
 	enqueue, enqueued := libraryLoadingCallbacks(32)
-	screen.startIndex(reindex, enqueue)
-	t.Cleanup(screen.cancelIndex)
-	loading := screen.loading
+	screen.StartIndex(reindex, enqueue)
+	t.Cleanup(screen.CancelIndex)
+	loading := screen.Loading
 	if loading == nil {
 		t.Fatal("startIndex did not mark the screen loading")
 	}
@@ -337,40 +337,40 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 		{ch: 'р'},
 	}
 	for _, edit := range edits {
-		if !screen.edit(edit.key, edit.ch) {
+		if !screen.Edit(edit.key, edit.ch) {
 			t.Fatalf("editor rejected (%v, %q)", edit.key, edit.ch)
 		}
-		screen.scheduleSearch(enqueue)
+		screen.ScheduleSearch(enqueue)
 	}
 	for _, step := range []int{1, 1, -1, 1, 1} {
-		screen.switchMode(step)
-		screen.scheduleSearch(enqueue)
+		screen.SwitchMode(step)
+		screen.ScheduleSearch(enqueue)
 	}
-	if screen.query != "Ветер" || screen.mode != librarySearchTitles {
+	if screen.Query != "Ветер" || screen.Mode != LibrarySearchTitles {
 		t.Fatalf("edited loaded screen = query %q mode %v, want %q and %v",
-			screen.query, screen.mode, "Ветер", librarySearchTitles)
+			screen.Query, screen.Mode, "Ветер", LibrarySearchTitles)
 	}
-	if screen.loading != loading || loading.frame != 0 || ctx.Err() != nil {
+	if screen.Loading != loading || loading.Frame != 0 || ctx.Err() != nil {
 		t.Fatalf("edits changed loading=%v frame=%d ctxErr=%v",
-			screen.loading != loading, loading.frame, ctx.Err())
+			screen.Loading != loading, loading.Frame, ctx.Err())
 	}
-	if screen.pending || screen.timer != nil || screen.cancel != nil ||
-		!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	if screen.Pending || screen.Timer != nil || screen.Cancel != nil ||
+		!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatalf("edits while loading left pending=%t timer=%v cancel=%v results=%+v",
-			screen.pending, screen.timer, screen.cancel, screen.results)
+			screen.Pending, screen.Timer, screen.Cancel, screen.Results)
 	}
 	if got := log.list(); len(got) != 0 {
 		t.Fatalf("edits or mode changes while loading searched %q", got)
 	}
 	assertNoLibraryCallback(t, enqueued, "edits and mode changes while loading")
 
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	g := newLibraryScreenGUI(t)
-	if err := r.drawLibrarySearchPane(g, theme, screen, 2, 2, 60); err != nil {
+	if err := terminalForTest(&r).drawLibrarySearchPane(g, theme, screen, 2, 2, 60); err != nil {
 		t.Fatal(err)
 	}
-	input, err := g.View(librarySearchView)
+	input, err := g.View(LibrarySearchPane)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	if x, y := input.Cursor(); x != 14 || y != 0 {
 		t.Errorf("search cursor after edits while loading = (%d, %d), want (14, 0)", x, y)
 	}
-	searchFrame, err := g.View(librarySearchView + "-frame")
+	searchFrame, err := g.View(LibrarySearchPane + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,13 +398,13 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	if !errors.Is(ctx.Err(), context.Canceled) {
 		t.Fatalf("completion left index context err = %v, want context.Canceled", ctx.Err())
 	}
-	if screen.loading != nil || screen.indexErr != nil {
-		t.Fatalf("completion left loading=%+v indexErr=%v", screen.loading, screen.indexErr)
+	if screen.Loading != nil || screen.IndexErr != nil {
+		t.Fatalf("completion left loading=%+v indexErr=%v", screen.Loading, screen.IndexErr)
 	}
-	if !screen.pending || screen.timer == nil || screen.cancel == nil ||
-		!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	if !screen.Pending || screen.Timer == nil || screen.Cancel == nil ||
+		!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatalf("completion search state: pending=%t timer=%v cancel=%v results=%+v",
-			screen.pending, screen.timer, screen.cancel, screen.results)
+			screen.Pending, screen.Timer, screen.Cancel, screen.Results)
 	}
 	if got := log.list(); len(got) != 0 {
 		t.Fatalf("search ran immediately on completion instead of debouncing: %q", got)
@@ -422,10 +422,10 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 		t.Fatal("nil search result callback")
 	}
 	searchApply()
-	if screen.pending || screen.timer != nil || screen.cancel != nil ||
-		screen.results.err != nil || !reflect.DeepEqual(screen.results.books, found) {
+	if screen.Pending || screen.Timer != nil || screen.Cancel != nil ||
+		screen.Results.Err != nil || !reflect.DeepEqual(screen.Results.Books, found) {
 		t.Fatalf("search completion: pending=%t timer=%v cancel=%v results=%+v",
-			screen.pending, screen.timer, screen.cancel, screen.results)
+			screen.Pending, screen.Timer, screen.Cancel, screen.Results)
 	}
 	if got := log.list(); len(got) != 1 || got[0] != "titles:Ветер" {
 		t.Fatalf("search calls after index success = %q, want [titles:Ветер]", got)
@@ -434,7 +434,7 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	if !strings.Contains(resultText, "Найденная книга") {
 		t.Errorf("result pane = %q, want resulting book", resultText)
 	}
-	resultsFrame, err := g.View(libraryResultsView + "-frame")
+	resultsFrame, err := g.View(LibraryResultsView + "-frame")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,9 +443,9 @@ func TestTC02_LibraryLoadingCoalescesEditsUntilIndexSuccess(t *testing.T) {
 	}
 
 	oldTick()
-	if loading.frame != 0 || screen.loading != nil || screen.pending || screen.timer != nil {
+	if loading.Frame != 0 || screen.Loading != nil || screen.Pending || screen.Timer != nil {
 		t.Fatalf("stale frame callback changed completed screen: loadingFrame=%d loading=%+v pending=%t timer=%v",
-			loading.frame, screen.loading, screen.pending, screen.timer)
+			loading.Frame, screen.Loading, screen.Pending, screen.Timer)
 	}
 	assertNoLibraryCallback(t, enqueued, "stale frame after index completion")
 }
@@ -469,21 +469,21 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 					statusCalls++
 					return published
 				}
-				screen := &libraryScreen{
-					source:      source,
-					query:       tc.query,
-					indexStatus: library.IndexStatus{Indexed: true, BookCount: 999},
+				screen := &LibrarySearchPresenter{
+					Source:      source,
+					Query:       tc.query,
+					IndexStatus: library.IndexStatus{Indexed: true, BookCount: 999},
 				}
 				reindex, started, release, done := newBlockedLibraryIndex(t, nil)
 				enqueue, enqueued := libraryLoadingCallbacks(64)
-				screen.startIndex(reindex, enqueue)
-				t.Cleanup(screen.cancelIndex)
-				loading := screen.loading
+				screen.StartIndex(reindex, enqueue)
+				t.Cleanup(screen.CancelIndex)
+				loading := screen.Loading
 				if loading == nil {
 					t.Fatal("startIndex did not mark the screen loading")
 				}
-				if screen.indexStatus != (library.IndexStatus{}) {
-					t.Errorf("startIndex did not reset saved index status: %+v", screen.indexStatus)
+				if screen.IndexStatus != (library.IndexStatus{}) {
+					t.Errorf("startIndex did not reset saved index status: %+v", screen.IndexStatus)
 				}
 				ctx := receiveLibraryScreenEvent(t, started)
 				if ctx == nil || ctx.Err() != nil {
@@ -511,17 +511,17 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 				if !errors.Is(ctx.Err(), context.Canceled) {
 					t.Fatalf("success completion left index context err = %v, want context.Canceled", ctx.Err())
 				}
-				if screen.loading != nil || screen.indexErr != nil || screen.pending ||
-					screen.timer != nil || screen.cancel != nil ||
-					!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+				if screen.Loading != nil || screen.IndexErr != nil || screen.Pending ||
+					screen.Timer != nil || screen.Cancel != nil ||
+					!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 					t.Fatalf("blank success left loading=%+v indexErr=%v pending=%t timer=%v cancel=%v results=%+v",
-						screen.loading, screen.indexErr, screen.pending, screen.timer, screen.cancel, screen.results)
+						screen.Loading, screen.IndexErr, screen.Pending, screen.Timer, screen.Cancel, screen.Results)
 				}
 				if statusCalls != 1 {
 					t.Errorf("successful completion queried source status %d times, want 1", statusCalls)
 				}
-				if screen.indexStatus != published {
-					t.Errorf("saved index status = %+v, want %+v", screen.indexStatus, published)
+				if screen.IndexStatus != published {
+					t.Errorf("saved index status = %+v, want %+v", screen.IndexStatus, published)
 				}
 				if got := log.list(); len(got) != 0 {
 					t.Fatalf("blank success searched %q", got)
@@ -541,10 +541,10 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 				assertLibraryGuideRows(t, tc.name, lines, 60, 12, bookCount)
 
 				oldTick()
-				if loading.frame != 0 || screen.loading != nil || screen.pending || screen.timer != nil ||
-					screen.indexStatus != published {
+				if loading.Frame != 0 || screen.Loading != nil || screen.Pending || screen.Timer != nil ||
+					screen.IndexStatus != published {
 					t.Fatalf("stale frame callback after blank success: loadingFrame=%d loading=%+v pending=%t timer=%v status=%+v",
-						loading.frame, screen.loading, screen.pending, screen.timer, screen.indexStatus)
+						loading.Frame, screen.Loading, screen.Pending, screen.Timer, screen.IndexStatus)
 				}
 				if statusCalls != beforeDrawCalls {
 					t.Errorf("stale frame callback queried source status %d -> %d", beforeDrawCalls, statusCalls)
@@ -552,8 +552,8 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 				if got := log.list(); len(got) != 0 {
 					t.Fatalf("stale callback searched %q", got)
 				}
-				if screen.query != tc.query {
-					t.Errorf("blank success changed query from %q to %q", tc.query, screen.query)
+				if screen.Query != tc.query {
+					t.Errorf("blank success changed query from %q to %q", tc.query, screen.Query)
 				}
 				assertNoLibraryCallback(t, enqueued, "stale frame after blank success")
 				assertLibraryGuideRows(t, tc.name+" after stale tick",
@@ -571,15 +571,15 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 			return library.IndexStatus{Indexed: true, BookCount: 124}
 		}
 		indexErr := errors.New("index failed")
-		screen := &libraryScreen{
-			source:      source,
-			indexStatus: library.IndexStatus{Indexed: true, BookCount: 7},
+		screen := &LibrarySearchPresenter{
+			Source:      source,
+			IndexStatus: library.IndexStatus{Indexed: true, BookCount: 7},
 		}
 		reindex, started, release, done := newBlockedLibraryIndex(t, indexErr)
 		enqueue, enqueued := libraryLoadingCallbacks(64)
-		screen.startIndex(reindex, enqueue)
-		t.Cleanup(screen.cancelIndex)
-		if screen.loading == nil {
+		screen.StartIndex(reindex, enqueue)
+		t.Cleanup(screen.CancelIndex)
+		if screen.Loading == nil {
 			t.Fatal("startIndex did not mark the screen loading")
 		}
 		ctx := receiveLibraryScreenEvent(t, started)
@@ -604,18 +604,18 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 		if !errors.Is(ctx.Err(), context.Canceled) {
 			t.Fatalf("error completion left index context err = %v, want context.Canceled", ctx.Err())
 		}
-		if !errors.Is(screen.indexErr, indexErr) {
-			t.Fatalf("screen.indexErr = %v, want %v", screen.indexErr, indexErr)
+		if !errors.Is(screen.IndexErr, indexErr) {
+			t.Fatalf("screen.indexErr = %v, want %v", screen.IndexErr, indexErr)
 		}
 		if statusCalls != 0 {
 			t.Errorf("failed completion queried source status %d times, want 0", statusCalls)
 		}
-		if screen.indexStatus != (library.IndexStatus{}) {
-			t.Errorf("failed completion saved index status %+v, want zero", screen.indexStatus)
+		if screen.IndexStatus != (library.IndexStatus{}) {
+			t.Errorf("failed completion saved index status %+v, want zero", screen.IndexStatus)
 		}
-		if screen.loading != nil || screen.pending || screen.timer != nil || screen.cancel != nil {
+		if screen.Loading != nil || screen.Pending || screen.Timer != nil || screen.Cancel != nil {
 			t.Fatalf("error completion left loading=%+v pending=%t timer=%v cancel=%v",
-				screen.loading, screen.pending, screen.timer, screen.cancel)
+				screen.Loading, screen.Pending, screen.Timer, screen.Cancel)
 		}
 		if got := log.list(); len(got) != 0 {
 			t.Fatalf("index failure searched %q", got)
@@ -635,9 +635,9 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 			t.Errorf("failed index redraw queried source status %d times, want 0", statusCalls)
 		}
 		oldTick()
-		if screen.loading != nil || screen.indexStatus != (library.IndexStatus{}) || statusCalls != 0 {
+		if screen.Loading != nil || screen.IndexStatus != (library.IndexStatus{}) || statusCalls != 0 {
 			t.Fatalf("stale tick after failure: loading=%+v status=%+v statusCalls=%d",
-				screen.loading, screen.indexStatus, statusCalls)
+				screen.Loading, screen.IndexStatus, statusCalls)
 		}
 		assertNoLibraryCallback(t, enqueued, "failed completion")
 	})
@@ -650,15 +650,15 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 			statusCalls++
 			return library.IndexStatus{Indexed: true, BookCount: 124}
 		}
-		screen := &libraryScreen{
-			source:      source,
-			indexStatus: library.IndexStatus{Indexed: true, BookCount: 7},
+		screen := &LibrarySearchPresenter{
+			Source:      source,
+			IndexStatus: library.IndexStatus{Indexed: true, BookCount: 7},
 		}
 		reindex, started, release, done := newBlockedLibraryIndex(t, nil)
 		enqueue, enqueued := libraryLoadingCallbacks(64)
-		screen.startIndex(reindex, enqueue)
-		t.Cleanup(screen.cancelIndex)
-		loading := screen.loading
+		screen.StartIndex(reindex, enqueue)
+		t.Cleanup(screen.CancelIndex)
+		loading := screen.Loading
 		if loading == nil {
 			t.Fatal("startIndex did not mark the screen loading")
 		}
@@ -675,10 +675,10 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 		if completion == nil {
 			t.Fatal("nil index completion callback")
 		}
-		screen.cancelIndex()
-		if screen.loading != nil || screen.pending || screen.timer != nil || screen.cancel != nil {
+		screen.CancelIndex()
+		if screen.Loading != nil || screen.Pending || screen.Timer != nil || screen.Cancel != nil {
 			t.Fatalf("cancel left loading=%+v pending=%t timer=%v cancel=%v",
-				screen.loading, screen.pending, screen.timer, screen.cancel)
+				screen.Loading, screen.Pending, screen.Timer, screen.Cancel)
 		}
 		if !errors.Is(ctx.Err(), context.Canceled) {
 			t.Fatalf("cancel left index context err = %v, want context.Canceled", ctx.Err())
@@ -692,17 +692,17 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 		if statusCalls != 0 {
 			t.Errorf("stale completion queried source status %d times, want 0", statusCalls)
 		}
-		if screen.indexStatus != (library.IndexStatus{}) {
-			t.Errorf("stale completion saved index status %+v, want zero", screen.indexStatus)
+		if screen.IndexStatus != (library.IndexStatus{}) {
+			t.Errorf("stale completion saved index status %+v, want zero", screen.IndexStatus)
 		}
 		if got := log.list(); len(got) != 0 {
 			t.Fatalf("stale completion searched %q", got)
 		}
 		oldTick()
-		if loading.frame != 0 || screen.loading != nil || screen.pending || screen.timer != nil ||
-			statusCalls != 0 || screen.indexStatus != (library.IndexStatus{}) {
+		if loading.Frame != 0 || screen.Loading != nil || screen.Pending || screen.Timer != nil ||
+			statusCalls != 0 || screen.IndexStatus != (library.IndexStatus{}) {
 			t.Fatalf("stale callbacks changed canceled screen: frame=%d loading=%+v pending=%t timer=%v statusCalls=%d status=%+v",
-				loading.frame, screen.loading, screen.pending, screen.timer, statusCalls, screen.indexStatus)
+				loading.Frame, screen.Loading, screen.Pending, screen.Timer, statusCalls, screen.IndexStatus)
 		}
 		g := newLibraryScreenGUI(t)
 		text := strings.Join(drawLibraryResultsLines(t, g, libraryLoadingTheme(), screen, 60, 12), "\n")
@@ -717,18 +717,18 @@ func TestLibraryLoadingBlankQueryShowsSearchGuide(t *testing.T) {
 
 func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 	log := &libraryScreenCallLog{}
-	screen := &libraryScreen{source: libraryLoadingSource(log, []library.Entry{{ID: library.EntryID{Source: "stub", Key: "book.fb2"}}})}
+	screen := &LibrarySearchPresenter{Source: libraryLoadingSource(log, []library.Entry{{ID: library.EntryID{Source: "stub", Key: "book.fb2"}}})}
 	for _, ch := range "Ветер" {
-		if !screen.edit(0, ch) {
+		if !screen.Edit(0, ch) {
 			t.Fatalf("editor rejected %q", ch)
 		}
 	}
 	indexErr := errors.New("index failed: permission denied")
 	reindex, started, release, done := newBlockedLibraryIndex(t, indexErr)
 	enqueue, enqueued := libraryLoadingCallbacks(32)
-	screen.startIndex(reindex, enqueue)
-	t.Cleanup(screen.cancelIndex)
-	loading := screen.loading
+	screen.StartIndex(reindex, enqueue)
+	t.Cleanup(screen.CancelIndex)
+	loading := screen.Loading
 	if loading == nil {
 		t.Fatal("startIndex did not mark the screen loading")
 	}
@@ -752,19 +752,19 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 	if !errors.Is(ctx.Err(), context.Canceled) {
 		t.Fatalf("error completion left index context err = %v, want context.Canceled", ctx.Err())
 	}
-	if !errors.Is(screen.indexErr, indexErr) {
-		t.Fatalf("screen.indexErr = %v, want %v", screen.indexErr, indexErr)
+	if !errors.Is(screen.IndexErr, indexErr) {
+		t.Fatalf("screen.indexErr = %v, want %v", screen.IndexErr, indexErr)
 	}
-	if screen.loading != nil || screen.pending || screen.timer != nil || screen.cancel != nil ||
-		!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	if screen.Loading != nil || screen.Pending || screen.Timer != nil || screen.Cancel != nil ||
+		!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatalf("error completion left loading=%+v pending=%t timer=%v cancel=%v results=%+v",
-			screen.loading, screen.pending, screen.timer, screen.cancel, screen.results)
+			screen.Loading, screen.Pending, screen.Timer, screen.Cancel, screen.Results)
 	}
 	if got := log.list(); len(got) != 0 {
 		t.Fatalf("index failure ran search %q", got)
 	}
 
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	g := newLibraryScreenGUI(t)
 	assertErrorPane := func(label string) {
@@ -783,9 +783,9 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 	assertErrorPane("after index error")
 
 	oldTick()
-	if loading.frame != 0 || screen.loading != nil || !errors.Is(screen.indexErr, indexErr) {
+	if loading.Frame != 0 || screen.Loading != nil || !errors.Is(screen.IndexErr, indexErr) {
 		t.Fatalf("stale frame after error: loadingFrame=%d loading=%+v indexErr=%v",
-			loading.frame, screen.loading, screen.indexErr)
+			loading.Frame, screen.Loading, screen.IndexErr)
 	}
 	if got := log.list(); len(got) != 0 {
 		t.Fatalf("stale frame after error searched %q", got)
@@ -797,29 +797,29 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 		action func()
 	}{
 		{label: "edit character", action: func() {
-			if !screen.edit(0, '!') {
+			if !screen.Edit(0, '!') {
 				t.Fatal("editor rejected character after index error")
 			}
 		}},
 		{label: "edit backspace", action: func() {
-			if !screen.edit(gocui.KeyBackspace2, 0) {
+			if !screen.Edit(gocui.KeyBackspace2, 0) {
 				t.Fatal("editor rejected backspace after index error")
 			}
 		}},
 		{label: "switch mode forward", action: func() {
-			screen.switchMode(1)
+			screen.SwitchMode(1)
 		}},
 		{label: "switch mode backward", action: func() {
-			screen.switchMode(-1)
+			screen.SwitchMode(-1)
 		}},
 	}
 	for _, edit := range edits {
 		edit.action()
-		screen.scheduleSearch(enqueue)
-		if !errors.Is(screen.indexErr, indexErr) || screen.loading != nil || screen.pending ||
-			screen.timer != nil || screen.cancel != nil {
+		screen.ScheduleSearch(enqueue)
+		if !errors.Is(screen.IndexErr, indexErr) || screen.Loading != nil || screen.Pending ||
+			screen.Timer != nil || screen.Cancel != nil {
 			t.Fatalf("%s after index error: indexErr=%v loading=%+v pending=%t timer=%v cancel=%v",
-				edit.label, screen.indexErr, screen.loading, screen.pending, screen.timer, screen.cancel)
+				edit.label, screen.IndexErr, screen.Loading, screen.Pending, screen.Timer, screen.Cancel)
 		}
 		if got := log.list(); len(got) != 0 {
 			t.Fatalf("%s after index error searched %q", edit.label, got)
@@ -832,53 +832,51 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 		{Name: "Other", Path: t.TempDir()},
 		{Name: "Selected", Path: t.TempDir()},
 	}
-	position := openList{selected: 1, top: 0}
-	closeReader := reader{
-		bookPath:      "origin.fb2",
-		bookLabel:     "Origin Book",
-		loaded:        true,
+	position := OpenList{Selected: 1, Top: 0}
+	closeReader := AppPresenter{Reader: Reader{Loaded: true},
+		bookPath:  "origin.fb2",
+		bookLabel: "Origin Book",
+
 		libraryScreen: screen,
-		opener: bookDialog{
-			active:        true,
-			tab:           librariesTab,
-			tabs:          []bookTab{filesTab, librariesTab},
-			libraries:     libraries,
-			librariesList: position,
+		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position},
+			Active: true,
+			Tab:    LibrariesTab,
+			Tabs:   []BookTab{FilesTab, LibrariesTab},
 		},
 	}
-	if err := closeReader.escapeLibraryScreen(g); err != nil {
+	if err := terminalForTest(&closeReader).escapeLibraryScreen(g); err != nil {
 		t.Fatal(err)
 	}
 	if closeReader.libraryScreen != nil {
 		t.Fatalf("Esc left library screen active: %+v", closeReader.libraryScreen)
 	}
-	if !closeReader.opener.active || closeReader.opener.tab != librariesTab ||
-		!reflect.DeepEqual(closeReader.opener.libraries, libraries) ||
-		closeReader.opener.librariesList != position ||
-		closeReader.bookPath != "origin.fb2" || closeReader.bookLabel != "Origin Book" || !closeReader.loaded {
+	if !closeReader.opener.Active || closeReader.opener.Tab != LibrariesTab ||
+		!reflect.DeepEqual(closeReader.opener.Libraries, libraries) ||
+		closeReader.opener.LibrariesList != position ||
+		closeReader.bookPath != "origin.fb2" || closeReader.bookLabel != "Origin Book" || !closeReader.Loaded {
 		t.Fatalf("Esc lost dialog/book state: dialog=%+v path=%q label=%q loaded=%t",
-			closeReader.opener, closeReader.bookPath, closeReader.bookLabel, closeReader.loaded)
+			closeReader.opener, closeReader.bookPath, closeReader.bookLabel, closeReader.Loaded)
 	}
 
-	if err := closeReader.selectBook(nil); err != nil {
+	if err := terminalForTest(&closeReader).selectBook(nil); err != nil {
 		t.Fatal(err)
 	}
 	fresh := closeReader.libraryScreen
 	if fresh == nil || fresh == screen {
 		t.Fatalf("reopened library screen = %+v, want a fresh screen", fresh)
 	}
-	if fresh.entry != libraries[position.selected] || fresh.query != "" ||
-		fresh.mode != librarySearchAll || fresh.order != library.BookOrderAuthor ||
-		fresh.indexErr != nil || fresh.loading != nil ||
-		!reflect.DeepEqual(fresh.results, librarySearchResult{}) {
+	if fresh.Entry != libraries[position.Selected] || fresh.Query != "" ||
+		fresh.Mode != LibrarySearchAll || fresh.Order != library.BookOrderAuthor ||
+		fresh.IndexErr != nil || fresh.Loading != nil ||
+		!reflect.DeepEqual(fresh.Results, LibrarySearchResult{}) {
 		t.Fatalf("fresh screen = %+v, want selected registry entry with empty all-mode author-order state", fresh)
 	}
 	freshLog := &libraryScreenCallLog{}
-	fresh.source = libraryLoadingSource(freshLog, nil)
+	fresh.Source = libraryLoadingSource(freshLog, nil)
 	freshReindex, freshStarted, _, _ := newBlockedLibraryIndex(t, nil)
 	freshEnqueue, _ := libraryLoadingCallbacks(32)
-	fresh.startIndex(freshReindex, freshEnqueue)
-	t.Cleanup(fresh.cancelIndex)
+	fresh.StartIndex(freshReindex, freshEnqueue)
+	t.Cleanup(fresh.CancelIndex)
 	freshCtx := receiveLibraryScreenEvent(t, freshStarted)
 	if freshCtx == nil || freshCtx.Err() != nil {
 		t.Fatalf("fresh screen attempt context = %v, want active new attempt", freshCtx.Err())
@@ -886,8 +884,8 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 	if !errors.Is(ctx.Err(), context.Canceled) {
 		t.Fatalf("old attempt context = %v, want canceled", ctx.Err())
 	}
-	if fresh.loading == nil || fresh.loading.frame != 0 {
-		t.Fatalf("fresh screen loading = %+v, want frame 0", fresh.loading)
+	if fresh.Loading == nil || fresh.Loading.Frame != 0 {
+		t.Fatalf("fresh screen loading = %+v, want frame 0", fresh.Loading)
 	}
 	if got := freshLog.list(); len(got) != 0 {
 		t.Fatalf("fresh screen start searched %q", got)
@@ -904,22 +902,22 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			oldLog := &libraryScreenCallLog{}
-			oldScreen := &libraryScreen{
-				order: libraryDefaultOrder,
-				source: libraryLoadingSource(oldLog, []library.Entry{{
+			oldScreen := &LibrarySearchPresenter{
+				Order: LibraryDefaultOrder,
+				Source: libraryLoadingSource(oldLog, []library.Entry{{
 					ID: library.EntryID{Source: "old", Key: "old.fb2"},
 				}}),
 			}
 			for _, ch := range "старое" {
-				if !oldScreen.edit(0, ch) {
+				if !oldScreen.Edit(0, ch) {
 					t.Fatalf("old editor rejected %q", ch)
 				}
 			}
 			oldReindex, oldStarted, oldRelease, oldDone := newBlockedLibraryIndex(t, nil)
 			oldEnqueue, oldEnqueued := libraryLoadingCallbacks(32)
-			oldScreen.startIndex(oldReindex, oldEnqueue)
-			t.Cleanup(oldScreen.cancelIndex)
-			oldLoading := oldScreen.loading
+			oldScreen.StartIndex(oldReindex, oldEnqueue)
+			t.Cleanup(oldScreen.CancelIndex)
+			oldLoading := oldScreen.Loading
 			if oldLoading == nil {
 				t.Fatal("old screen did not start loading")
 			}
@@ -944,31 +942,29 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 					t.Fatal("old worker did not finish after release")
 				}
 			}
-			if oldScreen.loading != oldLoading || oldLoading.frame != 0 {
+			if oldScreen.Loading != oldLoading || oldLoading.Frame != 0 {
 				t.Fatalf("queued old callbacks applied before delivery: loading=%v frame=%d",
-					oldScreen.loading != oldLoading, oldLoading.frame)
+					oldScreen.Loading != oldLoading, oldLoading.Frame)
 			}
 
 			libraries := []library.RegistryEntry{
 				{Name: "Other", Path: t.TempDir()},
 				{Name: "Selected", Path: t.TempDir()},
 			}
-			position := openList{selected: 1, top: 0}
-			r := reader{
-				bookPath:      "current.fb2",
-				bookLabel:     "Current Book",
-				loaded:        true,
+			position := OpenList{Selected: 1, Top: 0}
+			r := AppPresenter{Reader: Reader{Loaded: true},
+				bookPath:  "current.fb2",
+				bookLabel: "Current Book",
+
 				libraryScreen: oldScreen,
-				opener: bookDialog{
-					active:        true,
-					tab:           librariesTab,
-					tabs:          []bookTab{filesTab, librariesTab},
-					libraries:     libraries,
-					librariesList: position,
+				opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position},
+					Active: true,
+					Tab:    LibrariesTab,
+					Tabs:   []BookTab{FilesTab, LibrariesTab},
 				},
 			}
 			g := newLibraryScreenGUI(t)
-			if err := r.escapeLibraryScreen(g); err != nil {
+			if err := terminalForTest(&r).escapeLibraryScreen(g); err != nil {
 				t.Fatal(err)
 			}
 			if r.libraryScreen != nil {
@@ -977,46 +973,46 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 			if !errors.Is(oldCtx.Err(), context.Canceled) {
 				t.Fatalf("Esc left old index context err = %v, want context.Canceled", oldCtx.Err())
 			}
-			if oldScreen.loading != nil || oldScreen.pending || oldScreen.timer != nil || oldScreen.cancel != nil {
+			if oldScreen.Loading != nil || oldScreen.Pending || oldScreen.Timer != nil || oldScreen.Cancel != nil {
 				t.Fatalf("Esc left old screen loading=%+v pending=%t timer=%v cancel=%v",
-					oldScreen.loading, oldScreen.pending, oldScreen.timer, oldScreen.cancel)
+					oldScreen.Loading, oldScreen.Pending, oldScreen.Timer, oldScreen.Cancel)
 			}
-			if !r.opener.active || r.opener.tab != librariesTab ||
-				!reflect.DeepEqual(r.opener.libraries, libraries) ||
-				r.opener.librariesList != position ||
-				r.bookPath != "current.fb2" || r.bookLabel != "Current Book" || !r.loaded {
+			if !r.opener.Active || r.opener.Tab != LibrariesTab ||
+				!reflect.DeepEqual(r.opener.Libraries, libraries) ||
+				r.opener.LibrariesList != position ||
+				r.bookPath != "current.fb2" || r.bookLabel != "Current Book" || !r.Loaded {
 				t.Fatalf("Esc lost registry/book state: dialog=%+v path=%q label=%q loaded=%t",
-					r.opener, r.bookPath, r.bookLabel, r.loaded)
+					r.opener, r.bookPath, r.bookLabel, r.Loaded)
 			}
 
-			if err := r.selectBook(nil); err != nil {
+			if err := terminalForTest(&r).selectBook(nil); err != nil {
 				t.Fatal(err)
 			}
 			fresh := r.libraryScreen
 			if fresh == nil || fresh == oldScreen {
 				t.Fatalf("reopened library screen = %+v, want a fresh screen", fresh)
 			}
-			if fresh.entry != libraries[position.selected] || fresh.query != "" ||
-				fresh.mode != librarySearchAll || fresh.order != library.BookOrderAuthor || fresh.indexErr != nil ||
-				!reflect.DeepEqual(fresh.results, librarySearchResult{}) {
+			if fresh.Entry != libraries[position.Selected] || fresh.Query != "" ||
+				fresh.Mode != LibrarySearchAll || fresh.Order != library.BookOrderAuthor || fresh.IndexErr != nil ||
+				!reflect.DeepEqual(fresh.Results, LibrarySearchResult{}) {
 				t.Fatalf("reopened screen = %+v, want selected registry entry with empty all-mode author-order state", fresh)
 			}
 
 			freshLog := &libraryScreenCallLog{}
-			fresh.source = libraryLoadingSource(freshLog, []library.Entry{{
+			fresh.Source = libraryLoadingSource(freshLog, []library.Entry{{
 				ID: library.EntryID{Source: "fresh", Key: "fresh.fb2"},
 			}})
 			freshReindex, freshStarted, _, _ := newBlockedLibraryIndex(t, nil)
 			freshEnqueue, freshEnqueued := libraryLoadingCallbacks(32)
-			fresh.startIndex(freshReindex, freshEnqueue)
-			t.Cleanup(fresh.cancelIndex)
+			fresh.StartIndex(freshReindex, freshEnqueue)
+			t.Cleanup(fresh.CancelIndex)
 			freshCtx := receiveLibraryScreenEvent(t, freshStarted)
 			if freshCtx == nil || freshCtx.Err() != nil {
 				t.Fatalf("fresh index context = %v", freshCtx.Err())
 			}
-			freshLoad := fresh.loading
-			if freshLoad == nil || freshLoad.frame != 0 || freshLoad == oldLoading {
-				t.Fatalf("fresh screen loading = %+v, want distinct frame 0 load", fresh.loading)
+			freshLoad := fresh.Loading
+			if freshLoad == nil || freshLoad.Frame != 0 || freshLoad == oldLoading {
+				t.Fatalf("fresh screen loading = %+v, want distinct frame 0 load", fresh.Loading)
 			}
 			freshTick := receiveLibraryScreenEvent(t, freshEnqueued)
 			if freshTick == nil {
@@ -1027,10 +1023,10 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 			if oldCompletion != nil {
 				oldCompletion()
 			}
-			if oldLoading.frame != 0 || oldScreen.loading != nil || oldScreen.pending ||
-				oldScreen.timer != nil || oldScreen.cancel != nil || oldScreen.indexErr != nil {
+			if oldLoading.Frame != 0 || oldScreen.Loading != nil || oldScreen.Pending ||
+				oldScreen.Timer != nil || oldScreen.Cancel != nil || oldScreen.IndexErr != nil {
 				t.Fatalf("stale old callbacks changed old screen: loadingFrame=%d loading=%+v pending=%t timer=%v cancel=%v indexErr=%v",
-					oldLoading.frame, oldScreen.loading, oldScreen.pending, oldScreen.timer, oldScreen.cancel, oldScreen.indexErr)
+					oldLoading.Frame, oldScreen.Loading, oldScreen.Pending, oldScreen.Timer, oldScreen.Cancel, oldScreen.IndexErr)
 			}
 			if got := oldLog.list(); len(got) != 0 {
 				t.Fatalf("old callbacks started search %q", got)
@@ -1041,14 +1037,14 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 				t.Errorf("old screen rendered loading after stale callbacks: %q", oldText)
 			}
 
-			if fresh.loading != freshLoad || freshLoad.frame != 0 || freshCtx.Err() != nil {
+			if fresh.Loading != freshLoad || freshLoad.Frame != 0 || freshCtx.Err() != nil {
 				t.Fatalf("stale old callbacks changed fresh screen: loading=%v frame=%d ctxErr=%v",
-					fresh.loading != freshLoad, freshLoad.frame, freshCtx.Err())
+					fresh.Loading != freshLoad, freshLoad.Frame, freshCtx.Err())
 			}
-			if fresh.pending || fresh.timer != nil || fresh.cancel != nil ||
-				!reflect.DeepEqual(fresh.results, librarySearchResult{}) {
+			if fresh.Pending || fresh.Timer != nil || fresh.Cancel != nil ||
+				!reflect.DeepEqual(fresh.Results, LibrarySearchResult{}) {
 				t.Fatalf("stale old callbacks changed fresh search state: pending=%t timer=%v cancel=%v results=%+v",
-					fresh.pending, fresh.timer, fresh.cancel, fresh.results)
+					fresh.Pending, fresh.Timer, fresh.Cancel, fresh.Results)
 			}
 			if got := freshLog.list(); len(got) != 0 {
 				t.Fatalf("stale old callbacks searched fresh screen %q", got)

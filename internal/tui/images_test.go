@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"ader/internal/tui/reader"
 	"bytes"
 	"encoding/base64"
 	"image"
@@ -26,57 +27,55 @@ func TestImagePaginationAndTextFallback(t *testing.T) {
 		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "After"}}},
 		picture("trailing", ""),
 	}}
-	source := readingLines(b)
+	source := ReadingLines(b)
 	theme := Theme{ParagraphSpacing: 1}
-	textOnly := reader{sourceLines: source}
-	textOnly.paginate(20, 20, 1, theme)
-	if got := textOnly.pageText(1, 20); got != "Book\nBefore\n\n[A drawing]\n\nAfter" {
+	textOnly := AppPresenter{Reader: Reader{SourceLines: source}}
+	textOnly.Paginate(20, 20, 1, theme)
+	if got := terminalForTest(&textOnly).pageText(1, 20); got != "Book\nBefore\n\n[A drawing]\n\nAfter" {
 		t.Fatalf("fallback = %q", got)
 	}
 
 	imageSize := image.Config{Width: 10, Height: 100}
-	r := reader{
-		sourceLines: source,
-		graphics:    &terminalGraphics{},
-		images: bookImages{
-			"cover":        {size: imageSize},
-			"illustration": {size: imageSize},
-			"trailing":     {size: imageSize},
-		},
+	r := AppPresenter{Reader: Reader{SourceLines: source, Images: BookImages{
+		"cover":        {Size: imageSize},
+		"illustration": {Size: imageSize},
+		"trailing":     {Size: imageSize},
+	}},
 	}
-	r.paginate(20, 5, 1, theme)
+	view := &terminalView{AppPresenter: &r, readerView: reader.ReaderView{Graphics: &TerminalGraphics{}}}
+	r.Paginate(20, 5, 1, theme)
 	var displayed []string
-	for page := 1; page <= r.totalPages; page++ {
-		for _, p := range r.pageImages(nil, page, 2, 3, 20) {
-			displayed = append(displayed, p.id)
-			if p.y < 3 || p.y+p.rows > 8 || p.x != 2+(20-p.cols)/2 {
+	for page := 1; page <= r.TotalPages; page++ {
+		for _, p := range view.pageImages(nil, page, 2, 3, 20) {
+			displayed = append(displayed, p.ID)
+			if p.Y < 3 || p.Y+p.Rows > 8 || p.X != 2+(20-p.Cols)/2 {
 				t.Fatalf("image crosses the page area or is off-center: %+v", p)
 			}
-			if p.id != "cover" {
-				pageRows := r.lines[r.pageStarts[page-1]:r.pageStarts[page]]
-				top, bottom := p.y-3, p.y-3+p.rows
+			if p.ID != "cover" {
+				pageRows := r.Lines[r.PageStarts[page-1]:r.PageStarts[page]]
+				top, bottom := p.Y-3, p.Y-3+p.Rows
 				if top < 1 || bottom >= len(pageRows) {
 					t.Fatalf("image margins cross the page boundary: %+v", p)
 				}
-				offset := pageRows[top].offset
-				if pageRows[top-1] != (line{offset: offset, imageBlockRows: p.rows + 2}) ||
-					pageRows[bottom] != (line{offset: offset}) {
-					t.Fatalf("expected one blank row above and below %q", p.id)
+				offset := pageRows[top].Offset
+				if pageRows[top-1] != (Line{Offset: offset, ImageBlockRows: p.Rows + 2}) ||
+					pageRows[bottom] != (Line{Offset: offset}) {
+					t.Fatalf("expected one blank row above and below %q", p.ID)
 				}
 			}
-			if r.pageAtPosition(r.pagePosition(page)) != page {
-				t.Fatalf("opening the saved position for page %d finds page %d", page, r.pageAtPosition(r.pagePosition(page)))
+			if r.PageAtPosition(r.PagePosition(page)) != page {
+				t.Fatalf("opening the saved position for page %d finds page %d", page, r.PageAtPosition(r.PagePosition(page)))
 			}
 		}
 	}
 	if want := []string{"cover", "illustration", "trailing"}; !reflect.DeepEqual(displayed, want) {
 		t.Fatalf("images = %v, want %v", displayed, want)
 	}
-	if !strings.Contains(r.pageText(1, 20), "Book") {
+	if !strings.Contains(view.pageText(1, 20), "Book") {
 		t.Fatal("cover pushed the opening text onto a page with the same reading position")
 	}
-	for _, row := range textOnly.lines {
-		if row.text == "After" && !strings.Contains(r.pageText(r.pageAtPosition(history.Position{Offset: row.offset}), 20), "After") {
+	for _, row := range textOnly.Lines {
+		if row.Text == "After" && !strings.Contains(view.pageText(r.PageAtPosition(history.Position{Offset: row.Offset}), 20), "After") {
 			t.Fatal("enabling graphics changed the saved position of the text")
 		}
 	}
@@ -88,19 +87,16 @@ func TestImageMarginsReuseParagraphSpacing(t *testing.T) {
 		{Kind: book.Paragraph, Inlines: []book.Inline{{Kind: book.Image, ResourceID: "image"}}},
 		{Kind: book.Paragraph, Inlines: []book.Inline{{Text: "After"}}},
 	}}
-	r := reader{
-		sourceLines: readingLines(b),
-		images:      bookImages{"image": {size: image.Config{Width: 80, Height: 8}}},
-	}
-	r.paginate(20, 8, 1, Theme{ParagraphSpacing: 2})
-	placements := r.pageImages(nil, 1, 0, 0, 20)
-	if len(placements) != 1 || placements[0].y != 2 || placements[0].rows != 1 ||
-		len(r.lines) != 5 || r.lines[4].text != "After" {
-		t.Fatalf("paragraph spacing should yield to the image margins: %+v", r.lines)
+	r := AppPresenter{Reader: Reader{SourceLines: ReadingLines(b), Images: BookImages{"image": {Size: image.Config{Width: 80, Height: 8}}}}}
+	r.Paginate(20, 8, 1, Theme{ParagraphSpacing: 2})
+	placements := terminalForTest(&r).pageImages(nil, 1, 0, 0, 20)
+	if len(placements) != 1 || placements[0].Y != 2 || placements[0].Rows != 1 ||
+		len(r.Lines) != 5 || r.Lines[4].Text != "After" {
+		t.Fatalf("paragraph spacing should yield to the image margins: %+v", r.Lines)
 	}
 
-	r.paginate(20, 1, 1, Theme{ParagraphSpacing: 2})
-	if placements := r.pageImages(nil, 2, 0, 0, 20); len(placements) != 1 || placements[0].rows != 1 {
+	r.Paginate(20, 1, 1, Theme{ParagraphSpacing: 2})
+	if placements := terminalForTest(&r).pageImages(nil, 2, 0, 0, 20); len(placements) != 1 || placements[0].Rows != 1 {
 		t.Fatalf("image should fit on a one-row page: %+v", placements)
 	}
 }
@@ -116,18 +112,15 @@ func TestIllustrationsStayOnTheirSideOfThematicBreak(t *testing.T) {
 		{Inlines: []book.Inline{{Text: "Text"}}},
 	}}
 	size := image.Config{Width: 80, Height: 8}
-	r := reader{
-		sourceLines: readingLines(b),
-		images:      bookImages{"closing": {size: size}, "opening": {size: size}},
-	}
-	r.paginate(20, 10, 1, Theme{})
+	r := AppPresenter{Reader: Reader{SourceLines: ReadingLines(b), Images: BookImages{"closing": {Size: size}, "opening": {Size: size}}}}
+	r.Paginate(20, 10, 1, Theme{})
 	var order []string
-	for _, row := range r.lines {
+	for _, row := range r.Lines {
 		switch {
-		case row.image.id != "":
-			order = append(order, row.image.id)
-		case row.text != "":
-			order = append(order, row.text)
+		case row.Image.ID != "":
+			order = append(order, row.Image.ID)
+		case row.Text != "":
+			order = append(order, row.Text)
 		}
 	}
 	if want := []string{"closing", "***", "opening", "Text"}; !reflect.DeepEqual(order, want) {
@@ -154,19 +147,16 @@ func TestChapterMovesWithOpeningIllustration(t *testing.T) {
 				{Inlines: []book.Inline{{Kind: book.Image, ResourceID: "image"}}},
 				{Inlines: []book.Inline{{Text: "Body"}}},
 			}}
-			r := reader{
-				sourceLines: readingLines(b),
-				images:      bookImages{"image": {size: image.Config{Width: tc.imageWidth, Height: 40}}},
-			}
-			r.paginate(20, tc.pageHeight, 1, Theme{Chapter: ChapterStyle{SpaceAbove: 1, SpaceBelow: 1}})
-			if got := r.pageText(1, 20); got != "Intro" {
+			r := AppPresenter{Reader: Reader{SourceLines: ReadingLines(b), Images: BookImages{"image": {Size: image.Config{Width: tc.imageWidth, Height: 40}}}}}
+			r.Paginate(20, tc.pageHeight, 1, Theme{Chapter: ChapterStyle{SpaceAbove: 1, SpaceBelow: 1}})
+			if got := terminalForTest(&r).pageText(1, 20); got != "Intro" {
 				t.Fatalf("chapter stayed on the first page: %q", got)
 			}
-			if page := r.chapterPage(chapterEntries(r.sourceLines)[0]); page != 2 {
+			if page := r.chapterPage(ChapterEntries(r.SourceLines)[0]); page != 2 {
 				t.Fatalf("chapter on page %d, want 2", page)
 			}
-			pictures := r.pageImages(nil, 2, 0, 0, 20)
-			if len(pictures) != 1 || pictures[0].y != tc.wantImageRow || pictures[0].rows != tc.wantRows {
+			pictures := terminalForTest(&r).pageImages(nil, 2, 0, 0, 20)
+			if len(pictures) != 1 || pictures[0].Y != tc.wantImageRow || pictures[0].Rows != tc.wantRows {
 				t.Fatalf("opening illustration placement = %+v", pictures)
 			}
 		})
@@ -180,18 +170,18 @@ func TestKittyGraphicsLifecycle(t *testing.T) {
 	if err := jpeg.Encode(&jpegData, pixels, nil); err != nil {
 		t.Fatal(err)
 	}
-	images := readImageSizes(map[string]book.Resource{
+	images := ReadImageSizes(map[string]book.Resource{
 		"cover":   {Data: jpegData.Bytes()},
 		"damaged": {Data: []byte("broken")},
 	})
 	if len(images) != 1 {
 		t.Fatalf("decoded %d image headers, want 1", len(images))
 	}
-	g := terminalGraphics{out: &out, firstID: 9, nextID: 9}
-	placements := []imagePlacement{{pageImage{"cover", 4, 3}, 7, 5}}
+	g := TerminalGraphics{Out: &out, FirstID: 9, NextID: 9}
+	placements := []ImagePlacement{{PageImage: PageImage{ID: "cover", Cols: 4, Rows: 3}, X: 7, Y: 5}}
 	var flush func()
 	afterFlush := func(draw func()) { flush = draw }
-	g.show("book", 80, 24, placements, images, afterFlush)
+	g.Show("book", 80, 24, placements, images, afterFlush)
 	if out.Len() != 0 || flush == nil {
 		t.Fatal("placement should wait for the text layout to flush")
 	}
@@ -213,18 +203,18 @@ func TestKittyGraphicsLifecycle(t *testing.T) {
 
 	out.Reset()
 	flush = nil
-	g.show("book", 80, 24, placements, images, afterFlush)
+	g.Show("book", 80, 24, placements, images, afterFlush)
 	if out.Len() != 0 || flush != nil {
 		t.Fatal("unchanged view retransmitted the image")
 	}
-	g.show("book", 80, 24, nil, images, afterFlush)
+	g.Show("book", 80, 24, nil, images, afterFlush)
 	if got := out.String(); got != "\x1b_Ga=d,d=I,i=9,q=2\x1b\\" {
 		t.Fatalf("unexpected deletion %q", got)
 	}
 
 	out.Reset()
-	g.show("book", 80, 24, placements, images, afterFlush)
-	g.show("book", 80, 24, nil, images, afterFlush)
+	g.Show("book", 80, 24, placements, images, afterFlush)
+	g.Show("book", 80, 24, nil, images, afterFlush)
 	flush()
 	if out.Len() != 0 {
 		t.Fatal("a queued image was drawn after its view closed")
@@ -234,7 +224,7 @@ func TestKittyGraphicsLifecycle(t *testing.T) {
 func TestKittyImageChunking(t *testing.T) {
 	data := bytes.Repeat([]byte("test"), 1800)
 	var out bytes.Buffer
-	writeKittyImage(&out, 5, pageImage{cols: 8, rows: 4}, data)
+	WriteKittyImage(&out, 5, PageImage{Cols: 8, Rows: 4}, data)
 	commands := strings.Split(strings.TrimSuffix(out.String(), "\x1b\\"), "\x1b\\")
 	if len(commands) != 3 {
 		t.Fatalf("chunks = %d, want 3", len(commands))

@@ -1,126 +1,55 @@
 package tui
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 
-	"ader/internal/book"
-	"ader/internal/bookfile"
-	"ader/internal/history"
-	"ader/internal/library"
 	"ader/internal/piper"
 	"ader/internal/tts"
+	"ader/internal/tui/bookdialog"
+	"ader/internal/tui/chapters"
+	"ader/internal/tui/help"
+	"ader/internal/tui/libraryui"
+	"ader/internal/tui/libraryui/registration"
+	narrationfeature "ader/internal/tui/narration"
+	"ader/internal/tui/navigation"
+	"ader/internal/tui/reader"
+	"ader/internal/tui/themepicker"
 
 	"github.com/jroimartin/gocui"
 )
 
-type reader struct {
-	bookPath, workingDir, startDir  string
-	bookLabel, version              string
-	bookLanguage                    string
-	narration                       narration
-	session                         *history.Session
-	opener                          bookDialog
-	libraryScreen                   *libraryScreen
-	libraryDirectories              map[string]*library.Directory
-	chapters                        []chapterEntry
-	chapterModal                    *chapterDialog
-	subheadingColor, quotationColor gocui.Attribute
-	pageForeground                  gocui.Attribute
-	loaded                          bool
-	sourceLines                     []sourceLine
-	images                          bookImages
-	imageArt                        map[pageImage][]string
-	imageBackground                 gocui.Attribute
-	graphics                        *terminalGraphics
-	paragraphSpacing                int
-	paragraphIndent                 int
-	authorStyle, bookTitleStyle     TitleStyle
-	chapterStyle                    ChapterStyle
-	paragraphStyle                  ParagraphStyle
-	wrapped                         []line
-	lines                           []line
-	pageWidth                       int
-	pageRows                        int
-	pageStarts                      []int
-	visible                         int
-	spread                          bool
-	themeIndex                      int
-	themePicker                     *themePicker
-	selection                       *textSelection
-	helpOpen                        bool
-	helpTop                         int
-	textLength                      int
-	position                        history.Position
-	savePosition                    func(history.Position, float64) error
-	currentPage                     int
-	totalPages                      int
+type terminalView struct {
+	readerView reader.ReaderView
+	bindings   *routeBindings
+	*AppPresenter
+
+	bookRevision uint64
 }
 
 func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, speech tts.Options) error {
-	var themeIDs [len(themes)]string
-	for i, theme := range themes {
-		themeIDs[i] = theme.ID
-	}
-	startup, err := history.ReadStartup(themeIDs[:])
+	p, err := NewAppPresenter(StartupOptions{
+		Path: path, WorkingDir: workingDir, StartDir: startDir, Resume: resume, Engine: engine, Speech: speech,
+	})
 	if err != nil {
 		return err
 	}
-	if startup.ThemeID == "" {
-		startup.ThemeID = defaultThemeID
-	}
-	r := &reader{
-		spread: true, workingDir: workingDir, startDir: startDir,
-		version:    buildVersion(),
-		themeIndex: themeIndexForID(startup.ThemeID),
-		opener:     bookDialog{showFilename: startup.ShowFilename},
-		narration:  narration{engine: engine, options: speech},
-	}
-	defer func() {
-		if r.session != nil {
-			r.session.Close()
-		}
-	}()
-	tty := openGraphicsTTY()
+	r := &terminalView{AppPresenter: p}
+	tty := OpenGraphicsTTY()
 	if tty != nil {
 		defer tty.Close()
-		r.graphics = &terminalGraphics{out: tty}
-	}
-	location := book.Location{Path: path}
-	if resume {
-		location = book.Location{Path: startup.BookPath, Member: startup.BookMember}
-	}
-	if !resume || location.Path != "" {
-		if err := r.loadBook(location); err != nil && !(resume && errors.Is(err, os.ErrNotExist)) {
-			return err
-		}
+		r.readerView.Graphics = &TerminalGraphics{Out: tty}
 	}
 
 	g, err := gocui.NewGui(gocui.Output256)
 	if err != nil {
+		p.Close()
 		return err
 	}
 	defer g.Close()
-	defer func() {
-		r.narration.stop()
-		r.narration.workers.Wait()
-	}()
-	if r.graphics != nil {
-		defer r.graphics.clear()
+	if r.readerView.Graphics != nil {
+		defer r.readerView.Graphics.Clear()
 	}
-	defer r.opener.stopFileScroll()
-	defer r.opener.cancelLibraryAdd()
-	defer func() {
-		if r.libraryScreen != nil {
-			r.libraryScreen.cancelSearch()
-			r.libraryScreen.cancelIndex()
-		}
-	}()
+	defer p.Close()
 	if err := r.bindKeys(g); err != nil {
 		return err
 	}
@@ -130,8 +59,48 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 	return nil
 }
 
-func (r *reader) bindKeys(g *gocui.Gui) error {
+func (r *terminalView) bindKeys(g *gocui.Gui) error {
+	r.startNavigation()
+	r.bindings = &routeBindings{terminal: r, gui: g, keys: make(map[string][]routeKey)}
+	r.routeView = func(route *navigation.Route) navigation.View {
+		screen := screenView{bindings: r.bindings, route: route}
+		switch {
+		case route.Name == readerRoute:
+			r.readerView.View = screen
+			return &r.readerView
+		case bookdialog.IsTabRoute(route.Name):
+			return bookdialog.NewView(&r.opener, route.Name, screen)
+		case libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name):
+			return libraryui.LibrarySearchView{Presenter: route.Presenter.(*LibrarySearchPresenter), View: screen}
+		case route.Name == LibrarySortPane:
+			return libraryui.LibrarySortView{View: screen}
+		case route.Name == LibraryBookMenuPane:
+			return libraryui.LibraryBookMenuView{View: screen}
+		case route.Name == ChapterPane:
+			return chapters.ChapterView{View: screen}
+		case route.Name == ThemePickerPane:
+			return themepicker.ThemePickerView{View: screen}
+		case route.Name == HelpPane:
+			return help.HelpView{View: screen}
+		case route.Name == NarrationDialogView:
+			return narrationfeature.NarrationView{View: screen}
+		case route.Name == libraryAddView:
+			return registration.LibraryRegistrationView{View: screen}
+		}
+		panic(fmt.Sprintf("no view for route %q", route.Name))
+	}
+	if child := r.stack.Top(); child != nil {
+		for _, route := range r.stack.Routes() {
+			route.View = r.routeView(route)
+		}
+	}
 	g.InputEsc = true
+	r.events.wake = func() {
+		g.Update(func(*gocui.Gui) error {
+			r.ApplyPending()
+			return nil
+		})
+	}
 
 	g.SetManagerFunc(r.layout)
 	if err := r.bindBookDialog(g); err != nil {
@@ -155,307 +124,64 @@ func (r *reader) bindKeys(g *gocui.Gui) error {
 	if err := r.bindTextSelection(g); err != nil {
 		return err
 	}
-	if r.narration.engine.Available() {
-		if err := g.SetKeybinding("", 's', gocui.ModNone, r.withoutTextSelection(func(g *gocui.Gui, v *gocui.View) error {
-			if r.libraryScreen != nil {
-				return nil
-			}
-			return r.withoutNarrationModal(r.readerKey('s', r.toggleNarration))(g, v)
-		})); err != nil {
+	if r.narration.Available() {
+		if err := (narrationfeature.NarrationView{}).BindPlayback(r.routeBinder(g, readerRoute), r.NarrationInput); err != nil {
 			return err
 		}
 		if err := r.bindNarrationDialog(g); err != nil {
 			return err
 		}
-		if err := g.SetKeybinding("", gocui.KeySpace, gocui.ModNone, r.withoutTextSelection(r.toggleNarrationPause)); err != nil {
-			return err
-		}
-		if err := g.SetKeybinding("", gocui.KeyTab, gocui.ModNone, r.withoutTextSelection(func(g *gocui.Gui, _ *gocui.View) error {
-			if r.libraryScreen != nil {
-				return nil
-			}
-			return r.seekNarration(g, 1)
-		})); err != nil {
-			return err
-		}
-		if err := g.SetKeybinding("", gocui.KeyBacktab, gocui.ModNone, r.withoutTextSelection(func(g *gocui.Gui, _ *gocui.View) error {
-			if r.libraryScreen != nil {
-				return nil
-			}
-			return r.seekNarration(g, -1)
-		})); err != nil {
-			return err
-		}
 	}
-	for _, binding := range []struct {
-		key     any
-		handler func(*gocui.Gui, *gocui.View) error
-	}{
-		{gocui.KeyCtrlC, quit},
-		{'o', r.readerKey('o', r.showBookDialog)},
-		{'c', r.readerKey('c', r.openChapterDialog)},
-		{'q', r.readerKey('q', quit)},
-		{'l', r.readerKey('l', r.toggleLayout)},
-		{'t', r.readerKey('t', r.openThemePicker)},
-		{'?', r.toggleHelp},
-	} {
-		handler := r.withoutNarrationModal(binding.handler)
-		if binding.key != gocui.KeyCtrlC {
-			handler = r.withoutTextSelection(handler)
-		}
-		if err := g.SetKeybinding("", binding.key, gocui.ModNone, handler); err != nil {
-			return err
-		}
-	}
-	for _, key := range []any{gocui.KeyArrowRight, gocui.KeyPgdn, 'j', gocui.KeyArrowLeft, gocui.KeyPgup, 'k'} {
-		arrow, _ := key.(gocui.Key)
-		step := 1
-		if key == gocui.KeyArrowLeft || key == gocui.KeyPgup || key == 'k' {
-			step = -1
-		}
-		turn := func(*gocui.Gui, *gocui.View) error {
-			if s := r.selection; s != nil {
-				if arrow == gocui.KeyArrowLeft || arrow == gocui.KeyArrowRight {
-					s.move(arrow, false)
-				}
-				return nil
-			}
-			if r.libraryScreen == nil && !r.opener.active && r.themePicker == nil && !r.helpOpen && r.chapterModal == nil && r.currentPage > 0 {
-				next := max(1, r.currentPage+step*r.visible)
-				if next <= r.totalPages && next != r.currentPage {
-					return r.goToPage(next, r.pagePosition(next))
-				}
-			}
-			return nil
-		}
-		if ch, ok := key.(rune); ok {
-			turn = r.readerKey(ch, turn)
-		}
-		if err := g.SetKeybinding("", key, gocui.ModNone, r.withoutNarrationModal(turn)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (r *reader) loadBook(location book.Location) error {
-	b, err := bookfile.OpenLocation(context.Background(), location)
-	if err != nil {
-		if location.Member != "" {
-			return err
-		}
-		return fmt.Errorf("%s: %w", location.Path, err)
-	}
-	return r.useBook(location, b)
-}
-
-func (r *reader) useBook(location book.Location, b *book.Book) error {
-	path, err := filepath.Abs(location.Path)
-	if err != nil {
+	if err := r.readerView.Bind(r.routeBinder(g, readerRoute), reader.Actions{
+		OpenBook: r.showBookDialog, OpenChapters: r.openChapterDialog, OpenThemes: r.openThemePicker,
+		ToggleLayout: r.toggleLayout, Quit: quit, TurnPage: r.TurnPage, Selecting: r.Selecting, Select: r.SelectionInput,
+	}); err != nil {
 		return err
 	}
-	location.Path = path
-	author := strings.Join(b.Authors, ", ")
-	session, position, err := history.OpenBook(location, author, b.Title)
-	if err != nil {
+	if err := r.bindCommonKeys(g); err != nil {
 		return err
 	}
-	if r.session != nil {
-		r.session.Close()
+	if r.bindings.active == nil && r.stack.Top() != nil {
+		r.stack.Top().View.Activate()
 	}
-	r.session, r.position, r.savePosition = session, position, session.SavePosition
-	r.narration.stop()
-	r.bookPath, r.loaded = path, true
-	if r.narration.engine.Available() {
-		r.bookLanguage = tts.BookLanguage(b)
-	}
-	r.bookLabel = bookStatusLabel(author, b.Title, locationFallbackTitle(location))
-	r.sourceLines = readingLines(b)
-	r.images = readImageSizes(b.Resources)
-	r.imageArt = nil
-	if r.graphics != nil {
-		r.graphics.clear()
-	}
-	r.chapters = tocChapters(r.sourceLines, b.TOC)
-	r.textLength = 0
-	for _, row := range r.sourceLines {
-		r.textLength += row.span()
-	}
-	r.textLength = max(0, r.textLength-1)
-	r.pageWidth, r.currentPage, r.totalPages = 0, 0, 0
-	return nil
-}
-
-func (r *reader) goToPage(page int, position history.Position) error {
-	if err := r.setReadingPage(page, position); err != nil {
-		return err
-	}
-	r.narration.stop()
-	return nil
-}
-
-func (r *reader) setReadingPage(page int, position history.Position) error {
-	if r.savePosition != nil {
-		if err := r.savePosition(position, progressPercent(r.readingFraction(page, position.Offset))); err != nil {
-			return err
-		}
-	}
-	r.position, r.currentPage = position, page
-	r.imageArt = nil
-	return nil
+	return r.bindings.err
 }
 
 func quit(*gocui.Gui, *gocui.View) error { return gocui.ErrQuit }
 
-func (r *reader) toggleLayout(*gocui.Gui, *gocui.View) error {
-	r.narration.stop()
-	r.spread = !r.spread
+func (r *terminalView) toggleLayout(*gocui.Gui, *gocui.View) error {
+	r.ToggleSpread()
 	return nil
 }
 
-func (r *reader) readingViewport(w, h int) (pages, pageHeight, progressBottom int) {
-	progressBottom = h
-	if h > 1 {
-		progressBottom--
-	}
-	pageHeight = progressBottom - 1
-	switch {
-	case w < 5 || pageHeight < 3:
-		pages = 0
-	case r.spread && w >= 12:
-		pages = 2
-	default:
-		pages = 1
-	}
-	return
-}
-
-func (r *reader) layout(g *gocui.Gui) error {
+func (r *terminalView) layout(g *gocui.Gui) error {
 	w, h := g.Size()
-	var placements []imagePlacement
-	if r.libraryScreen != nil && (w < libraryScreenMinWidth || h < libraryScreenMinHeight) {
-		if err := r.closeLibraryScreen(g); err != nil {
-			return err
-		}
+	if err := r.resize(g, w, h); err != nil {
+		return err
 	}
-	if r.opener.active && (w < bookDialogMinWidth || h < bookDialogMinHeight) {
-		if err := r.closeBookDialog(g); err != nil {
-			return err
-		}
-	}
-	if r.chapterModal != nil && (w < chapterDialogMinWidth || h < chapterDialogMinHeight) {
-		if err := r.closeChapterDialog(g); err != nil {
-			return err
-		}
-	}
-	if r.themePicker != nil && (w < themePickerMinWidth || h < themePickerMinHeight) {
-		if err := r.closeThemePicker(g); err != nil {
-			return err
-		}
-	}
-	if r.helpOpen && !r.helpFitsFor(w, h) {
-		if err := r.closeHelp(g, nil); err != nil {
-			return err
-		}
-	}
-	if job := r.narration.job; job != nil {
-		r.attemptNarrationPreview(g, job)
-	}
-	if s := r.selection; s != nil && (w != s.width || h != s.height || r.currentPage != s.page || r.narration.modal()) {
-		if err := r.stopTextSelection(g, nil); err != nil {
-			return err
+	if r.bookRevision != r.AppPresenter.bookRevision {
+		r.bookRevision = r.AppPresenter.bookRevision
+		if r.readerView.Graphics != nil {
+			r.readerView.Graphics.Clear()
 		}
 	}
 	theme := r.activeTheme()
 	g.FgColor, g.BgColor = theme.PageText, theme.Background
 
-	pages, pageHeight, progressBottom := r.readingViewport(w, h)
-	pageWidth := min(72, w-2)
-	if pages == 2 {
-		pageWidth = w / 2
-	}
-	for i, name := range readingPageViews {
-		if i >= pages {
-			for _, view := range []string{name, name + "-frame", name + "-number"} {
-				if err := g.DeleteView(view); err != nil && err != gocui.ErrUnknownView {
-					return err
-				}
-			}
-			continue
-		}
-		width := pageWidth
-		x := (w - width) / 2
-		if pages == 2 {
-			x = i * w / 2
-			width = (i+1)*w/2 - x
-		}
-		if err := drawPageFrame(g, name+"-frame", x, width, pageHeight, theme); err != nil {
-			return err
-		}
-		textBottom := pageHeight - 1
-		showNumber := theme.ShowPageNumbers && r.loaded && pageHeight >= 4
-		if showNumber {
-			textBottom--
-		}
-		padding := theme.PagePadding.fit(width-2, textBottom-1)
-		left, right := x+padding.Left, x+width-1-padding.Right
-		v, err := g.SetView(name, left, padding.Top, right, textBottom-padding.Bottom)
-		if err != nil && err != gocui.ErrUnknownView {
-			return err
-		}
-		v.Frame = false
-		v.FgColor, v.BgColor = theme.PageText, theme.PageBackground
-		if r.loaded {
-			textWidth, textHeight := v.Size()
-			if i == 0 {
-				r.paginate(textWidth, textHeight, pages, theme)
-			}
-			v.Clear()
-			text := r.pageText(r.currentPage+i, textWidth)
-			if strings.HasPrefix(text, "\n") {
-				// gocui needs an initial cell to retain the first blank row.
-				fmt.Fprint(v, " ")
-			}
-			fmt.Fprint(v, text)
-			if r.graphics != nil {
-				placements = r.pageImages(placements, r.currentPage+i, left+1, padding.Top+1, textWidth)
-			}
-		} else if i == 0 && err == gocui.ErrUnknownView {
-			fmt.Fprint(v, "No book open")
-		}
-		page := r.currentPage + i
-		numberView := name + "-number"
-		if !showNumber || page > r.totalPages {
-			if err := g.DeleteView(numberView); err != nil && err != gocui.ErrUnknownView {
-				return err
-			}
-			continue
-		}
-		number, err := g.SetView(numberView, left, pageHeight-3, right, pageHeight-1)
-		if err != nil && err != gocui.ErrUnknownView {
-			return err
-		}
-		number.Frame = false
-		number.FgColor, number.BgColor = theme.PageNumberColor, theme.PageBackground
-		number.Clear()
-		numberWidth, _ := number.Size()
-		label := strconv.Itoa(page)
-		if len(label) <= numberWidth {
-			if pages == 1 || i == 1 {
-				fmt.Fprintf(number, "%*s", numberWidth, label)
-			} else {
-				fmt.Fprint(number, label)
-			}
-		}
-	}
-
-	if err := r.drawTextCaret(g); err != nil {
+	placements, err := r.readerView.Draw(g, &r.Reader, w, h, theme, r.readerPresentation())
+	if err != nil {
 		return err
 	}
+	pages, pageHeight, progressBottom := r.ReadingViewport(w, h)
 
 	status, err := g.SetView("status", -1, pageHeight-1, w, progressBottom)
 	if err != nil && err != gocui.ErrUnknownView {
 		return err
+	}
+	if top := r.stack.Top(); top != nil && top.Name == readerRoute && g.CurrentView() == nil {
+		if err := r.readerView.Focus(g, &r.Reader); err != nil {
+			return err
+		}
 	}
 	status.Frame = false
 	status.FgColor, status.BgColor = theme.FooterText, theme.Background
@@ -490,11 +216,11 @@ func (r *reader) layout(g *gocui.Gui) error {
 	if err := r.drawLibrarySort(g, theme); err != nil {
 		return err
 	}
-	if r.graphics != nil {
-		if r.opener.active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.helpOpen || r.narration.modal() {
+	if r.readerView.Graphics != nil {
+		if r.opener.Active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.HelpOpen || r.narration.Modal() {
 			placements = nil
 		}
-		r.graphics.show(r.bookPath, w, h, placements, r.images, func(draw func()) {
+		r.readerView.Graphics.Show(r.bookPath, w, h, placements, r.Images, func(draw func()) {
 			// The queued update runs after gocui flushes this text layout.
 			g.Update(func(*gocui.Gui) error {
 				draw()
@@ -502,19 +228,48 @@ func (r *reader) layout(g *gocui.Gui) error {
 			})
 		})
 	}
+	if r.bindings != nil {
+		if r.bindings.active == nil && r.stack.Top() != nil {
+			r.stack.Top().View.Activate()
+		}
+		return r.bindings.err
+	}
 	return nil
 }
 
-func drawPageFrame(g *gocui.Gui, name string, x, width, height int, theme Theme) error {
-	v, err := g.SetView(name, x-1, -1, x+width, height)
-	if err != nil && err != gocui.ErrUnknownView {
-		return err
+func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
+	hadLibrary, hadBookDialog := r.libraryScreen != nil, r.opener.Active
+	hadChapters, hadThemePicker := r.chapterModal != nil, r.themePicker != nil
+	hadHelp, hadSelection := r.HelpOpen, r.Selecting()
+	r.Resize(width, height)
+	if hadLibrary && r.libraryScreen == nil {
+		if err := r.clearLibraryScreen(g); err != nil {
+			return err
+		}
 	}
-	v.Frame = false
-	v.FgColor, v.BgColor = theme.PageBorder, theme.PageBackground
-	v.Clear()
-	edge := strings.Repeat("─", width-2)
-	middle := "│" + strings.Repeat(" ", width-2) + "│\n"
-	fmt.Fprintf(v, "╭%s╮\n%s╰%s╯", edge, strings.Repeat(middle, height-2), edge)
+	if hadBookDialog && !r.opener.Active {
+		if err := clearBookDialog(g); err != nil {
+			return err
+		}
+	}
+	if hadChapters && r.chapterModal == nil {
+		if err := r.clearChapters(g, hadHelp); err != nil {
+			return err
+		}
+		hadHelp = false
+	}
+	if hadThemePicker && r.themePicker == nil {
+		if err := r.clearThemePicker(g); err != nil {
+			return err
+		}
+	}
+	if hadHelp && !r.HelpOpen {
+		if err := r.clearHelp(g); err != nil {
+			return err
+		}
+	}
+	if hadSelection && !r.Selecting() {
+		return clearTextCaret(g)
+	}
 	return nil
 }

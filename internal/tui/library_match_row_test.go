@@ -160,7 +160,7 @@ func libraryCellReverse(cell libraryRowCell) bool {
 }
 
 func expectedLibraryRowText(text string, width int, selected bool) string {
-	text = runewidth.Truncate(libraryDisplayText(displayOpenText(text)), width, "…")
+	text = runewidth.Truncate(LibraryDisplayText(DisplayOpenText(text)), width, "…")
 	if selected {
 		text = runewidth.FillRight(text, width)
 	}
@@ -185,8 +185,8 @@ func requireLibraryMatchedRowStyle(
 ) string {
 	t.Helper()
 	matchesBefore := slices.Clone(label.Matches)
-	oldRaw := libraryDisplayRow(label.Text, width, selected, normal)
-	newRaw := libraryMatchedBookRow(label, width, selected, normal, accent)
+	oldRaw := LibraryDisplayRow(label.Text, width, selected, normal)
+	newRaw := LibraryMatchedBookRow(label, width, selected, normal, accent)
 	if !slices.Equal(label.Matches, matchesBefore) {
 		t.Errorf("libraryMatchedBookRow changed label spans: got %v, want %v", label.Matches, matchesBefore)
 	}
@@ -335,7 +335,7 @@ func TestTC03_LibraryMatchedBookRowPreservesCellsAndStyle(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					newRaw := requireLibraryMatchedRowStyle(t, label, tc.width, selected, normal, accent, tc.accent)
 					if tc.plain {
-						oldRaw := libraryDisplayRow(label.Text, tc.width, selected, normal)
+						oldRaw := LibraryDisplayRow(label.Text, tc.width, selected, normal)
 						if newRaw != oldRaw {
 							t.Errorf("partial expansion clip row = %q, want plain clip %q", newRaw, oldRaw)
 						}
@@ -373,8 +373,8 @@ func TestTC03_LibraryMatchedBookRowPreservesCellsAndStyle(t *testing.T) {
 
 		t.Run("unmatched remains plain/"+selectedName, func(t *testing.T) {
 			label := library.BookLabel{Text: "Cafe\u0301 漢界 Wind"}
-			oldRaw := libraryDisplayRow(label.Text, 20, selected, normal)
-			newRaw := libraryMatchedBookRow(label, 20, selected, normal, accent)
+			oldRaw := LibraryDisplayRow(label.Text, 20, selected, normal)
+			newRaw := LibraryMatchedBookRow(label, 20, selected, normal, accent)
 			if newRaw != oldRaw {
 				t.Errorf("unmatched row = %q, want old plain path %q", newRaw, oldRaw)
 			}
@@ -383,8 +383,8 @@ func TestTC03_LibraryMatchedBookRowPreservesCellsAndStyle(t *testing.T) {
 
 		t.Run("invisible matches remain plain/"+selectedName, func(t *testing.T) {
 			label := library.BookLabel{Text: "Visible Tail", Matches: []library.MatchSpan{{Start: 8, End: 12}}}
-			oldRaw := libraryDisplayRow(label.Text, 8, selected, normal)
-			newRaw := libraryMatchedBookRow(label, 8, selected, normal, accent)
+			oldRaw := LibraryDisplayRow(label.Text, 8, selected, normal)
+			newRaw := LibraryMatchedBookRow(label, 8, selected, normal, accent)
 			if newRaw != oldRaw {
 				t.Errorf("row with only clipped match = %q, want old plain path %q", newRaw, oldRaw)
 			}
@@ -394,17 +394,17 @@ func TestTC03_LibraryMatchedBookRowPreservesCellsAndStyle(t *testing.T) {
 	t.Run("no accent or reverse leaks into the next row", func(t *testing.T) {
 		for _, selected := range []bool{false, true} {
 			parser := newLibraryANSIParser(normal)
-			row := libraryMatchedBookRow(
+			row := LibraryMatchedBookRow(
 				library.BookLabel{Text: "Book Atlas", Matches: []library.MatchSpan{{Start: 5, End: 10}}},
 				16, selected, normal, accent,
 			)
 			_ = parser.write(t, row)
 			nextLabel := library.BookLabel{Text: "Plain Next Row"}
-			nextRow := libraryMatchedBookRow(nextLabel, 16, false, normal, accent)
+			nextRow := LibraryMatchedBookRow(nextLabel, 16, false, normal, accent)
 			cells := parser.write(t, nextRow)
-			oldCells, _ := parseLibraryRow(t, libraryDisplayRow(nextLabel.Text, 16, false, normal), normal)
+			oldCells, _ := parseLibraryRow(t, LibraryDisplayRow(nextLabel.Text, 16, false, normal), normal)
 			if len(cells) != len(oldCells) {
-				t.Fatalf("after selected=%t row, next row cells = %q, want plain %q", selected, nextRow, libraryDisplayRow(nextLabel.Text, 16, false, normal))
+				t.Fatalf("after selected=%t row, next row cells = %q, want plain %q", selected, nextRow, LibraryDisplayRow(nextLabel.Text, 16, false, normal))
 			}
 			for index := range cells {
 				if cells[index].ch != oldCells[index].ch {
@@ -528,20 +528,20 @@ func (source *matchWorkflowSource) reply(t *testing.T, reply matchWorkflowReply)
 	source.replies <- reply
 }
 
-func replaceWorkflowQuery(t *testing.T, screen *libraryScreen, query string) {
+func replaceWorkflowQuery(t *testing.T, screen *LibrarySearchPresenter, query string) {
 	t.Helper()
-	for screen.edit(gocui.KeyBackspace2, 0) {
+	for screen.Edit(gocui.KeyBackspace2, 0) {
 	}
-	if screen.query != "" {
-		t.Fatalf("clearing query left %q", screen.query)
+	if screen.Query != "" {
+		t.Fatalf("clearing query left %q", screen.Query)
 	}
 	for _, ch := range query {
-		if !screen.edit(0, ch) {
+		if !screen.Edit(0, ch) {
 			t.Fatalf("editor rejected %q", ch)
 		}
 	}
-	if screen.query != query {
-		t.Fatalf("query = %q, want %q", screen.query, query)
+	if screen.Query != query {
+		t.Fatalf("query = %q, want %q", screen.Query, query)
 	}
 }
 
@@ -625,167 +625,167 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 	t.Run("top-level query order and stale callbacks", func(t *testing.T) {
 		source, stub := newMatchWorkflowSource()
 		enqueue, callbacks := librarySortCallbacks()
-		screen := &libraryScreen{
-			source: stub,
-			mode:   librarySearchAll,
-			order:  libraryDefaultOrder,
-			query:  "atlas",
+		screen := &LibrarySearchPresenter{
+			Source: stub,
+			Mode:   LibrarySearchAll,
+			Order:  LibraryDefaultOrder,
+			Query:  "atlas",
 		}
-		defer screen.cancelSearch()
+		defer screen.CancelSearch()
 
-		screen.requestSearch(0, library.EntryID{}, enqueue)
-		source.expectCall(t, "books", "atlas", library.BookScopeAll, libraryDefaultOrder)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
+		source.expectCall(t, "books", "atlas", library.BookScopeAll, LibraryDefaultOrder)
 		source.reply(t, matchWorkflowReply{books: atlasEntries})
 		applyAtlas := receiveLibraryScreenEvent(t, callbacks)
-		if !screen.pending || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("before callback: pending=%t results=%+v", screen.pending, screen.results)
+		if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("before callback: pending=%t results=%+v", screen.Pending, screen.Results)
 		}
 		applyAtlas()
-		if screen.pending || screen.results.err != nil {
-			t.Fatalf("after atlas callback: pending=%t err=%v", screen.pending, screen.results.err)
+		if screen.Pending || screen.Results.Err != nil {
+			t.Fatalf("after atlas callback: pending=%t err=%v", screen.Pending, screen.Results.Err)
 		}
-		requireWorkflowBooks(t, screen.results.books, atlasEntries, "atlas")
+		requireWorkflowBooks(t, screen.Results.Books, atlasEntries, "atlas")
 		wantAtlas := expectedBookLabels(t, "atlas", library.BookScopeAll, atlasEntries)
-		requireWorkflowLabels(t, screen.results.bookLabels, wantAtlas, "atlas")
-		requireWorkflowHighlightTexts(t, screen.results.bookLabels[0], "Atlas")
-		requireWorkflowHighlightTexts(t, screen.results.bookLabels[1], "Atlas")
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantAtlas, "atlas")
+		requireWorkflowHighlightTexts(t, screen.Results.BookLabels[0], "Atlas")
+		requireWorkflowHighlightTexts(t, screen.Results.BookLabels[1], "Atlas")
 
 		// An order change starts another request; its queued callback becomes stale after a query edit.
-		screen.applySortOrder(library.BookOrderTitle, enqueue)
+		screen.ApplySortOrder(library.BookOrderTitle, enqueue)
 		source.expectCall(t, "books", "atlas", library.BookScopeAll, library.BookOrderTitle)
 		source.reply(t, matchWorkflowReply{books: []library.Entry{atlasEntries[1], atlasEntries[0]}})
 		applyOrder := receiveLibraryScreenEvent(t, callbacks)
 
 		replaceWorkflowQuery(t, screen, "wind")
-		if len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 || screen.results.err != nil {
-			t.Fatalf("query edit left results=%+v", screen.results)
+		if len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 || screen.Results.Err != nil {
+			t.Fatalf("query edit left results=%+v", screen.Results)
 		}
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 		source.expectCall(t, "books", "wind", library.BookScopeAll, library.BookOrderTitle)
 		source.reply(t, matchWorkflowReply{books: windEntries})
 		applyWind := receiveLibraryScreenEvent(t, callbacks)
 
 		applyOrder()
-		if !screen.pending || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("stale order callback changed pending=%t results=%+v", screen.pending, screen.results)
+		if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("stale order callback changed pending=%t results=%+v", screen.Pending, screen.Results)
 		}
 		applyWind()
-		requireWorkflowBooks(t, screen.results.books, windEntries, "wind")
+		requireWorkflowBooks(t, screen.Results.Books, windEntries, "wind")
 		wantWind := expectedBookLabels(t, "wind", library.BookScopeAll, windEntries)
-		requireWorkflowLabels(t, screen.results.bookLabels, wantWind, "wind")
-		requireWorkflowHighlightTexts(t, screen.results.bookLabels[0], "Wind")
-		requireWorkflowHighlightTexts(t, screen.results.bookLabels[1], "Wind")
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantWind, "wind")
+		requireWorkflowHighlightTexts(t, screen.Results.BookLabels[0], "Wind")
+		requireWorkflowHighlightTexts(t, screen.Results.BookLabels[1], "Wind")
 
 		applyAtlas()
-		requireWorkflowBooks(t, screen.results.books, windEntries, "after reapplied atlas callback")
-		requireWorkflowLabels(t, screen.results.bookLabels, wantWind, "after reapplied atlas callback")
+		requireWorkflowBooks(t, screen.Results.Books, windEntries, "after reapplied atlas callback")
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantWind, "after reapplied atlas callback")
 
-		screen.applySortOrder(library.BookOrderSeries, enqueue)
+		screen.ApplySortOrder(library.BookOrderSeries, enqueue)
 		source.expectCall(t, "books", "wind", library.BookScopeAll, library.BookOrderSeries)
 		source.reply(t, matchWorkflowReply{books: []library.Entry{windEntries[1], windEntries[0]}})
 		applySeries := receiveLibraryScreenEvent(t, callbacks)
 
-		screen.applySortOrder(library.BookOrderTitle, enqueue)
+		screen.ApplySortOrder(library.BookOrderTitle, enqueue)
 		source.expectCall(t, "books", "wind", library.BookScopeAll, library.BookOrderTitle)
 		source.reply(t, matchWorkflowReply{books: windEntries})
 		applyTitle := receiveLibraryScreenEvent(t, callbacks)
 
 		applySeries()
-		if !screen.pending || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("stale series callback changed pending=%t results=%+v", screen.pending, screen.results)
+		if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("stale series callback changed pending=%t results=%+v", screen.Pending, screen.Results)
 		}
 		applyTitle()
-		requireWorkflowBooks(t, screen.results.books, windEntries, "title order")
-		requireWorkflowLabels(t, screen.results.bookLabels, wantWind, "title order")
+		requireWorkflowBooks(t, screen.Results.Books, windEntries, "title order")
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantWind, "title order")
 
-		screen.applySortOrder(library.BookOrderAuthor, enqueue)
+		screen.ApplySortOrder(library.BookOrderAuthor, enqueue)
 		source.expectCall(t, "books", "wind", library.BookScopeAll, library.BookOrderAuthor)
 		source.reply(t, matchWorkflowReply{books: []library.Entry{windEntries[1], windEntries[0]}})
 		applyCanceled := receiveLibraryScreenEvent(t, callbacks)
-		screen.cancelSearch()
+		screen.CancelSearch()
 
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 		source.expectCall(t, "books", "wind", library.BookScopeAll, library.BookOrderAuthor)
 		source.reply(t, matchWorkflowReply{books: windEntries})
 		applyNew := receiveLibraryScreenEvent(t, callbacks)
 		applyCanceled()
-		if !screen.pending || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("cancelled callback changed pending=%t results=%+v", screen.pending, screen.results)
+		if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("cancelled callback changed pending=%t results=%+v", screen.Pending, screen.Results)
 		}
 		applyNew()
-		requireWorkflowBooks(t, screen.results.books, windEntries, "replacement request")
-		requireWorkflowLabels(t, screen.results.bookLabels, wantWind, "replacement request")
+		requireWorkflowBooks(t, screen.Results.Books, windEntries, "replacement request")
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantWind, "replacement request")
 	})
 
 	t.Run("title scope uses title-only annotations", func(t *testing.T) {
 		source, stub := newMatchWorkflowSource()
 		enqueue, callbacks := librarySortCallbacks()
-		screen := &libraryScreen{
-			source: stub,
-			mode:   librarySearchTitles,
-			order:  libraryDefaultOrder,
-			query:  "atlas",
+		screen := &LibrarySearchPresenter{
+			Source: stub,
+			Mode:   LibrarySearchTitles,
+			Order:  LibraryDefaultOrder,
+			Query:  "atlas",
 		}
-		defer screen.cancelSearch()
+		defer screen.CancelSearch()
 		entries := []library.Entry{
 			atlasEntries[0],
 			atlasEntries[1],
 		}
 
-		screen.requestSearch(0, library.EntryID{}, enqueue)
-		source.expectCall(t, "books", "atlas", library.BookScopeTitle, libraryDefaultOrder)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
+		source.expectCall(t, "books", "atlas", library.BookScopeTitle, LibraryDefaultOrder)
 		source.reply(t, matchWorkflowReply{books: entries})
 		apply := receiveLibraryScreenEvent(t, callbacks)
 		apply()
 
-		requireWorkflowBooks(t, screen.results.books, entries, "title scope")
+		requireWorkflowBooks(t, screen.Results.Books, entries, "title scope")
 		want := expectedBookLabels(t, "atlas", library.BookScopeTitle, entries)
-		requireWorkflowLabels(t, screen.results.bookLabels, want, "title scope")
-		requireWorkflowHighlightTexts(t, screen.results.bookLabels[0])
-		requireWorkflowHighlightTexts(t, screen.results.bookLabels[1], "Atlas")
+		requireWorkflowLabels(t, screen.Results.BookLabels, want, "title scope")
+		requireWorkflowHighlightTexts(t, screen.Results.BookLabels[0])
+		requireWorkflowHighlightTexts(t, screen.Results.BookLabels[1], "Atlas")
 	})
 
 	t.Run("name rows stay plain and stale book callbacks cannot color them", func(t *testing.T) {
 		source, stub := newMatchWorkflowSource()
 		enqueue, callbacks := librarySortCallbacks()
-		screen := &libraryScreen{
-			source: stub,
-			mode:   librarySearchAll,
-			order:  libraryDefaultOrder,
-			query:  "atlas",
+		screen := &LibrarySearchPresenter{
+			Source: stub,
+			Mode:   LibrarySearchAll,
+			Order:  LibraryDefaultOrder,
+			Query:  "atlas",
 		}
-		defer screen.cancelSearch()
+		defer screen.CancelSearch()
 
-		screen.requestSearch(0, library.EntryID{}, enqueue)
-		source.expectCall(t, "books", "atlas", library.BookScopeAll, libraryDefaultOrder)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
+		source.expectCall(t, "books", "atlas", library.BookScopeAll, LibraryDefaultOrder)
 		source.reply(t, matchWorkflowReply{books: atlasEntries})
 		applyBook := receiveLibraryScreenEvent(t, callbacks)
 
-		screen.switchMode(1)
-		if screen.mode != librarySearchAuthors || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("mode switch to authors left mode=%v results=%+v", screen.mode, screen.results)
+		screen.SwitchMode(1)
+		if screen.Mode != LibrarySearchAuthors || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("mode switch to authors left mode=%v results=%+v", screen.Mode, screen.Results)
 		}
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 		source.expectCall(t, "authors", "atlas", library.BookScopeAll, library.BookOrderSource)
 		source.reply(t, matchWorkflowReply{names: []string{"Atlas Writer", "Other Author"}})
 		applyNames := receiveLibraryScreenEvent(t, callbacks)
 
 		applyBook()
-		if !screen.pending || len(screen.results.names) != 0 || len(screen.results.books) != 0 ||
-			len(screen.results.bookLabels) != 0 {
-			t.Fatalf("stale book callback colored name results: pending=%t results=%+v", screen.pending, screen.results)
+		if !screen.Pending || len(screen.Results.Names) != 0 || len(screen.Results.Books) != 0 ||
+			len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("stale book callback colored name results: pending=%t results=%+v", screen.Pending, screen.Results)
 		}
 		applyNames()
-		if screen.pending || !slices.Equal(screen.results.names, []string{"Atlas Writer", "Other Author"}) ||
-			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("author names result = %+v pending=%t, want plain names and no annotations", screen.results, screen.pending)
+		if screen.Pending || !slices.Equal(screen.Results.Names, []string{"Atlas Writer", "Other Author"}) ||
+			len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("author names result = %+v pending=%t, want plain names and no annotations", screen.Results, screen.Pending)
 		}
 
 		g := newLibraryScreenGUI(t)
-		if err := drawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, 40, 8); err != nil {
+		if err := DrawLibraryResultsPane(g, libraryLoadingTheme(), screen, 2, 4, 40, 8); err != nil {
 			t.Fatalf("draw author names pane: %v", err)
 		}
-		view, err := g.View(libraryResultsView)
+		view, err := g.View(LibraryResultsView)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -799,18 +799,18 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 			t.Errorf("rendered author name rows = %q, want plain names", rows)
 		}
 
-		screen.switchMode(1)
-		if screen.mode != librarySearchSeries {
-			t.Fatalf("mode after second switch = %v, want series", screen.mode)
+		screen.SwitchMode(1)
+		if screen.Mode != LibrarySearchSeries {
+			t.Fatalf("mode after second switch = %v, want series", screen.Mode)
 		}
-		screen.requestSearch(0, library.EntryID{}, enqueue)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
 		source.expectCall(t, "series", "atlas", library.BookScopeAll, library.BookOrderSource)
 		source.reply(t, matchWorkflowReply{names: []string{"Atlas Series"}})
 		applySeriesNames := receiveLibraryScreenEvent(t, callbacks)
 		applySeriesNames()
-		if !slices.Equal(screen.results.names, []string{"Atlas Series"}) ||
-			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("series names result = %+v, want plain names and no annotations", screen.results)
+		if !slices.Equal(screen.Results.Names, []string{"Atlas Series"}) ||
+			len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("series names result = %+v, want plain names and no annotations", screen.Results)
 		}
 	})
 
@@ -834,45 +834,45 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 				},
 			},
 		}
-		screen := &libraryScreen{
-			source:    stub,
-			mode:      librarySearchAuthors,
-			order:     libraryDefaultOrder,
-			query:     "atlas",
-			results:   librarySearchResult{names: []string{"Atlas Writer", "Other Author"}},
-			selection: openList{selected: 0},
+		screen := &LibrarySearchPresenter{
+			Source:    stub,
+			Mode:      LibrarySearchAuthors,
+			Order:     LibraryDefaultOrder,
+			Query:     "atlas",
+			Results:   LibrarySearchResult{Names: []string{"Atlas Writer", "Other Author"}},
+			Selection: OpenList{Selected: 0},
 		}
-		defer screen.cancelSearch()
+		defer screen.CancelSearch()
 
-		screen.openGroup(enqueue)
-		source.expectCall(t, "books", "Atlas Writer", library.BookScopeAuthor, libraryDefaultOrder)
+		screen.OpenGroup(enqueue)
+		source.expectCall(t, "books", "Atlas Writer", library.BookScopeAuthor, LibraryDefaultOrder)
 		source.reply(t, matchWorkflowReply{books: groupEntries})
 		applyGroup := receiveLibraryScreenEvent(t, callbacks)
-		if screen.group == nil || screen.group.name != "Atlas Writer" || screen.group.scope != library.BookScopeAuthor ||
-			screen.mode != librarySearchAll || screen.query != "" || screen.resultsFocused || !screen.pending ||
-			len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
+		if screen.Group == nil || screen.Group.Name != "Atlas Writer" || screen.Group.Scope != library.BookScopeAuthor ||
+			screen.Mode != LibrarySearchAll || screen.Query != "" || screen.ResultsFocused || !screen.Pending ||
+			len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
 			t.Fatalf("group request state: group=%+v mode=%v query=%q focused=%t pending=%t results=%+v",
-				screen.group, screen.mode, screen.query, screen.resultsFocused, screen.pending, screen.results)
+				screen.Group, screen.Mode, screen.Query, screen.ResultsFocused, screen.Pending, screen.Results)
 		}
 		applyGroup()
-		if screen.pending || screen.results.err != nil {
-			t.Fatalf("group applied pending=%t err=%v", screen.pending, screen.results.err)
+		if screen.Pending || screen.Results.Err != nil {
+			t.Fatalf("group applied pending=%t err=%v", screen.Pending, screen.Results.Err)
 		}
-		requireWorkflowBooks(t, screen.results.books, groupEntries, "group")
-		if len(screen.results.bookLabels) != 0 {
-			t.Fatalf("unfiltered group carries %d match labels, want plain rows", len(screen.results.bookLabels))
+		requireWorkflowBooks(t, screen.Results.Books, groupEntries, "group")
+		if len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("unfiltered group carries %d match labels, want plain rows", len(screen.Results.BookLabels))
 		}
 
 		replaceWorkflowQuery(t, screen, "title")
-		screen.requestSearch(0, library.EntryID{}, enqueue)
-		source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, libraryDefaultOrder)
+		screen.RequestSearch(0, library.EntryID{}, enqueue)
+		source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, LibraryDefaultOrder)
 		source.reply(t, matchWorkflowReply{books: groupEntries})
 		applyFilter := receiveLibraryScreenEvent(t, callbacks)
 		applyFilter()
-		requireWorkflowBooks(t, screen.results.books, groupEntries, "group filter")
+		requireWorkflowBooks(t, screen.Results.Books, groupEntries, "group filter")
 		wantGroup := expectedBookLabels(t, "title", library.BookScopeAll, groupEntries)
-		requireWorkflowLabels(t, screen.results.bookLabels, wantGroup, "group filter")
-		for index, label := range screen.results.bookLabels {
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantGroup, "group filter")
+		for index, label := range screen.Results.BookLabels {
 			if len(label.Matches) == 0 {
 				t.Errorf("group all-field label %d = %+v, want title match across searchable fields", index, label)
 			}
@@ -883,25 +883,25 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 			}
 		}
 
-		screen.applySortOrder(library.BookOrderTitle, enqueue)
+		screen.ApplySortOrder(library.BookOrderTitle, enqueue)
 		source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, library.BookOrderTitle)
 		source.reply(t, matchWorkflowReply{books: groupEntries})
 		applyTitleOrder := receiveLibraryScreenEvent(t, callbacks)
 
-		screen.applySortOrder(library.BookOrderSeries, enqueue)
+		screen.ApplySortOrder(library.BookOrderSeries, enqueue)
 		source.expectGroupCall(t, "title", "Atlas Writer", library.BookScopeAuthor, library.BookOrderSeries)
 		source.reply(t, matchWorkflowReply{books: []library.Entry{groupEntries[1], groupEntries[0]}})
 		applySeriesOrder := receiveLibraryScreenEvent(t, callbacks)
 
 		applyTitleOrder()
-		if !screen.pending || len(screen.results.books) != 0 || len(screen.results.bookLabels) != 0 {
-			t.Fatalf("stale group sort changed pending=%t results=%+v", screen.pending, screen.results)
+		if !screen.Pending || len(screen.Results.Books) != 0 || len(screen.Results.BookLabels) != 0 {
+			t.Fatalf("stale group sort changed pending=%t results=%+v", screen.Pending, screen.Results)
 		}
 		applySeriesOrder()
 		finalEntries := []library.Entry{groupEntries[1], groupEntries[0]}
-		requireWorkflowBooks(t, screen.results.books, finalEntries, "group resort")
+		requireWorkflowBooks(t, screen.Results.Books, finalEntries, "group resort")
 		wantFinal := expectedBookLabels(t, "title", library.BookScopeAll, finalEntries)
-		requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group resort")
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantFinal, "group resort")
 		for index, label := range wantFinal {
 			if len(label.Matches) == 0 {
 				t.Errorf("resorted group label %d = %+v, want match highlights", index, label)
@@ -914,15 +914,15 @@ func TestTC04_LibraryMatchAnnotationsFollowSearchWorkflow(t *testing.T) {
 		}
 
 		applyTitleOrder()
-		requireWorkflowBooks(t, screen.results.books, finalEntries, "group after stale title callback")
-		if screen.group == nil || screen.group.name != "Atlas Writer" ||
-			screen.group.scope != library.BookScopeAuthor || screen.mode != librarySearchAll || screen.query != "title" {
-			t.Fatalf("group state after resort: group=%+v mode=%v query=%q", screen.group, screen.mode, screen.query)
+		requireWorkflowBooks(t, screen.Results.Books, finalEntries, "group after stale title callback")
+		if screen.Group == nil || screen.Group.Name != "Atlas Writer" ||
+			screen.Group.Scope != library.BookScopeAuthor || screen.Mode != LibrarySearchAll || screen.Query != "title" {
+			t.Fatalf("group state after resort: group=%+v mode=%v query=%q", screen.Group, screen.Mode, screen.Query)
 		}
-		requireWorkflowLabels(t, screen.results.bookLabels, wantFinal, "group after stale title callback")
+		requireWorkflowLabels(t, screen.Results.BookLabels, wantFinal, "group after stale title callback")
 
-		if !reflect.DeepEqual(finalEntries, screen.results.books) {
-			t.Errorf("final group books = %+v, want %+v", screen.results.books, finalEntries)
+		if !reflect.DeepEqual(finalEntries, screen.Results.Books) {
+			t.Errorf("final group books = %+v, want %+v", screen.Results.Books, finalEntries)
 		}
 	})
 }

@@ -47,10 +47,10 @@ func writeTUI7zFixture(t *testing.T, path, encoded string) {
 	}
 }
 
-func tuiLoadedText(r *reader) string {
-	parts := make([]string, 0, len(r.sourceLines))
-	for _, row := range r.sourceLines {
-		parts = append(parts, row.text)
+func tuiLoadedText(r *AppPresenter) string {
+	parts := make([]string, 0, len(r.SourceLines))
+	for _, row := range r.SourceLines {
+		parts = append(parts, row.Text)
 	}
 	return strings.Join(parts, " ")
 }
@@ -73,34 +73,33 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browserEntries, err := directoryEntries(filepath.Dir(volume), true)
+	browserEntries, err := DirectoryEntries(filepath.Dir(volume), true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range browserEntries {
-		if !entry.directory {
+		if !entry.Directory {
 			t.Errorf("file browser listed standalone 7z as a book: %+v", entry)
 		}
 	}
-	screen := &libraryScreen{source: dir, mode: librarySearchAll, order: libraryDefaultOrder, query: "Каталожная"}
-	t.Cleanup(screen.cancelSearch)
+	screen := &LibrarySearchPresenter{Source: dir, Mode: LibrarySearchAll, Order: LibraryDefaultOrder, Query: "Каталожная"}
+	t.Cleanup(screen.CancelSearch)
 	result := queuedLibrarySearchResult(t, screen)
-	if result.err != nil || len(result.books) != 3 {
-		t.Fatalf("search result = %+v, %v, want three INPX entries", result.books, result.err)
+	if result.Err != nil || len(result.Books) != 3 {
+		t.Fatalf("search result = %+v, %v, want three INPX entries", result.Books, result.Err)
 	}
-	firstIndex := tuiEntryIndex(t, result.books, "Каталожная Первая")
-	secondIndex := tuiEntryIndex(t, result.books, "Каталожная Вторая")
-	missingIndex := tuiEntryIndex(t, result.books, "Каталожная Пропавшая")
+	firstIndex := tuiEntryIndex(t, result.Books, "Каталожная Первая")
+	secondIndex := tuiEntryIndex(t, result.Books, "Каталожная Вторая")
+	missingIndex := tuiEntryIndex(t, result.Books, "Каталожная Пропавшая")
 	for index, suffix := range map[int]string{firstIndex: "first.fb2", secondIndex: "second.fb2", missingIndex: "missing.fb2"} {
 		wantKey := deepRel + "/catalog.zip\x00" + suffix
-		if got := result.books[index].ID.Key; got != wantKey {
+		if got := result.Books[index].ID.Key; got != wantKey {
 			t.Fatalf("entry key = %q, want inferred nominal %q", got, wantKey)
 		}
 	}
 
-	r := reader{opener: bookDialog{
-		active: true, tab: librariesTab, tabs: []bookTab{filesTab, librariesTab},
-		libraries: []library.RegistryEntry{{Name: "Lib", Path: root}},
+	r := AppPresenter{opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: root}}},
+		Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
 	}}
 	t.Cleanup(func() {
 		if r.session != nil {
@@ -109,14 +108,14 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	})
 	openEntry := func(index int) {
 		t.Helper()
-		s := &libraryScreen{
-			source: dir, entry: library.RegistryEntry{Name: "Lib", Path: root},
-			mode: librarySearchAll, order: libraryDefaultOrder, query: "Каталожная", results: result,
-			selection: openList{selected: index},
+		s := &LibrarySearchPresenter{
+			Source: dir, Entry: library.RegistryEntry{Name: "Lib", Path: root},
+			Mode: LibrarySearchAll, Order: LibraryDefaultOrder, Query: "Каталожная", Results: result,
+			Selection: OpenList{Selected: index},
 		}
 		r.libraryScreen = s
-		r.opener.active = true
-		r.opener.tab = librariesTab
+		r.opener.Active = true
+		r.opener.Tab = LibrariesTab
 		g := newLibraryScreenGUI(t)
 		activateLibraryBookFromMenu(t, &r, g)
 		if r.libraryScreen != nil {
@@ -127,8 +126,8 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	const firstBody = "Содержимое первого 7z"
 	const secondBody = "Содержимое второго 7z"
 	openEntry(firstIndex)
-	if !r.loaded || r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Первый 7z") || r.session == nil {
-		t.Fatalf("opening first 7z member left loaded=%t path=%q label=%q session=%p", r.loaded, r.bookPath, r.bookLabel, r.session)
+	if !r.Loaded || r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Первый 7z") || r.session == nil {
+		t.Fatalf("opening first 7z member left loaded=%t path=%q label=%q session=%p", r.Loaded, r.bookPath, r.bookLabel, r.session)
 	}
 	if text := tuiLoadedText(&r); !strings.Contains(text, firstBody) || strings.Contains(text, secondBody) {
 		t.Fatalf("loaded first text = %q, want exact first member contents", text)
@@ -139,8 +138,8 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	}
 
 	openEntry(secondIndex)
-	if !r.loaded || r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Второй 7z") || r.session == nil {
-		t.Fatalf("opening second 7z member left loaded=%t path=%q label=%q session=%p", r.loaded, r.bookPath, r.bookLabel, r.session)
+	if !r.Loaded || r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Второй 7z") || r.session == nil {
+		t.Fatalf("opening second 7z member left loaded=%t path=%q label=%q session=%p", r.Loaded, r.bookPath, r.bookLabel, r.session)
 	}
 	if text := tuiLoadedText(&r); !strings.Contains(text, secondBody) || strings.Contains(text, firstBody) {
 		t.Fatalf("loaded second text = %q, want exact second member contents", text)
@@ -182,16 +181,16 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	}
 	// This reopens the persisted member location directly in a reader. Production
 	// Run startup (including missing archive/member) is exercised by the PTY smoke.
-	resumed := reader{}
+	resumed := AppPresenter{}
 	if err := resumed.loadBook(book.Location{Path: persisted.BookPath, Member: persisted.BookMember}); err != nil {
 		t.Fatal(err)
 	}
 	if resumed.session != nil {
 		t.Cleanup(func() { resumed.session.Close() })
 	}
-	if resumed.bookPath != volume || !strings.Contains(resumed.bookLabel, "Том Второй 7z") || resumed.position != secondPosition {
+	if resumed.bookPath != volume || !strings.Contains(resumed.bookLabel, "Том Второй 7z") || resumed.Position != secondPosition {
 		t.Fatalf("persisted member reopen = path %q label %q position %+v, want second 7z member %+v",
-			resumed.bookPath, resumed.bookLabel, resumed.position, secondPosition)
+			resumed.bookPath, resumed.bookLabel, resumed.Position, secondPosition)
 	}
 	if text := tuiLoadedText(&resumed); !strings.Contains(text, secondBody) || strings.Contains(text, firstBody) {
 		t.Fatalf("persisted member text = %q, want second member contents", text)
@@ -209,55 +208,54 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		if index < 0 {
 			t.Fatalf("member %q missing from recents: %+v", member, recents)
 		}
-		r.opener = bookDialog{
-			active: true, tab: recentsTab, tabs: []bookTab{recentsTab, filesTab},
-			recents: recents, recentsList: openList{selected: index},
+		r.opener = bookDialog{BookRecentsPresenter: RecentsPresenter{Recents: recents, RecentsList: OpenList{Selected: index}},
+			Active: true, Tab: RecentsTab, Tabs: []BookTab{RecentsTab, FilesTab},
 		}
-		if err := r.selectBook(newLibraryScreenGUI(t)); err != nil {
+		if err := terminalForTest(&r).selectBook(newLibraryScreenGUI(t)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	reopenRecent("first.fb2")
-	if r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Первый 7z") || r.position != firstPosition {
+	if r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Первый 7z") || r.Position != firstPosition {
 		t.Fatalf("reopening first recent = path %q label %q position %+v, want first member %+v",
-			r.bookPath, r.bookLabel, r.position, firstPosition)
+			r.bookPath, r.bookLabel, r.Position, firstPosition)
 	}
 	if text := tuiLoadedText(&r); !strings.Contains(text, firstBody) || strings.Contains(text, secondBody) {
 		t.Fatalf("reopened first text = %q, want exact first member contents", text)
 	}
 	reopenRecent("second.fb2")
-	if r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Второй 7z") || r.position != secondPosition {
+	if r.bookPath != volume || !strings.Contains(r.bookLabel, "Том Второй 7z") || r.Position != secondPosition {
 		t.Fatalf("reopening second recent = path %q label %q position %+v, want second member %+v",
-			r.bookPath, r.bookLabel, r.position, secondPosition)
+			r.bookPath, r.bookLabel, r.Position, secondPosition)
 	}
 	if text := tuiLoadedText(&r); !strings.Contains(text, secondBody) || strings.Contains(text, firstBody) {
 		t.Fatalf("reopened second text = %q, want exact second member contents", text)
 	}
 
-	missingScreen := &libraryScreen{
-		source: dir, entry: library.RegistryEntry{Name: "Lib", Path: root},
-		mode: librarySearchAll, order: libraryDefaultOrder, query: "Каталожная", results: result,
-		selection: openList{selected: missingIndex},
+	missingScreen := &LibrarySearchPresenter{
+		Source: dir, Entry: library.RegistryEntry{Name: "Lib", Path: root},
+		Mode: LibrarySearchAll, Order: LibraryDefaultOrder, Query: "Каталожная", Results: result,
+		Selection: OpenList{Selected: missingIndex},
 	}
 	r.libraryScreen = missingScreen
-	r.opener.active = true
-	r.opener.tab = librariesTab
-	sessionBefore, pathBefore, labelBefore, loadedBefore := r.session, r.bookPath, r.bookLabel, r.loaded
+	r.opener.Active = true
+	r.opener.Tab = LibrariesTab
+	sessionBefore, pathBefore, labelBefore, loadedBefore := r.session, r.bookPath, r.bookLabel, r.Loaded
 	g := newLibraryScreenGUI(t)
 	activateLibraryBookFromMenu(t, &r, g)
-	if r.libraryScreen != missingScreen || missingScreen.openErr == nil ||
-		!errors.Is(missingScreen.openErr, bookfile.ErrArchiveMemberNotFound) ||
-		!errors.Is(missingScreen.openErr, os.ErrNotExist) {
-		t.Fatalf("missing 7z member left screen=%+v error=%v, want ErrArchiveMemberNotFound and os.ErrNotExist", r.libraryScreen, missingScreen.openErr)
+	if r.libraryScreen != missingScreen || missingScreen.OpenErr == nil ||
+		!errors.Is(missingScreen.OpenErr, bookfile.ErrArchiveMemberNotFound) ||
+		!errors.Is(missingScreen.OpenErr, os.ErrNotExist) {
+		t.Fatalf("missing 7z member left screen=%+v error=%v, want ErrArchiveMemberNotFound and os.ErrNotExist", r.libraryScreen, missingScreen.OpenErr)
 	}
-	if r.bookPath != pathBefore || r.bookLabel != labelBefore || r.session != sessionBefore || r.loaded != loadedBefore {
+	if r.bookPath != pathBefore || r.bookLabel != labelBefore || r.session != sessionBefore || r.Loaded != loadedBefore {
 		t.Fatalf("missing 7z member changed reader: path %q->%q label %q->%q session %p->%p loaded %t->%t",
-			pathBefore, r.bookPath, labelBefore, r.bookLabel, sessionBefore, r.session, loadedBefore, r.loaded)
+			pathBefore, r.bookPath, labelBefore, r.bookLabel, sessionBefore, r.session, loadedBefore, r.Loaded)
 	}
 	if text := tuiLoadedText(&r); !strings.Contains(text, secondBody) {
 		t.Fatalf("missing 7z member changed loaded contents to %q", text)
 	}
-	message := missingScreen.openErr.Error()
+	message := missingScreen.OpenErr.Error()
 	if !strings.HasPrefix(message, bookfile.ErrArchiveMemberNotFound.Error()) {
 		t.Errorf("missing 7z member error = %q, want sentinel message first", message)
 	}
@@ -267,10 +265,10 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 
 	theme := r.activeTheme()
 	const narrowWidth = 44
-	if err := drawLibraryResultsPane(g, theme, missingScreen, 2, 4, narrowWidth, 6); err != nil {
+	if err := DrawLibraryResultsPane(g, theme, missingScreen, 2, 4, narrowWidth, 6); err != nil {
 		t.Fatal(err)
 	}
-	resultsView, err := g.View(libraryResultsView)
+	resultsView, err := g.View(LibraryResultsView)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,60 +289,67 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		t.Fatalf("narrow results rows = %q, want visible row prefixed with %q", rendered, bookfile.ErrArchiveMemberNotFound.Error())
 	}
 
+	if err := r.LibraryInput(DismissLibrary, 0); err != nil {
+		t.Fatal(err)
+	}
+	if r.libraryScreen != missingScreen || missingScreen.BookMenu != nil {
+		t.Fatalf("first Escape should close the failed book menu and restore the library: %+v", r.libraryScreen)
+	}
+	if err := r.LibraryInput(DismissLibrary, 0); err != nil {
+		t.Fatal(err)
+	}
 	missingPath := filepath.Join(root, "absent-volume.7z")
 	_, rawErr := os.Open(missingPath)
 	var pathErr *os.PathError
 	if !errors.As(rawErr, &pathErr) {
 		t.Fatalf("missing path baseline error = %v, want *os.PathError", rawErr)
 	}
-	r.opener = bookDialog{
-		active: true, tab: recentsTab, tabs: []bookTab{recentsTab, filesTab},
-		recents: []history.RecentBook{{Path: missingPath, Member: "gone.fb2", Title: "Missing Recent"}},
+	r.opener = bookDialog{BookRecentsPresenter: RecentsPresenter{Recents: []history.RecentBook{{Path: missingPath, Member: "gone.fb2", Title: "Missing Recent"}}},
+		Active: true, Tab: RecentsTab, Tabs: []BookTab{RecentsTab, FilesTab},
 	}
 	sessionBefore, pathBefore, labelBefore = r.session, r.bookPath, r.bookLabel
-	if err := r.selectBook(newLibraryScreenGUI(t)); err != nil {
+	if err := terminalForTest(&r).selectBook(newLibraryScreenGUI(t)); err != nil {
 		t.Fatal(err)
 	}
-	if r.opener.message == "" {
+	if r.opener.Message() == "" {
 		t.Fatal("opening missing recent left no error message")
 	}
-	if r.session != sessionBefore || r.bookPath != pathBefore || r.bookLabel != labelBefore || !r.loaded {
+	if r.session != sessionBefore || r.bookPath != pathBefore || r.bookLabel != labelBefore || !r.Loaded {
 		t.Fatalf("missing recent changed reader: path %q->%q label %q->%q session %p->%p loaded %t",
-			pathBefore, r.bookPath, labelBefore, r.bookLabel, sessionBefore, r.session, r.loaded)
+			pathBefore, r.bookPath, labelBefore, r.bookLabel, sessionBefore, r.session, r.Loaded)
 	}
 	if text := tuiLoadedText(&r); !strings.Contains(text, secondBody) {
 		t.Fatalf("missing recent changed loaded contents to %q", text)
 	}
-	if !strings.HasPrefix(r.opener.message, pathErr.Err.Error()) {
-		t.Errorf("missing recent message = %q, want filesystem reason %q first", r.opener.message, pathErr.Err.Error())
+	if !strings.HasPrefix(r.opener.Message(), pathErr.Err.Error()) {
+		t.Errorf("missing recent message = %q, want filesystem reason %q first", r.opener.Message(), pathErr.Err.Error())
 	}
-	if strings.Contains(r.opener.message, "\x00") {
-		t.Errorf("missing recent message exposes opaque key: %q", r.opener.message)
+	if strings.Contains(r.opener.Message(), "\x00") {
+		t.Errorf("missing recent message exposes opaque key: %q", r.opener.Message())
 	}
 
-	r.opener = bookDialog{
-		active: true, tab: recentsTab, tabs: []bookTab{recentsTab, filesTab},
-		recents: []history.RecentBook{{Path: volume, Member: "absent.fb2", Title: "Missing Member Recent"}},
+	r.opener = bookDialog{BookRecentsPresenter: RecentsPresenter{Recents: []history.RecentBook{{Path: volume, Member: "absent.fb2", Title: "Missing Member Recent"}}},
+		Active: true, Tab: RecentsTab, Tabs: []BookTab{RecentsTab, FilesTab},
 	}
 	sessionBefore, pathBefore, labelBefore = r.session, r.bookPath, r.bookLabel
-	if err := r.selectBook(newLibraryScreenGUI(t)); err != nil {
+	if err := terminalForTest(&r).selectBook(newLibraryScreenGUI(t)); err != nil {
 		t.Fatal(err)
 	}
-	if r.opener.message == "" {
+	if r.opener.Message() == "" {
 		t.Fatal("opening missing member recent left no error message")
 	}
-	if r.session != sessionBefore || r.bookPath != pathBefore || r.bookLabel != labelBefore || !r.loaded {
+	if r.session != sessionBefore || r.bookPath != pathBefore || r.bookLabel != labelBefore || !r.Loaded {
 		t.Fatalf("missing member recent changed reader: path %q->%q label %q->%q session %p->%p loaded %t",
-			pathBefore, r.bookPath, labelBefore, r.bookLabel, sessionBefore, r.session, r.loaded)
+			pathBefore, r.bookPath, labelBefore, r.bookLabel, sessionBefore, r.session, r.Loaded)
 	}
 	if text := tuiLoadedText(&r); !strings.Contains(text, secondBody) {
 		t.Fatalf("missing member recent changed loaded contents to %q", text)
 	}
-	if !strings.HasPrefix(r.opener.message, bookfile.ErrArchiveMemberNotFound.Error()) {
-		t.Errorf("missing member recent message = %q, want sentinel message %q first", r.opener.message, bookfile.ErrArchiveMemberNotFound.Error())
+	if !strings.HasPrefix(r.opener.Message(), bookfile.ErrArchiveMemberNotFound.Error()) {
+		t.Errorf("missing member recent message = %q, want sentinel message %q first", r.opener.Message(), bookfile.ErrArchiveMemberNotFound.Error())
 	}
-	if strings.Contains(r.opener.message, "\x00") {
-		t.Errorf("missing member recent message exposes opaque key: %q", r.opener.message)
+	if strings.Contains(r.opener.Message(), "\x00") {
+		t.Errorf("missing member recent message exposes opaque key: %q", r.opener.Message())
 	}
 
 	t.Run("wrapped EPUB error cause is visible in narrow results row", func(t *testing.T) {
@@ -361,25 +366,24 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		brokenScreen := &libraryScreen{source: brokenDir, mode: librarySearchAll, order: libraryDefaultOrder, query: "Вложенная"}
-		t.Cleanup(brokenScreen.cancelSearch)
+		brokenScreen := &LibrarySearchPresenter{Source: brokenDir, Mode: LibrarySearchAll, Order: LibraryDefaultOrder, Query: "Вложенная"}
+		t.Cleanup(brokenScreen.CancelSearch)
 		brokenResult := queuedLibrarySearchResult(t, brokenScreen)
-		if brokenResult.err != nil || len(brokenResult.books) != 1 {
-			t.Fatalf("broken EPUB search = %+v, %v, want one entry", brokenResult.books, brokenResult.err)
+		if brokenResult.Err != nil || len(brokenResult.Books) != 1 {
+			t.Fatalf("broken EPUB search = %+v, %v, want one entry", brokenResult.Books, brokenResult.Err)
 		}
-		brokenScreen.results = brokenResult
-		brokenScreen.selection = openList{selected: 0}
-		brokenReader := reader{opener: bookDialog{
-			active: true, tab: librariesTab, tabs: []bookTab{filesTab, librariesTab},
-			libraries: []library.RegistryEntry{{Name: "Lib", Path: brokenRoot}},
+		brokenScreen.Results = brokenResult
+		brokenScreen.Selection = OpenList{Selected: 0}
+		brokenReader := AppPresenter{opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: brokenRoot}}},
+			Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
 		}}
 		brokenReader.libraryScreen = brokenScreen
 		g := newLibraryScreenGUI(t)
 		activateLibraryBookFromMenu(t, &brokenReader, g)
-		if brokenReader.libraryScreen != brokenScreen || brokenScreen.openErr == nil {
-			t.Fatalf("wrapped EPUB open left screen=%+v error=%v, want diagnostic screen", brokenReader.libraryScreen, brokenScreen.openErr)
+		if brokenReader.libraryScreen != brokenScreen || brokenScreen.OpenErr == nil {
+			t.Fatalf("wrapped EPUB open left screen=%+v error=%v, want diagnostic screen", brokenReader.libraryScreen, brokenScreen.OpenErr)
 		}
-		message := brokenScreen.openErr.Error()
+		message := brokenScreen.OpenErr.Error()
 		if !strings.HasPrefix(message, "XML syntax error") {
 			t.Errorf("wrapped EPUB error = %q, want decoder cause first", message)
 		}
@@ -387,10 +391,10 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 			t.Errorf("wrapped EPUB error %q lost internal entry name", message)
 		}
 		theme := brokenReader.activeTheme()
-		if err := drawLibraryResultsPane(g, theme, brokenScreen, 2, 4, narrowWidth, 6); err != nil {
+		if err := DrawLibraryResultsPane(g, theme, brokenScreen, 2, 4, narrowWidth, 6); err != nil {
 			t.Fatal(err)
 		}
-		resultsView, err := g.View(libraryResultsView)
+		resultsView, err := g.View(LibraryResultsView)
 		if err != nil {
 			t.Fatal(err)
 		}

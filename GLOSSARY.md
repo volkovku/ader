@@ -21,7 +21,7 @@ _Avoid using “chapter picker” for the book dialog._
 
 **Page** — A unit of rendered book content in the current terminal layout. A **spread** shows up to two consecutive pages side by side, with the left page serving as the current page.
 
-**Theme** — A set of presentation settings for text, pages, and dialogs, including typography, padding, colors, and page-number visibility. **Pagination** lays out the logical book for the active theme and terminal geometry. **Reflow** recalculates that layout while retaining the reading position. See [themes](internal/tui/theme.go) and [pagination](internal/tui/pages.go).
+**Theme** — A set of presentation settings for text, pages, and dialogs, including typography, padding, colors, and page-number visibility. **Pagination** lays out the logical book for the active theme and terminal geometry. **Reflow** recalculates that layout while retaining the reading position. See [themes](internal/tui/ui/theme.go) and [pagination](internal/tui/reader/pages.go).
 
 **Terminal cell** — A column position on a terminal row. A visible **grapheme cluster** can contain several Unicode code points and may occupy multiple cells.
 
@@ -87,7 +87,7 @@ _Avoid using “General” for the All tab._
 
 **Piper voice** — The synthesis model and its companion configuration. Ader can choose a voice from book language and supports an explicit model override.
 
-**Narration** — Live playback from the current page or spread. It highlights the spoken phrase and can advance pages as playback continues, saving reading progress. **WAV export** synthesizes a book to a PCM audio file. See [reader narration](internal/tui/narration.go).
+**Narration** — Live playback from the current page or spread. It highlights the spoken phrase and can advance pages as playback continues, saving reading progress. **WAV export** synthesizes a book to a PCM audio file. See [reader narration](internal/tui/narration/presenter.go).
 
 ## Relationships
 

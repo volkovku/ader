@@ -204,11 +204,11 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 		return nil, 0, nil
 	}
 
-	screen := &libraryScreen{source: source, order: libraryDefaultOrder}
+	screen := &LibrarySearchPresenter{Source: source, Order: LibraryDefaultOrder}
 	reindex, started, releaseIndex, done := newBlockedLibraryIndex(t, nil)
 	enqueue, enqueued := libraryLoadingCallbacks(64)
-	screen.startIndex(reindex, enqueue)
-	t.Cleanup(screen.cancelIndex)
+	screen.StartIndex(reindex, enqueue)
+	t.Cleanup(screen.CancelIndex)
 	indexCtx := receiveLibraryScreenEvent(t, started)
 	if indexCtx == nil || indexCtx.Err() != nil {
 		t.Fatalf("index context = %v", indexCtx.Err())
@@ -230,23 +230,23 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	if !errors.Is(indexCtx.Err(), context.Canceled) {
 		t.Fatalf("successful completion left index context err = %v, want context.Canceled", indexCtx.Err())
 	}
-	if screen.loading != nil || screen.indexErr != nil || screen.pending ||
-		screen.timer != nil || screen.cancel != nil ||
-		!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	if screen.Loading != nil || screen.IndexErr != nil || screen.Pending ||
+		screen.Timer != nil || screen.Cancel != nil ||
+		!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatalf("indexed blank screen state: loading=%+v indexErr=%v pending=%t timer=%v cancel=%v results=%+v",
-			screen.loading, screen.indexErr, screen.pending, screen.timer, screen.cancel, screen.results)
+			screen.Loading, screen.IndexErr, screen.Pending, screen.Timer, screen.Cancel, screen.Results)
 	}
 	if statusCalls != 1 {
 		t.Errorf("successful completion queried source status %d times, want 1", statusCalls)
 	}
-	if screen.indexStatus != published {
-		t.Errorf("saved index status = %+v, want %+v", screen.indexStatus, published)
+	if screen.IndexStatus != published {
+		t.Errorf("saved index status = %+v, want %+v", screen.IndexStatus, published)
 	}
 	if got := log.list(); len(got) != 0 {
 		t.Fatalf("blank index completion searched %q", got)
 	}
 
-	r := reader{}
+	r := AppPresenter{}
 	theme := r.activeTheme()
 	g := newLibraryScreenGUI(t)
 	drawPane := func(label string, columns, rows int) []string {
@@ -260,24 +260,24 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	tabs := []struct {
-		mode   librarySearchMode
+		mode   LibrarySearchMode
 		title  string
 		footer string
 	}{
-		{librarySearchAll, "[Books]", " Tab/Shift+Tab  Esc  Enter "},
-		{librarySearchAuthors, "[Authors]", " Tab/Shift+Tab  Up/Down  Esc  Enter "},
-		{librarySearchSeries, "[Series]", " Tab/Shift+Tab  Up/Down  Esc  Enter "},
-		{librarySearchTitles, "[Books]", " Tab/Shift+Tab  Esc  Enter "},
+		{LibrarySearchAll, "[Books]", " Tab/Shift+Tab  Esc  Enter "},
+		{LibrarySearchAuthors, "[Authors]", " Tab/Shift+Tab  Up/Down  Esc  Enter "},
+		{LibrarySearchSeries, "[Series]", " Tab/Shift+Tab  Up/Down  Esc  Enter "},
+		{LibrarySearchTitles, "[Books]", " Tab/Shift+Tab  Esc  Enter "},
 	}
 	for index, tab := range tabs {
 		if index > 0 {
-			screen.switchMode(1)
+			screen.SwitchMode(1)
 		}
-		if screen.mode != tab.mode || screen.query != "" {
-			t.Fatalf("tab %d state: mode=%v query=%q, want mode=%v blank query", index, screen.mode, screen.query, tab.mode)
+		if screen.Mode != tab.mode || screen.Query != "" {
+			t.Fatalf("tab %d state: mode=%v query=%q, want mode=%v blank query", index, screen.Mode, screen.Query, tab.mode)
 		}
-		screen.scheduleSearch(enqueue)
-		if screen.pending || screen.timer != nil {
+		screen.ScheduleSearch(enqueue)
+		if screen.Pending || screen.Timer != nil {
 			t.Errorf("%s: blank input scheduled a search", tab.title)
 		}
 		if got := log.list(); len(got) != 0 {
@@ -286,7 +286,7 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 		assertNoLibraryCallback(t, enqueued, tab.title+" blank tab")
 		lines := drawPane(tab.title+" blank guide", 60, 10)
 		assertLibraryGuideRows(t, tab.title+" blank guide", lines, 60, 10, published.BookCount)
-		frame, err := g.View(libraryResultsView + "-frame")
+		frame, err := g.View(LibraryResultsView + "-frame")
 		if err != nil {
 			t.Fatalf("%s: results frame: %v", tab.title, err)
 		}
@@ -301,19 +301,19 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 			t.Errorf("%s: results frame footer = %q, want %q", tab.title, bottom, tab.footer)
 		}
 	}
-	if screen.mode != librarySearchTitles {
-		t.Fatalf("tab walk ended in mode %v, want titles", screen.mode)
+	if screen.Mode != LibrarySearchTitles {
+		t.Fatalf("tab walk ended in mode %v, want titles", screen.Mode)
 	}
-	screen.switchMode(1)
+	screen.SwitchMode(1)
 
 	for _, spaces := range []int{1, 3} {
 		for i := 0; i < spaces; i++ {
-			if !screen.edit(gocui.KeySpace, 0) {
+			if !screen.Edit(gocui.KeySpace, 0) {
 				t.Fatal("editor rejected space")
 			}
 		}
-		screen.scheduleSearch(enqueue)
-		if screen.pending || screen.timer != nil {
+		screen.ScheduleSearch(enqueue)
+		if screen.Pending || screen.Timer != nil {
 			t.Errorf("%d spaces: blank query scheduled a search", spaces)
 		}
 		if got := log.list(); len(got) != 0 {
@@ -324,26 +324,26 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 		assertLibraryGuideRows(t, fmt.Sprintf("%d-space query", spaces), lines, 60, 10, published.BookCount)
 	}
 	for i := 0; i < 4; i++ {
-		if !screen.edit(gocui.KeyBackspace2, 0) {
+		if !screen.Edit(gocui.KeyBackspace2, 0) {
 			t.Fatal("editor rejected backspace while clearing spaces")
 		}
 	}
-	screen.scheduleSearch(enqueue)
-	if screen.query != "" || screen.pending || screen.timer != nil {
-		t.Fatalf("cleared whitespace query state: query=%q pending=%t timer=%v", screen.query, screen.pending, screen.timer)
+	screen.ScheduleSearch(enqueue)
+	if screen.Query != "" || screen.Pending || screen.Timer != nil {
+		t.Fatalf("cleared whitespace query state: query=%q pending=%t timer=%v", screen.Query, screen.Pending, screen.Timer)
 	}
 	assertNoLibraryCallback(t, enqueued, "cleared whitespace query")
 	assertLibraryGuideRows(t, "cleared whitespace query", drawPane("cleared whitespace query", 60, 10), 60, 10, published.BookCount)
 
 	const unmatched = "missing"
 	for _, ch := range unmatched {
-		if !screen.edit(0, ch) {
+		if !screen.Edit(0, ch) {
 			t.Fatalf("editor rejected %q", ch)
 		}
 	}
-	screen.requestSearch(0, library.EntryID{}, enqueue)
+	screen.RequestSearch(0, library.EntryID{}, enqueue)
 	receiveLibraryScreenEvent(t, searchStarted)
-	if !screen.pending {
+	if !screen.Pending {
 		t.Fatal("nonblank query did not become pending")
 	}
 	pendingLines := drawPane("pending query", 60, 8)
@@ -368,10 +368,10 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 		t.Fatal("nil unmatched search callback")
 	}
 	searchApply()
-	if screen.pending || screen.timer != nil || screen.cancel != nil ||
-		screen.results.err != nil || len(screen.results.books) != 0 {
+	if screen.Pending || screen.Timer != nil || screen.Cancel != nil ||
+		screen.Results.Err != nil || len(screen.Results.Books) != 0 {
 		t.Fatalf("unmatched search result state: pending=%t timer=%v cancel=%v results=%+v",
-			screen.pending, screen.timer, screen.cancel, screen.results)
+			screen.Pending, screen.Timer, screen.Cancel, screen.Results)
 	}
 	if statusCalls != 2 {
 		t.Errorf("successful search queried source status %d times, want 2 total", statusCalls)
@@ -386,7 +386,7 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 			t.Errorf("unmatched pane = %q, must not contain guide text %q", unmatchedText, absent)
 		}
 	}
-	frame, err := g.View(libraryResultsView + "-frame")
+	frame, err := g.View(LibraryResultsView + "-frame")
 	if err != nil {
 		t.Fatalf("unmatched results frame: %v", err)
 	}
@@ -395,15 +395,15 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	for i := 0; i < len(unmatched); i++ {
-		if !screen.edit(gocui.KeyBackspace2, 0) {
+		if !screen.Edit(gocui.KeyBackspace2, 0) {
 			t.Fatal("editor rejected backspace while clearing query")
 		}
 	}
-	screen.scheduleSearch(enqueue)
-	if screen.query != "" || screen.pending || screen.timer != nil ||
-		!reflect.DeepEqual(screen.results, librarySearchResult{}) {
+	screen.ScheduleSearch(enqueue)
+	if screen.Query != "" || screen.Pending || screen.Timer != nil ||
+		!reflect.DeepEqual(screen.Results, LibrarySearchResult{}) {
 		t.Fatalf("cleared query state: query=%q pending=%t timer=%v results=%+v",
-			screen.query, screen.pending, screen.timer, screen.results)
+			screen.Query, screen.Pending, screen.Timer, screen.Results)
 	}
 	assertNoLibraryCallback(t, enqueued, "cleared nonblank query")
 	clearedLines := drawPane("cleared query", 60, 10)
@@ -413,7 +413,7 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	base := *screen
-	drawClone := func(label string, clone *libraryScreen, columns, rows int) []string {
+	drawClone := func(label string, clone *LibrarySearchPresenter, columns, rows int) []string {
 		t.Helper()
 		cloneGraph := newLibraryScreenGUI(t)
 		before := statusCalls
@@ -425,7 +425,7 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	indexFailure := base
-	indexFailure.indexErr = errors.New("index failed")
+	indexFailure.IndexErr = errors.New("index failed")
 	indexFailureText := strings.Join(drawClone("index error", &indexFailure, 60, 6), "\n")
 	if !strings.Contains(indexFailureText, "index failed") {
 		t.Errorf("index error pane = %q, want error text", indexFailureText)
@@ -437,7 +437,7 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	searchFailure := base
-	searchFailure.results.err = errors.New("search failed")
+	searchFailure.Results.Err = errors.New("search failed")
 	searchFailureText := strings.Join(drawClone("search error", &searchFailure, 60, 6), "\n")
 	if !strings.Contains(searchFailureText, "search failed") {
 		t.Errorf("search error pane = %q, want error text", searchFailureText)
@@ -449,13 +449,13 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	populatedGroup := base
-	populatedGroup.group = &libraryGroupView{name: "Author", scope: library.BookScopeAuthor}
-	populatedGroup.results = librarySearchResult{
-		books: []library.Entry{{
+	populatedGroup.Group = &LibraryGroupView{Name: "Author", Scope: library.BookScopeAuthor}
+	populatedGroup.Results = LibrarySearchResult{
+		Books: []library.Entry{{
 			ID:       library.EntryID{Source: "stub", Key: "group.fb2"},
 			Metadata: book.Metadata{Title: "Grouped Book"},
 		}},
-		total: 1,
+		Total: 1,
 	}
 	populatedGroupText := strings.Join(drawClone("populated group", &populatedGroup, 60, 8), "\n")
 	if !strings.Contains(populatedGroupText, "Grouped Book") {
@@ -468,7 +468,7 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	emptyGroup := base
-	emptyGroup.group = &libraryGroupView{name: "Series", scope: library.BookScopeSeries}
+	emptyGroup.Group = &LibraryGroupView{Name: "Series", Scope: library.BookScopeSeries}
 	emptyGroupText := strings.Join(drawClone("empty group", &emptyGroup, 60, 8), "\n")
 	if !strings.Contains(emptyGroupText, "No results") {
 		t.Errorf("empty unfiltered group pane = %q, want No results", emptyGroupText)
@@ -480,15 +480,15 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	for _, list := range []struct {
-		mode librarySearchMode
+		mode LibrarySearchMode
 		name string
 	}{
-		{librarySearchAuthors, "Author List"},
-		{librarySearchSeries, "Series List"},
+		{LibrarySearchAuthors, "Author List"},
+		{LibrarySearchSeries, "Series List"},
 	} {
 		namesScreen := base
-		namesScreen.mode = list.mode
-		namesScreen.results = librarySearchResult{names: []string{list.name}}
+		namesScreen.Mode = list.mode
+		namesScreen.Results = LibrarySearchResult{Names: []string{list.name}}
 		namesText := strings.Join(drawClone(list.name, &namesScreen, 60, 8), "\n")
 		if !strings.Contains(namesText, list.name) {
 			t.Errorf("%s pane = %q, want ordinary name list", list.name, namesText)
@@ -505,9 +505,9 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 		{Indexed: false, BookCount: 42},
 	} {
 		unindexed := base
-		unindexed.indexStatus = status
-		unindexed.results = librarySearchResult{}
-		unindexed.query = ""
+		unindexed.IndexStatus = status
+		unindexed.Results = LibrarySearchResult{}
+		unindexed.Query = ""
 		lines := drawClone("unindexed", &unindexed, 60, 10)
 		for row, line := range lines {
 			if strings.TrimSpace(line) != "" {
@@ -523,12 +523,12 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	}
 
 	resizeScreen := base
-	resizeScreen.selection = openList{selected: 1, top: 2}
-	resizeScreen.resultsFocused = true
-	resizeResults := resizeScreen.results
-	resizeMode := resizeScreen.mode
-	resizeQuery := resizeScreen.query
-	resizeStatus := resizeScreen.indexStatus
+	resizeScreen.Selection = OpenList{Selected: 1, Top: 2}
+	resizeScreen.ResultsFocused = true
+	resizeResults := resizeScreen.Results
+	resizeMode := resizeScreen.Mode
+	resizeQuery := resizeScreen.Query
+	resizeStatus := resizeScreen.IndexStatus
 	resizeLog := log.list()
 	g.Cursor = true
 	beforeResizeCalls := statusCalls
@@ -549,17 +549,17 @@ func TestLibrarySearchGuideStateTransitions(t *testing.T) {
 	if !g.Cursor {
 		t.Error("drawing the guide changed GUI cursor focus")
 	}
-	if resizeScreen.selection != (openList{selected: 1, top: 2}) {
-		t.Errorf("guide changed selection = %+v, want selected 1 top 2", resizeScreen.selection)
+	if resizeScreen.Selection != (OpenList{Selected: 1, Top: 2}) {
+		t.Errorf("guide changed selection = %+v, want selected 1 top 2", resizeScreen.Selection)
 	}
-	if !resizeScreen.resultsFocused {
+	if !resizeScreen.ResultsFocused {
 		t.Error("guide changed results focus")
 	}
-	if resizeScreen.mode != resizeMode || resizeScreen.query != resizeQuery ||
-		resizeScreen.indexStatus != resizeStatus ||
-		!reflect.DeepEqual(resizeScreen.results, resizeResults) {
+	if resizeScreen.Mode != resizeMode || resizeScreen.Query != resizeQuery ||
+		resizeScreen.IndexStatus != resizeStatus ||
+		!reflect.DeepEqual(resizeScreen.Results, resizeResults) {
 		t.Errorf("guide changed screen state: mode=%v query=%q status=%+v results=%+v",
-			resizeScreen.mode, resizeScreen.query, resizeScreen.indexStatus, resizeScreen.results)
+			resizeScreen.Mode, resizeScreen.Query, resizeScreen.IndexStatus, resizeScreen.Results)
 	}
 	if got := log.list(); !reflect.DeepEqual(got, resizeLog) {
 		t.Errorf("guide resized source calls = %q, want %q", got, resizeLog)
@@ -723,7 +723,7 @@ func TestLibrarySearchGuideLayout(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			view := newLibraryGuideView(t, tc.columns, tc.rows)
-			drawLibrarySearchGuide(view, tc.columns, tc.rows, tc.bookCount)
+			DrawLibrarySearchGuide(view, tc.columns, tc.rows, tc.bookCount)
 			lines := view.BufferLines()
 			assertLibraryGuideRows(t, tc.name, lines, tc.columns, tc.rows, tc.bookCount)
 			if got := libraryGuideTextRows(lines); !reflect.DeepEqual(got, tc.text) {
@@ -749,7 +749,7 @@ func TestLibrarySearchGuideLayout(t *testing.T) {
 	} {
 		t.Run(dims.name, func(t *testing.T) {
 			view := newLibraryGuideView(t, 20, 5)
-			drawLibrarySearchGuide(view, dims.columns, dims.rows, 124)
+			DrawLibrarySearchGuide(view, dims.columns, dims.rows, 124)
 			if lines := view.BufferLines(); len(lines) != 0 {
 				t.Errorf("%s: wrote %q, want nothing", dims.name, strings.Join(lines, "\n"))
 			}

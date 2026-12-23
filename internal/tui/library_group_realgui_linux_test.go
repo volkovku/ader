@@ -251,7 +251,7 @@ type realGUIGroupBarrier struct {
 func newRealGUIGroupBarrier(t *testing.T, g *gocui.Gui) *realGUIGroupBarrier {
 	t.Helper()
 	barrier := &realGUIGroupBarrier{}
-	if err := g.SetKeybinding(librarySearchView, gocui.KeyCtrlT, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
+	if err := g.SetKeybinding(LibrarySearchPane, gocui.KeyCtrlT, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
 		barrier.count.Add(1)
 		return nil
 	}); err != nil {
@@ -272,7 +272,7 @@ func (b *realGUIGroupBarrier) send(t *testing.T, g *gocui.Gui, loop *realGUILoop
 func requireRealGUIGroupWideTab(t *testing.T, g *gocui.Gui, loop *realGUILoop, label, prefix, name string, width int) {
 	t.Helper()
 	sample := realGUIUpdate(t, g, loop, label, func() realGUIRowSample {
-		return sampleRealGUIRow(g, librarySearchView+"-frame", 0)
+		return sampleRealGUIRow(g, LibrarySearchPane+"-frame", 0)
 	})
 	if !sample.ok {
 		t.Fatalf("%s: could not sample group tab row", label)
@@ -286,7 +286,7 @@ func requireRealGUIGroupWideTab(t *testing.T, g *gocui.Gui, loop *realGUILoop, l
 			label, width-1, got, realGUICellsText(cells))
 	}
 	inner := max(0, width-2)
-	shown := "[" + prefix + " " + libraryDisplayText(displayOpenText(name)) + "]"
+	shown := "[" + prefix + " " + LibraryDisplayText(DisplayOpenText(name)) + "]"
 	if runewidth.StringWidth(shown) > inner {
 		shown = runewidth.Truncate(shown, inner, "")
 	}
@@ -294,7 +294,7 @@ func requireRealGUIGroupWideTab(t *testing.T, g *gocui.Gui, loop *realGUILoop, l
 	if pairIndex < 0 {
 		t.Fatalf("%s: group label %q must show consecutive double-width %q", label, shown, realGUIGroupWidePair)
 	}
-	wantCells := []rune(paneCells(shown))
+	wantCells := []rune(PaneCells(shown))
 	if 1+len(wantCells) > width-1 {
 		t.Fatalf("%s: group label uses %d cells, exceeding border width %d", label, len(wantCells), width)
 	}
@@ -324,7 +324,7 @@ func requireRealGUIGroupWideTab(t *testing.T, g *gocui.Gui, loop *realGUILoop, l
 func requireRealGUIGroupTab(t *testing.T, g *gocui.Gui, loop *realGUILoop, label, prefix, fullName string, absent []string, width int, expectLibrary bool) {
 	t.Helper()
 	sample := realGUIUpdate(t, g, loop, label, func() realGUIRowSample {
-		return sampleRealGUIRow(g, librarySearchView+"-frame", 0)
+		return sampleRealGUIRow(g, LibrarySearchPane+"-frame", 0)
 	})
 	if !sample.ok {
 		t.Fatalf("%s: could not sample search frame border row", label)
@@ -361,7 +361,7 @@ func requireRealGUIGroupTab(t *testing.T, g *gocui.Gui, loop *realGUILoop, label
 func requireRealGUIAllTabs(t *testing.T, g *gocui.Gui, loop *realGUILoop, label, active string) {
 	t.Helper()
 	sample := realGUIUpdate(t, g, loop, label, func() realGUIRowSample {
-		return sampleRealGUIRow(g, librarySearchView+"-frame", 0)
+		return sampleRealGUIRow(g, LibrarySearchPane+"-frame", 0)
 	})
 	if !sample.ok {
 		t.Fatalf("%s: could not sample restored tab row", label)
@@ -381,7 +381,7 @@ func requireRealGUIAllTabs(t *testing.T, g *gocui.Gui, loop *realGUILoop, label,
 
 type realGUIGroupScreen struct {
 	query          string
-	mode           librarySearchMode
+	mode           LibrarySearchMode
 	order          library.BookOrder
 	resultsFocused bool
 	pending        bool
@@ -391,12 +391,12 @@ type realGUIGroupScreen struct {
 	groupScope     library.BookScope
 	books          []string
 	names          []string
-	selection      openList
+	selection      OpenList
 	sortOpen       bool
 	currentView    string
 }
 
-func snapshotRealGUIGroupScreen(r *reader, g *gocui.Gui) realGUIGroupScreen {
+func snapshotRealGUIGroupScreen(r *AppPresenter, g *gocui.Gui) realGUIGroupScreen {
 	snap := realGUIGroupScreen{cursor: g.Cursor}
 	if current := g.CurrentView(); current != nil {
 		snap.currentView = current.Name()
@@ -405,28 +405,28 @@ func snapshotRealGUIGroupScreen(r *reader, g *gocui.Gui) realGUIGroupScreen {
 	if screen == nil {
 		return snap
 	}
-	snap.query = screen.query
-	snap.mode = screen.mode
-	snap.order = screen.order
-	snap.resultsFocused = screen.resultsFocused
-	snap.pending = screen.pending
-	snap.timer = screen.timer != nil
-	snap.selection = screen.selection
-	snap.sortOpen = screen.sortMenu != nil
-	snap.names = slices.Clone(screen.results.names)
-	snap.books = make([]string, len(screen.results.books))
-	for i := range screen.results.books {
-		snap.books[i] = screen.results.books[i].ID.Key
+	snap.query = screen.Query
+	snap.mode = screen.Mode
+	snap.order = screen.Order
+	snap.resultsFocused = screen.ResultsFocused
+	snap.pending = screen.Pending
+	snap.timer = screen.Timer != nil
+	snap.selection = screen.Selection
+	snap.sortOpen = screen.SortMenu != nil
+	snap.names = slices.Clone(screen.Results.Names)
+	snap.books = make([]string, len(screen.Results.Books))
+	for i := range screen.Results.Books {
+		snap.books[i] = screen.Results.Books[i].ID.Key
 	}
-	if screen.group != nil {
-		snap.groupName = screen.group.name
-		snap.groupScope = screen.group.scope
+	if screen.Group != nil {
+		snap.groupName = screen.Group.Name
+		snap.groupScope = screen.Group.Scope
 	}
 	return snap
 }
 
 type realGUIGroupPhase struct {
-	mode          librarySearchMode
+	mode          LibrarySearchMode
 	scope         library.BookScope
 	parentQuery   string
 	selectedIndex int
@@ -437,27 +437,27 @@ type realGUIGroupPhase struct {
 	otherTabs     []string
 }
 
-func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master *os.File, r *reader, source *realGUIGroupSource, barrier *realGUIGroupBarrier, phase realGUIGroupPhase) {
+func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master *os.File, r *AppPresenter, source *realGUIGroupSource, barrier *realGUIGroupBarrier, phase realGUIGroupPhase) {
 	t.Helper()
 	beforeEnter := source.counts()
 	writeRealGUIInput(t, master, realGUIGroupEnter, phase.tabWord+" open group")
 	waitRealGUI(t, g, loop, phase.tabWord+" group open", func() bool {
 		s := r.libraryScreen
-		if s == nil || s.group == nil || s.group.name != phase.selectedName ||
-			s.group.scope != phase.scope || s.pending || s.results.err != nil {
+		if s == nil || s.Group == nil || s.Group.Name != phase.selectedName ||
+			s.Group.Scope != phase.scope || s.Pending || s.Results.Err != nil {
 			return false
 		}
-		return s.mode == librarySearchAll && s.query == "" && !s.resultsFocused &&
-			g.Cursor && g.CurrentView() != nil && g.CurrentView().Name() == librarySearchView &&
-			len(s.results.books) == 2
+		return s.Mode == LibrarySearchAll && s.Query == "" && !s.ResultsFocused &&
+			g.Cursor && g.CurrentView() != nil && g.CurrentView().Name() == LibrarySearchPane &&
+			len(s.Results.Books) == 2
 	})
 	openSnap := realGUIUpdate(t, g, loop, phase.tabWord+" group snapshot", func() realGUIGroupScreen {
 		return snapshotRealGUIGroupScreen(r, g)
 	})
-	if openSnap.query != "" || openSnap.mode != librarySearchAll || openSnap.resultsFocused ||
+	if openSnap.query != "" || openSnap.mode != LibrarySearchAll || openSnap.resultsFocused ||
 		!openSnap.cursor || openSnap.groupName != phase.selectedName ||
-		openSnap.groupScope != phase.scope || openSnap.currentView != librarySearchView ||
-		openSnap.pending || openSnap.sortOpen || openSnap.selection != (openList{}) {
+		openSnap.groupScope != phase.scope || openSnap.currentView != LibrarySearchPane ||
+		openSnap.pending || openSnap.sortOpen || openSnap.selection != (OpenList{}) {
 		t.Fatalf("%s group open snapshot = %+v, want empty query and focused field", phase.tabWord, openSnap)
 	}
 	afterEnter := source.counts()
@@ -469,9 +469,9 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	}
 	bookCall, ok := source.last("books")
 	if !ok || bookCall.query != phase.selectedName || bookCall.name != phase.selectedName ||
-		bookCall.scope != phase.scope || bookCall.order != libraryDefaultOrder {
+		bookCall.scope != phase.scope || bookCall.order != LibraryDefaultOrder {
 		t.Fatalf("%s open lookup call = %+v, want exact %q scope %d order %d",
-			phase.tabWord, bookCall, phase.selectedName, phase.scope, libraryDefaultOrder)
+			phase.tabWord, bookCall, phase.selectedName, phase.scope, LibraryDefaultOrder)
 	}
 	requireRealGUIGroupTab(t, g, loop, phase.tabWord+" group tab", phase.prefix,
 		phase.selectedName, phase.otherTabs, 60, true)
@@ -479,11 +479,11 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 		phase.selectedName, 60)
 	frames := realGUIUpdate(t, g, loop, phase.tabWord+" group frames", func() [2]string {
 		return [2]string{
-			realGUIFrameText(g, librarySearchView+"-frame"),
-			realGUIFrameText(g, libraryResultsView+"-frame"),
+			realGUIFrameText(g, LibrarySearchPane+"-frame"),
+			realGUIFrameText(g, LibraryResultsView+"-frame"),
 		}
 	})
-	wantResultsTitle := "[Books: " + paneCells(phase.selectedName) + "] 2"
+	wantResultsTitle := "[Books: " + PaneCells(phase.selectedName) + "] 2"
 	if !strings.Contains(frames[1], wantResultsTitle) {
 		t.Errorf("%s group results frame = %q, want %q", phase.tabWord, frames[1], wantResultsTitle)
 	}
@@ -505,11 +505,11 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 		tabSnap := realGUIUpdate(t, g, loop, phase.tabWord+" "+tab.name+" snapshot", func() realGUIGroupScreen {
 			return snapshotRealGUIGroupScreen(r, g)
 		})
-		if tabSnap.mode != librarySearchAll || tabSnap.query != "" ||
+		if tabSnap.mode != LibrarySearchAll || tabSnap.query != "" ||
 			tabSnap.groupName != phase.selectedName || tabSnap.groupScope != phase.scope ||
 			tabSnap.resultsFocused || !tabSnap.cursor || tabSnap.pending || tabSnap.timer ||
-			tabSnap.sortOpen || tabSnap.currentView != librarySearchView ||
-			tabSnap.selection != (openList{}) || len(tabSnap.books) != 2 {
+			tabSnap.sortOpen || tabSnap.currentView != LibrarySearchPane ||
+			tabSnap.selection != (OpenList{}) || len(tabSnap.books) != 2 {
 			t.Fatalf("%s %s state = %+v, want unchanged open group", phase.tabWord, tab.name, tabSnap)
 		}
 		if got := source.counts(); got != beforeTab {
@@ -523,10 +523,10 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	writeRealGUIInput(t, master, "wind", phase.tabWord+" filter")
 	waitRealGUI(t, g, loop, phase.tabWord+" group filtered", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.group.name == phase.selectedName &&
-			s.mode == librarySearchAll && s.query == "wind" && !s.pending &&
-			s.results.err == nil && len(s.results.books) == 2 && !s.resultsFocused &&
-			g.Cursor && g.CurrentView() != nil && g.CurrentView().Name() == librarySearchView
+		return s != nil && s.Group != nil && s.Group.Name == phase.selectedName &&
+			s.Mode == LibrarySearchAll && s.Query == "wind" && !s.Pending &&
+			s.Results.Err == nil && len(s.Results.Books) == 2 && !s.ResultsFocused &&
+			g.Cursor && g.CurrentView() != nil && g.CurrentView().Name() == LibrarySearchPane
 	})
 	afterFilter := source.counts()
 	if afterFilter.findGroupBooks != beforeInput.findGroupBooks+1 ||
@@ -537,9 +537,9 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	}
 	groupCall, ok := source.last("group")
 	if !ok || groupCall.query != "wind" || groupCall.name != phase.selectedName ||
-		groupCall.scope != phase.scope || groupCall.order != libraryDefaultOrder {
+		groupCall.scope != phase.scope || groupCall.order != LibraryDefaultOrder {
 		t.Fatalf("%s filter call = %+v, want query wind name %q scope %d order %d",
-			phase.tabWord, groupCall, phase.selectedName, phase.scope, libraryDefaultOrder)
+			phase.tabWord, groupCall, phase.selectedName, phase.scope, LibraryDefaultOrder)
 	}
 	requireRealGUIGroupTab(t, g, loop, phase.tabWord+" filtered tab", phase.prefix,
 		phase.selectedName, phase.otherTabs, 60, true)
@@ -549,22 +549,22 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	writeRealGUIInput(t, master, realGUIGroupDown, phase.tabWord+" focus group list")
 	waitRealGUI(t, g, loop, phase.tabWord+" group list focused", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.resultsFocused && s.selection.selected == 0 &&
-			len(s.results.books) >= 2 && !g.Cursor
+		return s != nil && s.Group != nil && s.ResultsFocused && s.Selection.Selected == 0 &&
+			len(s.Results.Books) >= 2 && !g.Cursor
 	})
 	focusSnap := realGUIUpdate(t, g, loop, phase.tabWord+" focused snapshot", func() realGUIGroupScreen {
 		return snapshotRealGUIGroupScreen(r, g)
 	})
-	if focusSnap.mode != librarySearchAll || focusSnap.query != "wind" ||
+	if focusSnap.mode != LibrarySearchAll || focusSnap.query != "wind" ||
 		focusSnap.groupName != phase.selectedName || focusSnap.groupScope != phase.scope ||
 		len(focusSnap.books) < 2 || !focusSnap.resultsFocused ||
-		focusSnap.selection.selected != 0 || focusSnap.selection.top != 0 ||
+		focusSnap.selection.Selected != 0 || focusSnap.selection.Top != 0 ||
 		focusSnap.cursor || focusSnap.sortOpen {
 		t.Fatalf("%s Down focus state = %+v, want focused filtered group with at least two results and unchanged selection",
 			phase.tabWord, focusSnap)
 	}
 	focusedFrame := realGUIUpdate(t, g, loop, phase.tabWord+" focused footer", func() string {
-		return realGUIFrameText(g, libraryResultsView+"-frame")
+		return realGUIFrameText(g, LibraryResultsView+"-frame")
 	})
 	if strings.Contains(focusedFrame, "Tab") || !strings.Contains(focusedFrame, "s Sort") {
 		t.Errorf("%s focused group results frame = %q, want s Sort and no tab hints", phase.tabWord, focusedFrame)
@@ -576,16 +576,16 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	writeRealGUIInput(t, master, "/", phase.tabWord+" slash focus input")
 	waitRealGUI(t, g, loop, phase.tabWord+" group input focused", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && !s.resultsFocused && s.query == "wind" &&
-			s.selection.selected == 0 && g.Cursor &&
-			g.CurrentView() != nil && g.CurrentView().Name() == librarySearchView
+		return s != nil && s.Group != nil && !s.ResultsFocused && s.Query == "wind" &&
+			s.Selection.Selected == 0 && g.Cursor &&
+			g.CurrentView() != nil && g.CurrentView().Name() == LibrarySearchPane
 	})
 	slashSnap := realGUIUpdate(t, g, loop, phase.tabWord+" slash snapshot", func() realGUIGroupScreen {
 		return snapshotRealGUIGroupScreen(r, g)
 	})
-	if slashSnap.mode != librarySearchAll || slashSnap.query != "wind" ||
+	if slashSnap.mode != LibrarySearchAll || slashSnap.query != "wind" ||
 		slashSnap.groupName != phase.selectedName || slashSnap.groupScope != phase.scope ||
-		len(slashSnap.books) != 2 || slashSnap.selection.selected != 0 {
+		len(slashSnap.books) != 2 || slashSnap.selection.Selected != 0 {
 		t.Fatalf("%s slash focus state = %+v, want preserved group query and selection", phase.tabWord, slashSnap)
 	}
 	if got := source.counts(); got != afterFilter {
@@ -596,8 +596,8 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	writeRealGUIInput(t, master, "s", phase.tabWord+" literal s in group input")
 	waitRealGUI(t, g, loop, phase.tabWord+" group input s literal", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.query == "winds" && !s.pending &&
-			len(s.results.books) == 2 && s.sortMenu == nil && !s.resultsFocused && g.Cursor
+		return s != nil && s.Group != nil && s.Query == "winds" && !s.Pending &&
+			len(s.Results.Books) == 2 && s.SortMenu == nil && !s.ResultsFocused && g.Cursor
 	})
 	afterInputS := source.counts()
 	if afterInputS.findGroupBooks != afterFilter.findGroupBooks+1 ||
@@ -606,7 +606,7 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	}
 	groupCall, ok = source.last("group")
 	if !ok || groupCall.query != "winds" || groupCall.name != phase.selectedName ||
-		groupCall.scope != phase.scope || groupCall.order != libraryDefaultOrder {
+		groupCall.scope != phase.scope || groupCall.order != LibraryDefaultOrder {
 		t.Fatalf("%s literal s call = %+v, want query winds name %q scope %d", phase.tabWord, groupCall, phase.selectedName, phase.scope)
 	}
 
@@ -615,12 +615,12 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	writeRealGUIInput(t, master, realGUIGroupDown, phase.tabWord+" refocus group list")
 	waitRealGUI(t, g, loop, phase.tabWord+" group list refocused", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.resultsFocused && s.query == "winds" && !g.Cursor
+		return s != nil && s.Group != nil && s.ResultsFocused && s.Query == "winds" && !g.Cursor
 	})
 	writeRealGUIInput(t, master, "s", phase.tabWord+" open group sort")
 	waitRealGUI(t, g, loop, phase.tabWord+" group sort open", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.sortMenu != nil && s.resultsFocused
+		return s != nil && s.Group != nil && s.SortMenu != nil && s.ResultsFocused
 	})
 	if got := source.counts(); got != afterInputS {
 		t.Fatalf("%s opening group sort made source calls: %+v -> %+v", phase.tabWord, afterInputS, got)
@@ -628,14 +628,14 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	writeRealGUIInput(t, master, realGUIGroupEsc, phase.tabWord+" dismiss group sort")
 	waitRealGUI(t, g, loop, phase.tabWord+" group sort dismissed", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group != nil && s.sortMenu == nil && s.resultsFocused &&
-			s.query == "winds" && len(s.results.books) == 2
+		return s != nil && s.Group != nil && s.SortMenu == nil && s.ResultsFocused &&
+			s.Query == "winds" && len(s.Results.Books) == 2
 	})
 	dismissSnap := realGUIUpdate(t, g, loop, phase.tabWord+" sort dismissed snapshot", func() realGUIGroupScreen {
 		return snapshotRealGUIGroupScreen(r, g)
 	})
-	if dismissSnap.mode != librarySearchAll || dismissSnap.groupName != phase.selectedName ||
-		dismissSnap.groupScope != phase.scope || dismissSnap.currentView != librarySearchView ||
+	if dismissSnap.mode != LibrarySearchAll || dismissSnap.groupName != phase.selectedName ||
+		dismissSnap.groupScope != phase.scope || dismissSnap.currentView != LibrarySearchPane ||
 		!dismissSnap.resultsFocused || dismissSnap.cursor || dismissSnap.pending {
 		t.Fatalf("%s sort dismissed snapshot = %+v, want group still open with list focus", phase.tabWord, dismissSnap)
 	}
@@ -646,7 +646,7 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	// Narrow width clips the long group tab without leaking other tabs or
 	// damaging the frame.
 	setRealGUITerminalSize(t, 36, 14)
-	_, _, narrowWidth, _, narrowOK := libraryScreenRect(36, 14)
+	_, _, narrowWidth, _, narrowOK := LibraryScreenRect(36, 14)
 	if !narrowOK {
 		t.Fatal("36x14 terminal must fit the library screen")
 	}
@@ -655,11 +655,11 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 		if width != 36 || height != 14 {
 			return false
 		}
-		sample := sampleRealGUIRow(g, librarySearchView+"-frame", 0)
+		sample := sampleRealGUIRow(g, LibrarySearchPane+"-frame", 0)
 		return sample.ok && len(sample.cells) == narrowWidth
 	})
 	narrowSample := realGUIUpdate(t, g, loop, phase.tabWord+" narrow frame", func() realGUIRowSample {
-		return sampleRealGUIRow(g, librarySearchView+"-frame", 0)
+		return sampleRealGUIRow(g, LibrarySearchPane+"-frame", 0)
 	})
 	if !narrowSample.ok {
 		t.Fatal("could not sample narrow group tab row")
@@ -677,7 +677,7 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 		return snapshotRealGUIGroupScreen(r, g)
 	})
 	if narrowSnap.groupName != phase.selectedName || narrowSnap.query != "winds" ||
-		len(narrowSnap.books) != 2 || narrowSnap.mode != librarySearchAll {
+		len(narrowSnap.books) != 2 || narrowSnap.mode != LibrarySearchAll {
 		t.Fatalf("%s narrow resize damaged group state: %+v", phase.tabWord, narrowSnap)
 	}
 	setRealGUITerminalSize(t, 80, 24)
@@ -686,7 +686,7 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 		if width != 80 || height != 24 {
 			return false
 		}
-		sample := sampleRealGUIRow(g, librarySearchView+"-frame", 0)
+		sample := sampleRealGUIRow(g, LibrarySearchPane+"-frame", 0)
 		return sample.ok && len(sample.cells) == 60
 	})
 	requireRealGUIGroupTab(t, g, loop, phase.tabWord+" restored wide tab", phase.prefix,
@@ -698,21 +698,21 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	writeRealGUIInput(t, master, realGUIGroupEsc, phase.tabWord+" restore name tab")
 	waitRealGUI(t, g, loop, phase.tabWord+" name tab restored", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.group == nil && s.mode == phase.mode &&
-			s.query == phase.parentQuery && !s.pending && !s.resultsFocused &&
-			s.selection.selected == phase.selectedIndex &&
-			slices.Equal(s.results.names, phase.parentNames) &&
-			g.Cursor && g.CurrentView() != nil && g.CurrentView().Name() == librarySearchView
+		return s != nil && s.Group == nil && s.Mode == phase.mode &&
+			s.Query == phase.parentQuery && !s.Pending && !s.ResultsFocused &&
+			s.Selection.Selected == phase.selectedIndex &&
+			slices.Equal(s.Results.Names, phase.parentNames) &&
+			g.Cursor && g.CurrentView() != nil && g.CurrentView().Name() == LibrarySearchPane
 	})
 	restored := realGUIUpdate(t, g, loop, phase.tabWord+" restored snapshot", func() realGUIGroupScreen {
 		return snapshotRealGUIGroupScreen(r, g)
 	})
 	if restored.mode != phase.mode || restored.query != phase.parentQuery ||
-		restored.order != libraryDefaultOrder || restored.resultsFocused || !restored.cursor ||
+		restored.order != LibraryDefaultOrder || restored.resultsFocused || !restored.cursor ||
 		restored.groupName != "" || len(restored.books) != 0 ||
 		!slices.Equal(restored.names, phase.parentNames) ||
-		restored.selection.selected != phase.selectedIndex ||
-		restored.names[restored.selection.selected] != phase.selectedName {
+		restored.selection.Selected != phase.selectedIndex ||
+		restored.names[restored.selection.Selected] != phase.selectedName {
 		t.Fatalf("%s restored state = %+v, want tab %v query %q name %q",
 			phase.tabWord, restored, phase.mode, phase.parentQuery, phase.selectedName)
 	}
@@ -721,13 +721,13 @@ func runRealGUIGroupPhase(t *testing.T, g *gocui.Gui, loop *realGUILoop, master 
 	}
 	requireRealGUIAllTabs(t, g, loop, phase.tabWord+" restored tabs", phase.tabWord)
 	inputText := realGUIUpdate(t, g, loop, phase.tabWord+" restored input", func() string {
-		return realGUIFrameText(g, librarySearchView)
+		return realGUIFrameText(g, LibrarySearchPane)
 	})
 	if !strings.Contains(inputText, phase.parentQuery) {
 		t.Errorf("%s restored input = %q, want parent query %q", phase.tabWord, inputText, phase.parentQuery)
 	}
 	restoredFrame := realGUIUpdate(t, g, loop, phase.tabWord+" restored results", func() string {
-		return realGUIFrameText(g, libraryResultsView+"-frame")
+		return realGUIFrameText(g, LibraryResultsView+"-frame")
 	})
 	if !strings.Contains(restoredFrame, "Tab/Shift+Tab") || !strings.Contains(restoredFrame, "["+phase.tabWord+"]") {
 		t.Errorf("%s restored results frame = %q, want %s tab hints", phase.tabWord, restoredFrame, phase.tabWord)
@@ -749,7 +749,7 @@ func testLibraryGroupSearchRealGUI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gocui.NewGui: %v", err)
 	}
-	var r reader
+	var r AppPresenter
 	var loop *realGUILoop
 	defer func() {
 		if loop != nil {
@@ -765,40 +765,40 @@ func testLibraryGroupSearchRealGUI(t *testing.T) {
 			}
 		}
 		if r.libraryScreen != nil {
-			r.libraryScreen.cancelSearch()
-			r.libraryScreen.cancelIndex()
+			r.libraryScreen.CancelSearch()
+			r.libraryScreen.CancelIndex()
 		}
 		g.Close()
 	}()
 
-	r = reader{themeIndex: themeIndexForID(defaultThemeID)}
-	screen := &libraryScreen{
-		source: source.stub(),
-		entry:  library.RegistryEntry{Name: "Библиотека", Path: "/library"},
-		mode:   librarySearchAuthors,
-		query:  "grp",
-		order:  libraryDefaultOrder,
-		results: librarySearchResult{
-			names: namesAuthors,
-			total: len(namesAuthors),
+	r = AppPresenter{themeIndex: ThemeIndexForID(DefaultThemeID)}
+	screen := &LibrarySearchPresenter{
+		Source: source.stub(),
+		Entry:  library.RegistryEntry{Name: "Библиотека", Path: "/library"},
+		Mode:   LibrarySearchAuthors,
+		Query:  "grp",
+		Order:  LibraryDefaultOrder,
+		Results: LibrarySearchResult{
+			Names: namesAuthors,
+			Total: len(namesAuthors),
 		},
-		selection: openList{selected: 1},
+		Selection: OpenList{Selected: 1},
 	}
-	r.libraryScreen = screen
-	if err := r.bindKeys(g); err != nil {
+	r.enterLibraryScreen(screen)
+	if err := terminalForTest(&r).bindKeys(g); err != nil {
 		t.Fatalf("bindKeys: %v", err)
 	}
 	barrier := newRealGUIGroupBarrier(t, g)
 	loop = startRealGUILoop(g)
 	waitRealGUI(t, g, loop, "initial author name tab", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.mode == librarySearchAuthors && g.Cursor &&
-			g.CurrentView() != nil && g.CurrentView().Name() == librarySearchView &&
-			strings.Contains(realGUIFrameText(g, librarySearchView+"-frame"), "[Authors]")
+		return s != nil && s.Mode == LibrarySearchAuthors && g.Cursor &&
+			g.CurrentView() != nil && g.CurrentView().Name() == LibrarySearchPane &&
+			strings.Contains(realGUIFrameText(g, LibrarySearchPane+"-frame"), "[Authors]")
 	})
 
 	runRealGUIGroupPhase(t, g, loop, master, &r, source, barrier, realGUIGroupPhase{
-		mode:          librarySearchAuthors,
+		mode:          LibrarySearchAuthors,
 		scope:         library.BookScopeAuthor,
 		parentQuery:   "grp",
 		selectedIndex: 1,
@@ -812,18 +812,18 @@ func testLibraryGroupSearchRealGUI(t *testing.T) {
 	writeRealGUIInput(t, master, realGUIGroupTab, "switch to series names")
 	waitRealGUI(t, g, loop, "series name tab ready", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.mode == librarySearchSeries && s.query == "grp" && !s.pending &&
-			slices.Equal(s.results.names, namesSeries) &&
-			g.CurrentView() != nil && g.CurrentView().Name() == librarySearchView && g.Cursor
+		return s != nil && s.Mode == LibrarySearchSeries && s.Query == "grp" && !s.Pending &&
+			slices.Equal(s.Results.Names, namesSeries) &&
+			g.CurrentView() != nil && g.CurrentView().Name() == LibrarySearchPane && g.Cursor
 	})
 	writeRealGUIInput(t, master, realGUIGroupDown, "select long series name")
 	waitRealGUI(t, g, loop, "series name selected", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.mode == librarySearchSeries && s.selection.selected == 1
+		return s != nil && s.Mode == LibrarySearchSeries && s.Selection.Selected == 1
 	})
 
 	runRealGUIGroupPhase(t, g, loop, master, &r, source, barrier, realGUIGroupPhase{
-		mode:          librarySearchSeries,
+		mode:          LibrarySearchSeries,
 		scope:         library.BookScopeSeries,
 		parentQuery:   "grp",
 		selectedIndex: 1,

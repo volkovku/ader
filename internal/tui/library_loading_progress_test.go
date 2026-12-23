@@ -120,8 +120,8 @@ func parseLoadingLineStyle(t *testing.T, text string) loadingLineStyle {
 
 func checkLibraryLoadingLine(t *testing.T, columns, frame int, sweep uint64, progress library.IndexProgress, accent gocui.Attribute) loadingLineStyle {
 	t.Helper()
-	text, cells := libraryLoadingLine(columns, frame, sweep, progress, accent)
-	frames := []rune(libraryLoadingFrames)
+	text, cells := LibraryLoadingLine(columns, frame, sweep, progress, accent)
+	frames := []rune(LibraryLoadingFrames)
 	wantVisible := string(frames[frame%len(frames)]) + " " + wantLibraryLoadingLabel(columns, progress)
 	style := parseLoadingLineStyle(t, text)
 	if style.visible != wantVisible {
@@ -142,14 +142,14 @@ func checkLibraryLoadingLine(t *testing.T, columns, frame int, sweep uint64, pro
 	return style
 }
 
-func assertLibraryProgressFrame(t *testing.T, g *gocui.Gui, theme Theme, screen *libraryScreen, columns, rows int, progress library.IndexProgress, label string) {
+func assertLibraryProgressFrame(t *testing.T, g *gocui.Gui, theme Theme, screen *LibrarySearchPresenter, columns, rows int, progress library.IndexProgress, label string) {
 	t.Helper()
-	if screen.loading == nil {
+	if screen.Loading == nil {
 		t.Fatalf("%s: screen has no active loading state", label)
 	}
 	lines := drawLibraryResultsLines(t, g, theme, screen, columns, rows)
-	frames := []rune(libraryLoadingFrames)
-	glyph := frames[screen.loading.frame%len(frames)]
+	frames := []rune(LibraryLoadingFrames)
+	glyph := frames[screen.Loading.Frame%len(frames)]
 	wantLine := string(glyph) + " " + wantLibraryLoadingLabel(columns, progress)
 	wantColumn := max(0, (columns-libraryLoadingCells(wantLine))/2)
 	wantRow := max(0, (rows-1)/2)
@@ -181,7 +181,7 @@ type progressScreenDriver struct {
 	acked   chan struct{}
 }
 
-func startProgressDriver(t *testing.T, screen *libraryScreen, enqueue func(func())) *progressScreenDriver {
+func startProgressDriver(t *testing.T, screen *LibrarySearchPresenter, enqueue func(func())) *progressScreenDriver {
 	t.Helper()
 	reports := make(chan func(library.IndexProgress), 1)
 	updates := make(chan library.IndexProgress)
@@ -198,8 +198,8 @@ func startProgressDriver(t *testing.T, screen *libraryScreen, enqueue func(func(
 			}
 		}
 	}
-	screen.startIndex(reindex, enqueue)
-	t.Cleanup(screen.cancelIndex)
+	screen.StartIndex(reindex, enqueue)
+	t.Cleanup(screen.CancelIndex)
 	report := receiveLibraryScreenEvent(t, reports)
 	if report == nil {
 		t.Fatal("startIndex passed nil progress callback")
@@ -264,7 +264,7 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			style := checkLibraryLoadingLine(t, tc.columns, tc.frame, 0, tc.progress, testLoadingAccent)
-			frames := []rune(libraryLoadingFrames)
+			frames := []rune(LibraryLoadingFrames)
 			if want := string(frames[tc.frame%len(frames)]) + " " + tc.want; style.visible != want {
 				t.Errorf("visible loading line = %q, want %q", style.visible, want)
 			}
@@ -339,7 +339,7 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 	}
 
 	log := &libraryScreenCallLog{}
-	screen := &libraryScreen{order: libraryDefaultOrder, source: libraryLoadingSource(log, nil)}
+	screen := &LibrarySearchPresenter{Order: LibraryDefaultOrder, Source: libraryLoadingSource(log, nil)}
 	enqueue, enqueued := libraryLoadingCallbacks(32)
 	driver := startProgressDriver(t, screen, enqueue)
 	g := newLibraryScreenGUI(t)
@@ -370,7 +370,7 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 			assertLibraryProgressFrame(t, g, theme, screen, interior.columns, interior.rows, state.progress, state.name+"/"+interior.name)
 		}
 	}
-	view, err := g.View(libraryResultsView)
+	view, err := g.View(LibraryResultsView)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,16 +378,16 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 		t.Errorf("results view colors = (%d, %d), want footer foreground/background (%d, %d)",
 			view.FgColor, view.BgColor, theme.FooterText, theme.FooterBackground)
 	}
-	if screen.loading == nil || screen.loading.frame != 0 || screen.loading.sweep != 0 {
-		t.Fatalf("loading before ticks = %+v, want frame 0 and sweep 0", screen.loading)
+	if screen.Loading == nil || screen.Loading.Frame != 0 || screen.Loading.Sweep != 0 {
+		t.Fatalf("loading before ticks = %+v, want frame 0 and sweep 0", screen.Loading)
 	}
 	firstTick := receiveLibraryScreenEvent(t, enqueued)
 	if firstTick == nil {
 		t.Fatal("missing first loading tick")
 	}
 	firstTick()
-	if screen.loading == nil || screen.loading.frame != 1 || screen.loading.sweep != 1 {
-		t.Fatalf("loading after first tick = %+v, want frame 1 and sweep 1", screen.loading)
+	if screen.Loading == nil || screen.Loading.Frame != 1 || screen.Loading.Sweep != 1 {
+		t.Fatalf("loading after first tick = %+v, want frame 1 and sweep 1", screen.Loading)
 	}
 	assertLibraryProgressFrame(t, g, theme, screen, 22, 4, states[len(states)-1].progress, "after first tick")
 	secondTick := receiveLibraryScreenEvent(t, enqueued)
@@ -395,15 +395,15 @@ func TestTC09_LibraryLoadingProgressRenderingAndSweep(t *testing.T) {
 		t.Fatal("missing second loading tick")
 	}
 	secondTick()
-	if screen.loading == nil || screen.loading.frame != 2 || screen.loading.sweep != 2 {
-		t.Fatalf("loading after second tick = %+v, want frame 2 and sweep 2", screen.loading)
+	if screen.Loading == nil || screen.Loading.Frame != 2 || screen.Loading.Sweep != 2 {
+		t.Fatalf("loading after second tick = %+v, want frame 2 and sweep 2", screen.Loading)
 	}
 	assertLibraryProgressFrame(t, g, theme, screen, 10, 2, states[len(states)-1].progress, "after second tick")
 }
 
 func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 	log := &libraryScreenCallLog{}
-	oldScreen := &libraryScreen{order: libraryDefaultOrder, source: libraryLoadingSource(log, nil)}
+	oldScreen := &LibrarySearchPresenter{Order: LibraryDefaultOrder, Source: libraryLoadingSource(log, nil)}
 	oldEnqueue, oldEnqueued := libraryLoadingCallbacks(32)
 	oldDriver := startProgressDriver(t, oldScreen, oldEnqueue)
 	// Hold the initial tick so no frame callback can be confused with progress.
@@ -434,7 +434,7 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 	if !strings.Contains(oldText, "Indexing 100%") {
 		t.Errorf("active building pane = %q, want Indexing 100%%", oldText)
 	}
-	if oldScreen.loading == nil {
+	if oldScreen.Loading == nil {
 		t.Fatal("active screen lost loading state")
 	}
 
@@ -442,36 +442,34 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 		{Name: "Other", Path: t.TempDir()},
 		{Name: "Selected", Path: t.TempDir()},
 	}
-	position := openList{selected: 1, top: 0}
-	r := reader{
-		bookPath:      "current.fb2",
-		bookLabel:     "Current Book",
-		loaded:        true,
+	position := OpenList{Selected: 1, Top: 0}
+	r := AppPresenter{Reader: Reader{Loaded: true},
+		bookPath:  "current.fb2",
+		bookLabel: "Current Book",
+
 		libraryScreen: oldScreen,
-		opener: bookDialog{
-			active:        true,
-			tab:           librariesTab,
-			tabs:          []bookTab{filesTab, librariesTab},
-			libraries:     libraries,
-			librariesList: position,
+		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position},
+			Active: true,
+			Tab:    LibrariesTab,
+			Tabs:   []BookTab{FilesTab, LibrariesTab},
 		},
 	}
-	if err := r.escapeLibraryScreen(g); err != nil {
+	if err := terminalForTest(&r).escapeLibraryScreen(g); err != nil {
 		t.Fatal(err)
 	}
-	if r.libraryScreen != nil || oldScreen.loading != nil || oldScreen.pending || oldScreen.timer != nil || oldScreen.cancel != nil {
+	if r.libraryScreen != nil || oldScreen.Loading != nil || oldScreen.Pending || oldScreen.Timer != nil || oldScreen.Cancel != nil {
 		t.Fatalf("Esc left old screen active: reader=%+v loading=%+v pending=%t timer=%v cancel=%v",
-			r.libraryScreen, oldScreen.loading, oldScreen.pending, oldScreen.timer, oldScreen.cancel)
+			r.libraryScreen, oldScreen.Loading, oldScreen.Pending, oldScreen.Timer, oldScreen.Cancel)
 	}
-	if err := r.selectBook(nil); err != nil {
+	if err := terminalForTest(&r).selectBook(nil); err != nil {
 		t.Fatal(err)
 	}
 	fresh := r.libraryScreen
-	if fresh == nil || fresh == oldScreen || fresh.entry != libraries[position.selected] || fresh.order != library.BookOrderAuthor {
-		t.Fatalf("reopened screen = %+v, want fresh author-order screen for %+v", fresh, libraries[position.selected])
+	if fresh == nil || fresh == oldScreen || fresh.Entry != libraries[position.Selected] || fresh.Order != library.BookOrderAuthor {
+		t.Fatalf("reopened screen = %+v, want fresh author-order screen for %+v", fresh, libraries[position.Selected])
 	}
 	freshLog := &libraryScreenCallLog{}
-	fresh.source = libraryLoadingSource(freshLog, nil)
+	fresh.Source = libraryLoadingSource(freshLog, nil)
 	freshEnqueue, freshEnqueued := libraryLoadingCallbacks(32)
 	freshDriver := startProgressDriver(t, fresh, freshEnqueue)
 	freshTick := receiveLibraryScreenEvent(t, freshEnqueued)
@@ -481,8 +479,8 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 	freshProgress := library.IndexProgress{Stage: library.IndexReadingINPX, Percent: 25}
 	freshDriver.send(t, freshProgress)
 	assertNoLibraryCallback(t, freshEnqueued, "fresh worker progress")
-	freshLoad := fresh.loading
-	if freshLoad == nil || freshLoad.frame != 0 || freshLoad.sweep != 0 {
+	freshLoad := fresh.Loading
+	if freshLoad == nil || freshLoad.Frame != 0 || freshLoad.Sweep != 0 {
 		t.Fatalf("fresh loading before ticks = %+v, want frame 0 sweep 0", freshLoad)
 	}
 	assertLibraryProgressFrame(t, g, theme, fresh, 40, 7, freshProgress, "fresh screen before stale progress")
@@ -492,12 +490,12 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 	oldDriver.report(library.IndexProgress{Stage: library.IndexBuilding, Percent: 100})
 	assertNoLibraryCallback(t, freshEnqueued, "stale old progress on fresh screen")
 	assertNoLibraryCallback(t, oldEnqueued, "stale old progress on old screen")
-	if fresh.loading != freshLoad || freshLoad.frame != 0 || freshLoad.sweep != 0 {
-		t.Fatalf("stale old progress changed fresh loading = %+v, want same %+v", fresh.loading, freshLoad)
+	if fresh.Loading != freshLoad || freshLoad.Frame != 0 || freshLoad.Sweep != 0 {
+		t.Fatalf("stale old progress changed fresh loading = %+v, want same %+v", fresh.Loading, freshLoad)
 	}
 	assertLibraryProgressFrame(t, g, theme, fresh, 40, 7, freshProgress, "fresh screen after stale progress")
-	if oldScreen.loading != nil {
-		t.Fatalf("stale old progress revived old screen loading = %+v", oldScreen.loading)
+	if oldScreen.Loading != nil {
+		t.Fatalf("stale old progress revived old screen loading = %+v", oldScreen.Loading)
 	}
 	assertBlankLibraryResultsPane(t, newLibraryScreenGUI(t), theme, oldScreen, 40, 7, "old screen after stale progress")
 }
