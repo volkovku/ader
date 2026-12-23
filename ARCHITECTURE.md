@@ -55,3 +55,5 @@ Preserve compatibility with existing CLI options, shortcuts, and saved data form
 ## Verification
 
 Run the full suite with `go test ./...`. Exercise Presenter behavior and stack transitions without a terminal, and use pseudo-terminal integration tests for rendering, focus, and keybinding handoff. Cover nested return, tab state restoration, resize, and failure paths when changing the routes involved.
+
+For a dialog that wraps and scrolls text, exercise the minimum supported geometry in a pseudo-terminal. Cover a word exactly as wide as the content area, a word wider than the area, and East Asian width mode when the frame uses ambiguous-width glyphs. Check the painted frame, padding, and scrollbar as applicable, and verify that scrolling reaches the final row. Follow the [Translation pseudo-terminal tests](internal/tui/translation_realgui_linux_test.go) for examples.
