@@ -6,12 +6,12 @@ import (
 	"github.com/jroimartin/gocui"
 )
 
-// Actions connects reader shortcuts to the book, chapter, and theme routes.
+// Actions connects reader shortcuts to reader actions and other routes.
 type Actions struct {
-	OpenBook, OpenChapters, OpenThemes, ToggleLayout, Quit func(*gocui.Gui, *gocui.View) error
-	TurnPage                                               func(int) error
-	Selecting                                              func() bool
-	Select                                                 func(SelectionAction, bool)
+	OpenBook, OpenChapters, OpenThemes, ToggleLayout, Quit, Copy func(*gocui.Gui, *gocui.View) error
+	TurnPage                                                     func(int) error
+	Selecting                                                    func() bool
+	Select                                                       func(SelectionAction, bool)
 }
 
 // OrdinaryBindings limits reader shortcuts to normal reading.
@@ -33,7 +33,6 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 		handler func(*gocui.Gui, *gocui.View) error
 	}{
 		{'o', actions.OpenBook},
-		{'c', actions.OpenChapters},
 		{'t', actions.OpenThemes},
 		{'l', actions.ToggleLayout},
 		{'q', actions.Quit},
@@ -41,6 +40,14 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 		if err := ordinary("", shortcut.key, gocui.ModNone, shortcut.handler); err != nil {
 			return err
 		}
+	}
+	if err := bind("", 'c', gocui.ModNone, func(g *gocui.Gui, view *gocui.View) error {
+		if actions.Selecting() {
+			return actions.Copy(g, view)
+		}
+		return actions.OpenChapters(g, view)
+	}); err != nil {
+		return err
 	}
 	for _, shortcut := range []struct {
 		key       any

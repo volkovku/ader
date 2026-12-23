@@ -31,6 +31,7 @@ Book results show the title, author, and series and number when available. Match
 - **Pages:** Read one page at a time or in a two-page spread. Text reflows when you resize the terminal, and Ader keeps your place. It saves your place for each book, including books opened from library archives.
 - **Images:** Covers and illustrations in PNG, JPEG, and GIF display through Kitty Graphics in supported terminals such as Kitty, Ghostty, and WezTerm. In other terminals, including inside tmux, Ader draws them with colored half-blocks.
 - **Chapters:** Press `c` while reading to open the table of contents with a text preview. Press `/` in the chapter window to search with a regular expression. The reading progress bar marks where chapters start.
+- **Copy text:** Press `v` to start selecting, use Shift+arrow keys to extend the range, and press `c` to copy it to your system clipboard and return to reading. Copy uses the book's text, not the screen's line wrapping or decoration. If copying fails, press `c` to retry or `Esc` to cancel. Linux requires `wl-copy` (from `wl-clipboard`) on Wayland or `xclip` on X11. macOS and Windows use the system clipboard without extra tools. Clipboard access requires a local desktop session.
 - **Themes and browsing:** Preview themes before applying them. In File System, `m` switches between author/title and filename labels, `h` goes to your home folder, `Backspace` goes up a folder, and `c` returns to the folder where you launched Ader. Your theme and file label preference are saved locally.
 
 | Key | Action in the reader |

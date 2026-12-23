@@ -56,6 +56,9 @@ func (v screenView) Activate() {
 
 func (v screenView) Deactivate() {
 	b := v.bindings
+	if v.route.Name == readerRoute {
+		b.terminal.dismissCopyNotice()
+	}
 	b.active = nil
 	for _, key := range b.keys[v.route.Name] {
 		_ = b.gui.DeleteKeybinding(key.view, key.key, key.mod)

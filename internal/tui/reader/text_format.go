@@ -20,6 +20,25 @@ type TextStyle struct {
 
 type TextInsertion struct{ start, end, total int }
 
+// A copy edit replaces bytes kept in the rendered or position text with
+// their source equivalent. Empty replacements omit synthetic text.
+type copyEdit struct {
+	start, end  int
+	text        string
+	beforeCaret bool // Leading source whitespace trimmed from the rendered row.
+}
+
+func (row SourceLine) normalizedCopyEdits(edits []copyEdit) []copyEdit {
+	out := edits[:0]
+	for _, edit := range edits {
+		edit.start, edit.end = row.LogicalOffset(edit.start), row.LogicalOffset(edit.end)
+		if edit.start < edit.end || edit.text != "" {
+			out = append(out, edit)
+		}
+	}
+	return out
+}
+
 func (row SourceLine) LogicalOffset(displayOffset int) int {
 	i := sort.Search(len(row.Insertions), func(i int) bool { return row.Insertions[i].end > displayOffset })
 	removed := 0
@@ -50,14 +69,29 @@ func (row SourceLine) LogicalText() string {
 }
 
 type sourceText struct {
-	text       strings.Builder
-	styles     []TextStyle
-	markers    []TextInsertion
-	column     int
-	space      bool
-	spaceStyle gocui.Attribute
-	quotation  bool
-	preserve   bool
+	text               strings.Builder
+	sourceSpaces       strings.Builder
+	styles             []TextStyle
+	markers            []TextInsertion
+	copyEdits          []copyEdit
+	column             int
+	space              bool
+	sourceSpacePending bool
+	spaceStyle         gocui.Attribute
+	quotation          bool
+	preserve           bool
+}
+
+func collapsibleCopySpace(ch rune) bool {
+	return ch <= unicode.MaxASCII && unicode.IsSpace(ch)
+}
+
+func (p *sourceText) writeImageLabel(run book.Inline) {
+	p.flushSpace()
+	start, edits := p.text.Len(), len(p.copyEdits)
+	run.Text = "[" + run.Text + "]"
+	p.write(run)
+	p.copyEdits = append(p.copyEdits[:edits], copyEdit{start: start, end: p.text.Len()})
 }
 
 func (p *sourceText) write(run book.Inline) {
@@ -84,6 +118,9 @@ func (p *sourceText) write(run book.Inline) {
 		p.text.WriteString(marker)
 		p.column += len(marker)
 		p.markers = append(p.markers, TextInsertion{start: start, end: p.text.Len()})
+		if p.preserve {
+			p.copyEdits = append(p.copyEdits, copyEdit{start: start, end: p.text.Len()})
+		}
 		p.styles = AppendStyle(p.styles, start, p.text.Len(), attrs)
 		return
 	}
@@ -93,6 +130,17 @@ func (p *sourceText) write(run book.Inline) {
 				p.spaceStyle = attrs
 			}
 			p.space = p.text.Len() != 0
+			if ch <= unicode.MaxASCII {
+				p.sourceSpacePending = true
+			} else {
+				// Collapse each ordinary run, but keep it on its original
+				// side of the literal space. Leading ordinary runs trim.
+				if p.sourceSpacePending && (p.space || p.sourceSpaces.Len() != 0) {
+					p.sourceSpaces.WriteByte(' ')
+				}
+				p.sourceSpaces.WriteRune(ch)
+				p.sourceSpacePending = false
+			}
 			continue
 		}
 		p.flushSpace()
@@ -100,6 +148,7 @@ func (p *sourceText) write(run book.Inline) {
 		if p.preserve && ch == '\t' {
 			cells := 8 - p.column%8
 			p.text.WriteString(strings.Repeat(" ", cells))
+			p.copyEdits = append(p.copyEdits, copyEdit{start: start, end: p.text.Len(), text: "\t"})
 			p.column += cells
 		} else {
 			p.text.WriteRune(ch)
@@ -110,11 +159,25 @@ func (p *sourceText) write(run book.Inline) {
 }
 
 func (p *sourceText) flushSpace() {
+	if p.sourceSpacePending && p.sourceSpaces.Len() != 0 {
+		p.sourceSpaces.WriteByte(' ')
+	}
+	p.sourceSpacePending = false
+	start := p.text.Len()
 	if p.space {
-		start := p.text.Len()
 		p.text.WriteByte(' ')
+		p.recordCopySpaces(start, start+1, false)
 		p.styles = AppendStyle(p.styles, start, p.text.Len(), p.spaceStyle)
 		p.space = false
+	} else {
+		p.recordCopySpaces(start, start, true)
+	}
+}
+
+func (p *sourceText) recordCopySpaces(start, end int, beforeCaret bool) {
+	if p.sourceSpaces.Len() != 0 {
+		p.copyEdits = append(p.copyEdits, copyEdit{start: start, end: end, text: p.sourceSpaces.String(), beforeCaret: beforeCaret})
+		p.sourceSpaces.Reset()
 	}
 }
 

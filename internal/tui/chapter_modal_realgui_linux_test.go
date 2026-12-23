@@ -63,6 +63,11 @@ type chapterModalGUI struct {
 
 func startChapterModalGUI(t *testing.T, r *AppPresenter) *chapterModalGUI {
 	t.Helper()
+	return startChapterModalTerminal(t, terminalForTest(r), nil)
+}
+
+func startChapterModalTerminal(t *testing.T, terminal *terminalView, observeLayout func(*gocui.Gui)) *chapterModalGUI {
+	t.Helper()
 	master := os.NewFile(3, "pty-master")
 	if master == nil {
 		t.Fatal("missing PTY master descriptor")
@@ -72,10 +77,21 @@ func startChapterModalGUI(t *testing.T, r *AppPresenter) *chapterModalGUI {
 		master.Close()
 		t.Fatalf("gocui.NewGui: %v", err)
 	}
-	if err := terminalForTest(r).bindKeys(g); err != nil {
+	if err := terminal.bindKeys(g); err != nil {
 		g.Close()
 		master.Close()
 		t.Fatalf("bindKeys: %v", err)
+	}
+	if observeLayout != nil {
+		// SetManagerFunc clears bindings; let the first layout activate them again.
+		terminal.stack.Top().View.Deactivate()
+		g.SetManagerFunc(func(g *gocui.Gui) error {
+			if err := terminal.layout(g); err != nil {
+				return err
+			}
+			observeLayout(g)
+			return nil
+		})
 	}
 	barrier := &chapterModalBarrier{}
 	if err := g.SetKeybinding("", gocui.KeyCtrlT, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {

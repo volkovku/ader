@@ -63,6 +63,9 @@ func (r *terminalView) drawBookStatus(g *gocui.Gui, theme Theme, show bool) erro
 }
 
 func (r *terminalView) bookStatusLine(width int) string {
+	if diagnostic := r.Reader.SelectionDiagnostic(); diagnostic != "" {
+		return runewidth.Truncate(diagnostic, width, "…")
+	}
 	if r.narration.Status != "" {
 		return runewidth.Truncate(r.narration.Status, width, "…")
 	}

@@ -42,7 +42,8 @@ func Init() error {
 		if err != nil {
 			return err
 		}
-		in, err = syscall.Open("/dev/tty", syscall.O_RDONLY, 0)
+		// Subprocesses such as clipboard owners must not retain the terminal.
+		in, err = syscall.Open("/dev/tty", syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
 		if err != nil {
 			return err
 		}

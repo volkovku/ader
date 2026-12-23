@@ -37,6 +37,13 @@ type SourceLine struct {
 	IndentFirstLine                   bool
 	Paragraph                         bool
 	selectionBlock                    int
+	copyEdits                         []copyEdit
+	copyRaw                           bool
+	copyImageBlock                    bool
+}
+
+func (row SourceLine) copiesRawText() bool {
+	return !row.Chapter && (row.Preformatted || row.copyRaw)
 }
 
 func (row SourceLine) Span() int {
@@ -81,6 +88,9 @@ func ReadingLines(b *book.Book) []SourceLine {
 				return
 			}
 			for i := first; i < len(lines); i++ {
+				if lines[i].copiesRawText() {
+					lines[i].copyEdits = lines[i].normalizedCopyEdits(lines[i].copyEdits)
+				}
 				lines[i].Chapter = true
 			}
 			if first < len(lines) {
@@ -117,14 +127,21 @@ func ReadingLines(b *book.Book) []SourceLine {
 		preformatted := block.Kind == book.Preformatted
 		selectionBlock++
 		p := sourceText{preserve: preformatted}
+		imagesOnly, hasImage := true, false
 		flush := func() {
 			text := p.text.String()
+			p.recordCopySpaces(len(text), len(text), false)
 			row := SourceLine{
 				Targets: pendingTargets, Images: pendingImages, Subheading: block.Kind == book.Heading,
 				Quotation: layout.quotation || p.quotation, Inset: layout.inset, Preformatted: preformatted,
 				Text: text, Styles: p.styles, Insertions: p.logicalInsertions(), SpaceBefore: spaceBefore && text != "",
 				IndentFirstLine: indentFirstLine, Paragraph: block.Kind == book.Paragraph,
-				selectionBlock: selectionBlock,
+				selectionBlock: selectionBlock, copyImageBlock: imagesOnly && hasImage,
+			}
+			if preformatted {
+				row.copyEdits = p.copyEdits
+			} else {
+				row.copyEdits = row.normalizedCopyEdits(p.copyEdits)
 			}
 			if p.quotation {
 				row.Inset += 3
@@ -147,14 +164,22 @@ func ReadingLines(b *book.Book) []SourceLine {
 			}
 			switch run.Kind {
 			case book.LineBreak:
+				imagesOnly = false
 				flush()
 			case book.Image:
+				hasImage = true
 				addImage(run.ResourceID)
 				if run.Text != "" {
-					run.Text = "[" + run.Text + "]"
-					p.write(run)
+					p.writeImageLabel(run)
 				}
+			case book.Superscript, book.Subscript, book.ScriptEnd:
+				p.write(run)
 			default:
+				if imagesOnly && (run.Kind != book.Text ||
+					preformatted && run.Text != "" ||
+					strings.ContainsFunc(run.Text, func(ch rune) bool { return !collapsibleCopySpace(ch) })) {
+					imagesOnly = false
+				}
 				p.write(run)
 			}
 		}
@@ -232,7 +257,8 @@ func titlePageLines(b *book.Book, printed []SourceLine) []SourceLine {
 		}
 		result = append(result, SourceLine{
 			Targets: row.Targets, Images: row.Images, Text: row.Text, TitleRole: role, Styles: row.Styles, Insertions: row.Insertions,
-			selectionBlock: row.selectionBlock,
+			selectionBlock: row.selectionBlock, copyEdits: row.copyEdits, copyRaw: row.copiesRawText(),
+			copyImageBlock: row.copyImageBlock,
 		})
 		hasAuthor = hasAuthor || role == AuthorText
 		hasTitle = hasTitle || role == BookTitleText
@@ -265,6 +291,12 @@ type Line struct {
 	Styles                *[]TextStyle
 	Speech                *[]SpeechRun
 	selectionBlock        int
+	preformatted          *preformattedCopy
+}
+
+// Normalized logical offsets cannot identify every caret in preformatted text.
+type preformattedCopy struct {
+	start, padding int
 }
 
 // wrap keeps source offsets so resizing the terminal can retain the passage.
@@ -352,14 +384,18 @@ func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Lin
 			if row.Bullet && start == 0 && padding >= 3 {
 				prefix = prefix[:padding-2] + "- "
 			}
-			lines = append(lines, Line{
+			line := Line{
 				Subheading: row.Subheading, Quotation: row.Quotation, TitleRole: row.TitleRole,
 				StartsSourceLine: start == 0, Offset: offset + row.LogicalOffset(start),
 				Text: prefix + paragraph[start:end], Styles: SliceStyles(row.Styles, start, end, padding),
 				Speech:    row.SpeechRuns(start, end, padding, offset),
 				Paragraph: row.Paragraph && row.Inset == 0, Continues: next < len(paragraph),
 				selectionBlock: block,
-			})
+			}
+			if row.copiesRawText() && len(row.Insertions) != 0 {
+				line.preformatted = &preformattedCopy{start: start, padding: padding}
+			}
+			lines = append(lines, line)
 			start = next
 		}
 		offset += row.Span()

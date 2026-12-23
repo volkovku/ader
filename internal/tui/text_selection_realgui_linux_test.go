@@ -13,6 +13,7 @@ import (
 	"ader/internal/history"
 	"ader/internal/piper"
 	"ader/internal/tts"
+	"ader/internal/tui/ui"
 
 	"github.com/jroimartin/gocui"
 	"github.com/nsf/termbox-go"
@@ -279,6 +280,8 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
 		return
 	}
+	dir := clipboardHelper(t, "xclip")
+	clipboardFixtureFlag(t, dir, "fail", true)
 	rows := make([]SourceLine, 100)
 	for i := range rows {
 		rows[i].Text = "abcd"
@@ -299,6 +302,9 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 			r.CurrentPage == 1 && len(saves.snapshot()) == 0 &&
 			r.narration.Job == job && !playback.Paused()
 	})
+	if got := strings.Count(clipboardFixtureFile(t, dir, "calls"), "\n"); got != 1 {
+		t.Fatalf("plain c should attempt one clipboard write while Ctrl+C does not: got %d attempts", got)
+	}
 
 	gui.send(t, chapterModalEsc+"?", "quit selection and open Help in one batch")
 	wait("help takes focus after selection exits", func() bool {
@@ -308,6 +314,171 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 	wait("reader restores ordinary page turns", func() bool {
 		return chapterCurrentViewName(gui.g) == "status" && r.CurrentPage == 3 && len(saves.snapshot()) == 1
 	})
+}
+
+func TestTextSelectionClipboardRealTerminal(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	dir := clipboardHelper(t, "xclip")
+	const grapheme, extend = "e\u0301", "\x1b[1;2C"
+	r, saves := chapterModalReaderFromRows(t, []SourceLine{{Text: grapheme + "lan"}, {Text: "Chapter", Chapter: true}}, 0)
+	gui := startChapterModalGUI(t, r)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	focus := func(name string) bool { return chapterCurrentViewName(gui.g) == name }
+	reading := func() bool { return focus("status") && !r.Selecting() && !gui.g.Cursor }
+	wait("normal reading", reading)
+	original := realGUIUpdate(t, gui.g, gui.loop, "capture reading position", func() history.Position { return r.Position })
+	assertPosition := func() {
+		t.Helper()
+		wait("same page, position and journal", func() bool {
+			return r.CurrentPage == 1 && r.Position == original && len(saves.snapshot()) == 0
+		})
+	}
+	assertClipboard := func(attempts int, payload string) {
+		t.Helper()
+		if got := strings.Count(clipboardFixtureFile(t, dir, "calls"), "\n"); got != attempts {
+			t.Fatalf("clipboard attempts = %d, want %d", got, attempts)
+		}
+		if got := clipboardFixtureFile(t, dir, "payload"); got != payload {
+			t.Fatalf("clipboard = %q, want %q", got, payload)
+		}
+	}
+	diagnostic := func() bool {
+		return strings.Contains(realGUIFrameText(gui.g, "book-status"), "Clipboard")
+	}
+
+	gui.send(t, "c", "plain c outside selection")
+	wait("Chapters opens without copying", func() bool { return focus(ChapterPane) && !copyNoticeTextVisible() })
+	assertClipboard(0, "")
+	gui.send(t, chapterModalEsc+"vc", "leave Chapters, start and try an empty selection")
+	wait("empty copy leaves the caret focused", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 0, 0) && r.Selection().Text == "" && !diagnostic() && !copyNoticeTextVisible()
+	})
+	assertClipboard(0, "")
+
+	gui.send(t, extend+"C\x03", "select one grapheme, then send uppercase C and Ctrl+C")
+	selected := func() bool { return focus("left") && gui.g.Cursor && r.Selection().Text == grapheme }
+	wait("modified keys leave the exact range selected", selected)
+	assertClipboard(0, "")
+	clipboardFixtureFlag(t, dir, "fail", true)
+	gui.send(t, "c", "copy with unavailable clipboard")
+	wait("failure keeps selection and exposes a diagnostic", func() bool {
+		return selected() && diagnostic() && !copyNoticeTextVisible()
+	})
+	assertClipboard(1, "")
+	assertPosition()
+
+	clipboardFixtureFlag(t, dir, "fail", false)
+	clipboardFixtureFlag(t, dir, "persist", true)
+	gui.send(t, "c", "retry with persistent clipboard owner")
+	wait("successful retry shows a centered Gruvbox notice without changing focus", func() bool {
+		return reading() && r.Selection().Text == "" && !diagnostic() && copyNoticeCellsMatch(223, 237)
+	})
+	assertClipboard(2, grapheme)
+	if clipboardFixtureFile(t, dir, "pid") == "" {
+		t.Fatal("clipboard helper did not leave its background owner")
+	}
+	clipboardFixtureFlag(t, dir, "persist", false)
+	assertPosition()
+
+	gui.send(t, "vc", "start a new selection and try copying it empty")
+	wait("new empty selection dismisses the notice", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 0, 0) && !copyNoticeTextVisible()
+	})
+	gui.send(t, chapterModalEsc+"v"+chapterModalRight+extend+"cc", "select a different grapheme, copy, then open Chapters in the same event batch")
+	wait("Chapters is focused on the second c", func() bool {
+		return focus(ChapterPane) && !r.Selecting() && !gui.g.Cursor && !copyNoticeTextVisible()
+	})
+	assertClipboard(3, "l")
+	assertPosition()
+
+	gui.send(t, chapterModalEsc, "return to reader from same-batch Chapters")
+	wait("closing Chapters does not resurrect the notice", func() bool { return reading() && !copyNoticeTextVisible() })
+	gui.send(t, "v"+extend+"c", "copy before opening Help")
+	wait("confirmation before Help", func() bool { return reading() && copyNoticeCellsMatch(223, 237) })
+	gui.send(t, "?", "open Help")
+	wait("Help takes focus and dismisses confirmation", func() bool { return focus(HelpPane) && !copyNoticeTextVisible() })
+	gui.send(t, chapterModalEsc, "return to reader from Help")
+	wait("closing Help does not resurrect the notice", func() bool { return reading() && !copyNoticeTextVisible() })
+
+	clipboardFixtureFlag(t, dir, "fail", true)
+	gui.send(t, "v"+extend+"c", "copy failure after reopening selection")
+	wait("second failure remains retryable", func() bool { return selected() && diagnostic() && !copyNoticeTextVisible() })
+	gui.send(t, chapterModalEsc, "cancel after write failure")
+	wait("cancelling clears selection and the clipboard diagnostic", func() bool { return reading() && !diagnostic() })
+	assertClipboard(5, grapheme)
+	assertPosition()
+	writeRealGUIInput(t, gui.master, "\x03", "ordinary Ctrl+C quits")
+	select {
+	case <-gui.loop.done:
+		if !errors.Is(gui.loop.err, gocui.ErrQuit) {
+			t.Fatalf("Ctrl+C returned %v", gui.loop.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Ctrl+C did not quit after selection ended")
+	}
+}
+
+func TestTextSelectionClipboardCenteredLeadingCombiningMark(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	dir := clipboardHelper(t, "xclip")
+	r, saves := chapterModalReaderFromRows(t, []SourceLine{{Text: "\u0301z", TitleRole: BookTitleText}}, 0)
+	Themes[r.themeIndex] = Theme{BookTitle: ui.TitleStyle{Alignment: ui.AlignCenter}}
+	gui := startChapterModalGUI(t, r)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("normal reading", func() bool { return chapterCurrentViewName(gui.g) == "status" })
+	gui.send(t, "v\x1b[1;2C", "select first grapheme of centered title")
+	wait("selection includes the last alignment space in its rendered grapheme", func() bool {
+		state := r.Selection()
+		return state.Text == " \u0301" && textSelectionCaretAt(gui.g, "left", state.Column, 0)
+	})
+	gui.send(t, "c", "copy leading standalone mark without alignment padding")
+	wait("reading focus restored without saving", func() bool {
+		return !r.Selecting() && !gui.g.Cursor && chapterCurrentViewName(gui.g) == "status" &&
+			r.CurrentPage == 1 && len(saves.snapshot()) == 0
+	})
+	if got, want := clipboardFixtureFile(t, dir, "payload"), "\u0301"; got != want {
+		t.Fatalf("clipboard = %q, want %q", got, want)
+	}
+}
+
+func TestTextSelectionClipboardReverseAcrossOddSpread(t *testing.T) {
+	if os.Getenv(textSelectionRealGUIEnv) != "1" {
+		runRealGUITest(t, t.Name(), 13, 5, []string{textSelectionRealGUIEnv + "=1"}, true)
+		return
+	}
+	dir := clipboardHelper(t, "xclip")
+	r, saves := chapterModalReaderFromRows(t, []SourceLine{{Text: "a"}, {Text: "b"}, {Text: "界"}}, 2)
+	Themes[r.themeIndex] = Theme{PagePadding: ui.Padding{Left: 2, Right: 1}}
+	gui := startChapterModalGUI(t, r)
+	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
+	wait("spread starts on page two", func() bool { return r.CurrentPage == 2 && r.Visible == 2 })
+
+	gui.send(t, "v"+chapterModalDown+chapterModalRight, "anchor after a grapheme that only fits on the right")
+	wait("anchor after wide grapheme", func() bool {
+		state := r.Selection()
+		return chapterCurrentViewName(gui.g) == "right" && gui.g.Cursor && state.Column == 2 && state.Text == ""
+	})
+	gui.send(t, "\x1b[1;2A\x1b[1;2A", "extend backward so the anchor no longer fits its pane")
+	wait("reverse selection across spreads", func() bool {
+		state := r.Selection()
+		return r.CurrentPage == 1 && chapterCurrentViewName(gui.g) == "left" && gui.g.Cursor &&
+			state.Column == 1 && state.Text == "b\n界" && len(saves.snapshot()) == 1
+	})
+	original := realGUIUpdate(t, gui.g, gui.loop, "capture reading position", func() history.Position { return r.Position })
+	gui.send(t, "c", "copy from logical endpoints while the wide grapheme is off-screen")
+	wait("copy returns focus without saving again", func() bool {
+		return !r.Selecting() && !gui.g.Cursor && chapterCurrentViewName(gui.g) == "status" &&
+			r.CurrentPage == 1 && r.Position == original && len(saves.snapshot()) == 1
+	})
+	if got, want := clipboardFixtureFile(t, dir, "payload"), "\nb\n界"; got != want {
+		t.Fatalf("clipboard = %q, want %q", got, want)
+	}
 }
 
 func TestTextSelectionCrossesSpreadsInSameEventBatch(t *testing.T) {

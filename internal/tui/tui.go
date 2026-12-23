@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"image"
+	"slices"
 
 	"ader/internal/piper"
 	"ader/internal/tts"
@@ -24,6 +26,7 @@ type terminalView struct {
 	*AppPresenter
 
 	bookRevision uint64
+	copyNotice   copyNotice
 }
 
 func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, speech tts.Options) error {
@@ -135,6 +138,7 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	if err := r.readerView.Bind(r.routeBinder(g, readerRoute), reader.Actions{
 		OpenBook: r.showBookDialog, OpenChapters: r.openChapterDialog, OpenThemes: r.openThemePicker,
 		ToggleLayout: r.toggleLayout, Quit: quit, TurnPage: r.TurnPage, Selecting: r.Selecting, Select: r.SelectionInput,
+		Copy: r.copyTextSelection,
 	}); err != nil {
 		return err
 	}
@@ -155,15 +159,13 @@ func (r *terminalView) toggleLayout(*gocui.Gui, *gocui.View) error {
 }
 
 func (r *terminalView) layout(g *gocui.Gui) error {
+	return r.layoutScreen(g, true)
+}
+
+func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 	w, h := g.Size()
 	if err := r.resize(g, w, h); err != nil {
 		return err
-	}
-	if r.bookRevision != r.AppPresenter.bookRevision {
-		r.bookRevision = r.AppPresenter.bookRevision
-		if r.readerView.Graphics != nil {
-			r.readerView.Graphics.Clear()
-		}
 	}
 	theme := r.activeTheme()
 	g.FgColor, g.BgColor = theme.PageText, theme.Background
@@ -216,17 +218,31 @@ func (r *terminalView) layout(g *gocui.Gui) error {
 	if err := r.drawLibrarySort(g, theme); err != nil {
 		return err
 	}
-	if r.readerView.Graphics != nil {
-		if r.opener.Active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.HelpOpen || r.narration.Modal() {
-			placements = nil
+	if managed {
+		notice, err := r.drawCopyNotice(g, w, h)
+		if err != nil {
+			return err
 		}
-		r.readerView.Graphics.Show(r.bookPath, w, h, placements, r.Images, func(draw func()) {
-			// The queued update runs after gocui flushes this text layout.
-			g.Update(func(*gocui.Gui) error {
-				draw()
-				return nil
+		if graphics := r.readerView.Graphics; graphics != nil {
+			if r.bookRevision != r.AppPresenter.bookRevision {
+				r.bookRevision = r.AppPresenter.bookRevision
+				graphics.Clear()
+			}
+			if r.opener.Active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.HelpOpen || r.narration.Modal() {
+				placements = nil
+			} else if !notice.Empty() {
+				placements = slices.DeleteFunc(placements, func(p reader.ImagePlacement) bool {
+					return image.Rect(p.X, p.Y, p.X+p.Cols, p.Y+p.Rows).Overlaps(notice)
+				})
+			}
+			graphics.Show(r.bookPath, w, h, placements, r.Images, func(draw func()) {
+				// The queued update runs after gocui flushes this text layout.
+				g.Update(func(*gocui.Gui) error {
+					draw()
+					return nil
+				})
 			})
-		})
+		}
 	}
 	if r.bindings != nil {
 		if r.bindings.active == nil && r.stack.Top() != nil {
