@@ -10,3 +10,7 @@ Guidance for AI coding agents working on this repository.
 ## Architecture
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing the TUI layout, feature boundaries, or navigation.
+
+## Verification
+
+`TestCopyNoticeAnimation` is flaky. If it is the only failing test, report the failure and ask the user whether to rerun it. Wait for their answer before starting any run that includes it.

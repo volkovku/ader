@@ -302,6 +302,7 @@ func TestCopyNoticeLightFade(t *testing.T) {
 	}
 }
 
+// Flaky: the pseudo-terminal occasionally misses an expected animation frame.
 func TestCopyNoticeAnimation(t *testing.T) {
 	if os.Getenv(textSelectionRealGUIEnv) != "1" {
 		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
