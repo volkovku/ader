@@ -41,12 +41,9 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 				return strings.HasPrefix(highlight, selected+" ")
 			})
 		}
-		if !r.Loaded {
-			gui.send(t, chapterModalEsc, "open Navigation without a book")
-			checkSelection("Recent books is initially selected", "Recent books", 28, 9)
-			gui.send(t, chapterModalUp+"c", "skip unavailable Chapters and ignore its shortcut")
-			checkSelection("unavailable Chapters cannot be selected", "Recent books", 28, 9)
-			writeRealGUIInput(t, gui.master, strings.Repeat(chapterModalDown, 3)+chapterModalEnter, "Exit from Navigation")
+		checkExit := func(keys string) {
+			t.Helper()
+			writeRealGUIInput(t, gui.master, keys, "Exit from Navigation")
 			select {
 			case <-gui.loop.done:
 				if !errors.Is(gui.loop.err, gocui.ErrQuit) {
@@ -55,6 +52,13 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("Exit did not stop MainLoop")
 			}
+		}
+		if !r.Loaded {
+			gui.send(t, chapterModalEsc, "open Navigation without a book")
+			checkSelection("Recent books is initially selected", "Recent books", 28, 9)
+			gui.send(t, chapterModalUp+"c", "skip unavailable Chapters and ignore its shortcut")
+			checkSelection("unavailable Chapters cannot be selected", "Recent books", 28, 9)
+			checkExit(strings.Repeat(chapterModalDown, 3) + chapterModalEnter)
 			return
 		}
 		before := gui.snapshot(t, r, saves, "before opening Navigation")
@@ -71,7 +75,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			}
 			return rows
 		})
-		wantRows := []string{"", "Chapters               c", "Recent books           r", "File System            f", "Library                L", "Exit", ""}
+		wantRows := []string{"", "Chapters               c", "Recent books           r", "File System            f", "Library                L", "Exit                   q", ""}
 		if !slices.Equal(paintedRows, wantRows) {
 			t.Fatalf("painted Navigation menu rows = %q, want %q", paintedRows, wantRows)
 		}
@@ -81,7 +85,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			rows, _ := chapterPaneCellRows(gui.g, navigationmenu.Pane)
 			return rows
 		})
-		if !slices.Equal(compact, []string{"Chapters     c", "Recent books r", "File System  f", "Library      L", "Exit          "}) {
+		if !slices.Equal(compact, []string{"Chapters     c", "Recent books r", "File System  f", "Library      L", "Exit         q"}) {
 			t.Fatalf("minimum-width menu = %q", compact)
 		}
 		resizeChapterModalTerminal(t, gui, 15, 7, "undersized Navigation closes", readerRoute)
@@ -99,6 +103,9 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 		waitRealGUI(t, gui.g, gui.loop, "o reaches Chapters search", func() bool { return r.Chapters().Query == "o" })
 		gui.send(t, chapterModalEsc, "close Chapters")
 		requireChapterModalClosed(t, "Chapters returns to reader", gui.snapshot(t, r, saves, "after Chapters close"))
+		gui.send(t, "o", "reopen Navigation")
+		checkSelection("Chapters is selected before the Exit shortcut", "Chapters", 28, 9)
+		checkExit("q")
 	}, "loaded", "unloaded")
 }
 

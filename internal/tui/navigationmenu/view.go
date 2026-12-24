@@ -18,7 +18,7 @@ var entries = [...]struct {
 	RecentBooks: {"Recent books", 'r'},
 	FileSystem:  {"File System", 'f'},
 	Library:     {"Library", 'L'},
-	Exit:        {label: "Exit"},
+	Exit:        {"Exit", 'q'},
 }
 
 type NavigationMenuView struct {
@@ -45,15 +45,12 @@ func (v NavigationMenuView) Draw(g *gocui.Gui, theme ui.Theme) error {
 		fmt.Fprintln(view, " ")
 	}
 	for i, entry := range entries {
-		row := entry.label
-		if entry.shortcut != 0 {
-			row += strings.Repeat(" ", rowWidth-len(row)-1) + string(entry.shortcut)
-		}
+		row := entry.label + strings.Repeat(" ", rowWidth-len(entry.label)-1) + string(entry.shortcut)
 		item := Destination(i)
 		if item < v.Presenter.first {
 			row = ui.AnsiText(row, view.FgColor|gocui.AttrItalic)
 		} else if item == v.Presenter.selected {
-			row = ui.AnsiText(row+strings.Repeat(" ", rowWidth-len(row)), view.FgColor|gocui.AttrReverse)
+			row = ui.AnsiText(row, view.FgColor|gocui.AttrReverse)
 		}
 		fmt.Fprintln(view, strings.Repeat(" ", left)+row)
 	}
@@ -73,10 +70,11 @@ func (v NavigationMenuView) Clear(g *gocui.Gui) error { return ui.DeleteDialogPa
 // BindShortcuts uses the same keys in the reader and in the open menu.
 func BindShortcuts(bind ui.Bind, pane string, open func(*gocui.Gui, Destination) error) error {
 	for i, entry := range entries {
-		if entry.shortcut == 0 {
+		destination := Destination(i)
+		// The reader handles q separately so it can also leave text selection.
+		if destination == Exit && pane == "" {
 			continue
 		}
-		destination := Destination(i)
 		if err := bind(pane, entry.shortcut, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
 			return open(g, destination)
 		}); err != nil {

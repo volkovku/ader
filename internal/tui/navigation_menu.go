@@ -85,6 +85,9 @@ func (r *terminalView) openNavigation(g *gocui.Gui, view *gocui.View) error {
 
 func (r *terminalView) bindNavigation(g *gocui.Gui) error {
 	open := func(g *gocui.Gui, destination navigationmenu.Destination) error {
+		if destination == navigationmenu.Exit {
+			return quit(g, nil)
+		}
 		if r.Selecting() && destination == navigationmenu.Chapters {
 			return r.copyTextSelection(g, nil)
 		}
