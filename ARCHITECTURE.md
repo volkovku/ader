@@ -86,6 +86,8 @@ Preserve compatibility with existing CLI options, shortcuts, and saved data form
 
 ## Verification
 
+For book imports, test the applicable paths through `bookfile.Open` and `bookfile.OpenLocation`, including ZIP and 7z members selected through INPX. Trace size checks from the archive directory through decompression and buffering to the format decoder. For each limit, verify the boundary and the first rejected size. Check declared sizes before allocation and bound actual reads even when metadata is inaccurate. Verify that errors identify the volume and member. See [TestMOBIArchiveSize](internal/library/inpx_mobi_test.go) for an oversized member test that uses a small fixture.
+
 Run the full suite with `go test ./...`. Exercise Presenter behavior and stack transitions without a terminal, and use pseudo-terminal integration tests for rendering, focus, and keybinding handoff. Cover nested return, tab state restoration, resize, and failure paths when changing the routes involved.
 
 For changes to Unicode dialog titles or frame widths, check the rendered terminal alongside the gocui cell buffer. In an 80×24 tmux pane, launch Ader with `-dir` pointing to each of two temporary directories named `$'Cafe\u0301'` and `$'Cafe\u0301\u0338'`. Open File System with `f` and inspect `tmux capture-pane -pN`. The top-right corner must occupy column 80 in both cases. Verify that the displayed title fits and that a book opens from the original directory. See [the File System title test](internal/tui/book_destinations_realgui_linux_test.go) for the corresponding buffer checks.
