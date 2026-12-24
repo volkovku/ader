@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"ader/internal/library"
 
@@ -42,7 +41,7 @@ func TestTC03_LibraryResultScrollRealGUICells(t *testing.T) {
 }
 
 // libraryResultScrollPTYASCIIClipBeforeScrollbar reports whether output contains
-// the ASCII clipping marker immediately before a scrollbar glyph with only SGR
+// the ASCII clipping marker before a one-cell margin and ASCII thumb with only SGR
 // transitions allowed in between.
 func libraryResultScrollPTYASCIIClipBeforeScrollbar(output []byte) bool {
 	const marker = "..."
@@ -51,7 +50,16 @@ func libraryResultScrollPTYASCIIClipBeforeScrollbar(output []byte) bool {
 			continue
 		}
 		cursor := index + len(marker)
-		for cursor+1 < len(output) && output[cursor] == 0x1b {
+		margin := false
+		for cursor+1 < len(output) {
+			if output[cursor] == ' ' && !margin {
+				margin = true
+				cursor++
+				continue
+			}
+			if output[cursor] != 0x1b {
+				break
+			}
 			if output[cursor+1] == '[' {
 				end := cursor + 2
 				for end < len(output) && (output[end] < 0x40 || output[end] > 0x7e) {
@@ -75,8 +83,7 @@ func libraryResultScrollPTYASCIIClipBeforeScrollbar(output []byte) bool {
 		if cursor >= len(output) {
 			continue
 		}
-		ch, _ := utf8.DecodeRune(output[cursor:])
-		if ch == '▓' || ch == '░' {
+		if margin && output[cursor] == '#' {
 			return true
 		}
 	}
@@ -89,7 +96,7 @@ func requireLibraryResultScrollPTYASCIIClip(t *testing.T, emitted []byte) {
 		return
 	}
 	tailStart := max(0, len(emitted)-1024)
-	t.Fatalf("ambiguous PTY output did not emit ASCII ... immediately before a scrollbar (only SGR transitions allowed between); tail=%q",
+	t.Fatalf("ambiguous PTY output did not emit ASCII ... before a margin and ASCII thumb; tail=%q",
 		emitted[tailStart:])
 }
 
@@ -476,12 +483,24 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 
 	type ambiguousSnapshot struct {
 		pane          libraryMatchPaneSample
+		border        []termbox.Cell
 		top, selected int
 	}
 	sample := func() ambiguousSnapshot {
 		return realGUIUpdate(t, g, loop, "ambiguous scroll sample", func() ambiguousSnapshot {
+			_, y, right, _, err := g.ViewPosition(LibraryResultsView)
+			if err != nil {
+				return ambiguousSnapshot{}
+			}
+			width, _ := termbox.Size()
+			pane := sampleLibraryMatchPane(g)
+			border := make([]termbox.Cell, len(pane.rows))
+			for row := range border {
+				border[row] = termbox.CellBuffer()[(y+1+row)*width+right]
+			}
 			return ambiguousSnapshot{
-				pane:     sampleLibraryMatchPane(g),
+				border:   border,
+				pane:     pane,
 				top:      screen.Selection.Top,
 				selected: screen.Selection.Selected,
 			}
@@ -522,25 +541,15 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 		t.Fatalf("ambiguous selected index %d top %d maps to row %d outside %d visible rows",
 			snap.selected, snap.top, selectedRow, visibleRows)
 	}
-	bar := libraryCountExpectedScrollbar(visibleRows, snap.top, len(screen.Results.Books))
-	if len(bar) != visibleRows {
-		t.Fatalf("ambiguous fixture count=%d rows=%d produced no vertical scrollbar", len(screen.Results.Books), visibleRows)
-	}
-	normalFG := termbox.Attribute(theme.FooterText)
-	background := termbox.Attribute(theme.FooterBackground)
+	wantBorder := []rune("░#")
 	for rowIndex, row := range snap.pane.rows {
-		if len(row) != contentWidth+2 {
-			t.Fatalf("ambiguous row %d has %d cells, want %d", rowIndex, len(row), contentWidth+2)
+		if len(row) != contentWidth+2 || row[len(row)-1].ch != ' ' {
+			t.Fatalf("ambiguous row %d has no right margin: %+v", rowIndex, row)
 		}
-		wantBar, _ := utf8.DecodeRuneInString(bar[rowIndex])
-		scrollCell := row[len(row)-1]
-		if scrollCell.ch != wantBar {
-			t.Errorf("ambiguous row %d last column rune = %q, want scrollbar %q", rowIndex, scrollCell.ch, wantBar)
-		}
-		if libraryMatchPaneBaseFG(scrollCell.fg) != normalFG || scrollCell.bg != background ||
-			scrollCell.fg&termbox.AttrReverse != 0 {
-			t.Errorf("ambiguous row %d scrollbar style = %+v, want normal fg=%d bg=%d without reverse",
-				rowIndex, scrollCell, normalFG, background)
+		scrollCell := snap.border[rowIndex]
+		if scrollCell.Ch != wantBorder[rowIndex] || scrollCell.Fg != termbox.Attribute(theme.FocusColor) ||
+			scrollCell.Bg != termbox.Attribute(theme.FooterBackground) {
+			t.Errorf("ambiguous row %d right border = %+v, want %q in frame colors", rowIndex, scrollCell, wantBorder[rowIndex])
 		}
 		if body := scrollTerminalBodyText(row, 1+scrollTestPrefixWidth, bodyWidth); strings.ContainsRune(body, '…') {
 			t.Errorf("ambiguous row %d body %q emitted single-glyph ellipsis", rowIndex, body)
@@ -563,6 +572,6 @@ func testLibraryResultScrollRealGUIAmbiguousPTY(t *testing.T) {
 	if selectedCells[len(selectedCells)-2].ch != '.' ||
 		selectedCells[len(selectedCells)-3].ch != '.' ||
 		selectedCells[len(selectedCells)-4].ch != '.' {
-		t.Errorf("ambiguous selected row does not place ASCII ... immediately before last-column scrollbar: body=%q", body)
+		t.Errorf("ambiguous selected row does not place ASCII ... before the right margin: body=%q", body)
 	}
 }

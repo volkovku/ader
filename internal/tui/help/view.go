@@ -38,6 +38,7 @@ type HelpContentLayout struct {
 func ChapterHelpLayout(searching bool, width int) HelpContentLayout {
 	layout := HelpContentLayout{Title: "Chapters", Keys: []string{
 		"↑ / ↓        Select chapter",
+		"PgUp / PgDn  Move by a page",
 		"Enter        Go to chapter",
 		"/            Search chapters",
 		"n / N        Next / previous match",
@@ -45,6 +46,8 @@ func ChapterHelpLayout(searching bool, width int) HelpContentLayout {
 	}}
 	compactKeys := []string{
 		"↑↓ Sel",
+		"PgUp ↑",
+		"PgDn ↓",
 		"↵ Jump",
 		"/ Find",
 		"n Next",
@@ -100,7 +103,7 @@ func (c Context) Layout(width int) HelpContentLayout {
 		case bookdialog.LibraryDialog:
 			keys = []string{"↑ / ↓        Select library", "Enter        Open catalog"}
 		}
-		return HelpContentLayout{Title: c.Destination.Title(), Keys: append(keys, "Esc          Close"), Inner: width - 4}
+		return HelpContentLayout{Title: c.Destination.Title(), Keys: append(keys, "PgUp / PgDn  Move by a page", "Esc          Close"), Inner: width - 4}
 	}
 	var keys []string
 	if c.Loaded {
@@ -164,7 +167,8 @@ func (v HelpView) Draw(g *gocui.Gui, theme ui.Theme, r *HelpPresenter, context C
 	if visible < len(rows) {
 		footer += " ↑ / ↓ Scroll "
 	}
-	view, err := ui.DialogPane(g, HelpPane, "[Help · "+title+"]", footer,
+	viewport := ui.VerticalViewport{Rows: visible, Top: r.HelpTop, Count: len(rows)}
+	view, err := ui.DialogPane(g, HelpPane, "[Help · "+title+"]", viewport.Footer(footer, width-2),
 		(w-width)/2, (h-height)/2, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
 		return err

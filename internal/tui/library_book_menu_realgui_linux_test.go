@@ -767,6 +767,9 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	smallSnap := realGUIUpdate(t, g, loop, "small menu snapshot", func() realGUIBookMenuSnapshot {
 		return snapshotRealGUIBookMenu(&r, g)
 	})
+	if !strings.HasSuffix(smallSnap.menuFrameBuffer, "↑╯") {
+		t.Fatalf("scrolled menu frame = %q, want up arrow", smallSnap.menuFrameBuffer)
+	}
 	if smallSnap.menuSelected != len(wantDestinations) || smallSnap.menuTop != 1 {
 		t.Fatalf("small menu selection = selected %d top %d, want selected %d top 1",
 			smallSnap.menuSelected, smallSnap.menuTop, len(wantDestinations))

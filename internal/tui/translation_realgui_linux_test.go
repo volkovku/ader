@@ -372,7 +372,7 @@ func TestTranslationFooterInEastAsianWidthMode(t *testing.T) {
 		}
 		return footer.String()
 	})
-	if want := "╰ Esc ^v Pg^v <> ╯"; got != want {
+	if want := "╰ Esc ^v Pg^v <>v╯"; got != want {
 		t.Fatalf("footer = %q, want %q", got, want)
 	}
 }
@@ -464,13 +464,13 @@ func TestTranslationViewportAtMinimumSize(t *testing.T) {
 		top, bottom := frameRow(1), frameRow(6)
 		wide := frameRow(3)
 		blank := "│" + strings.Repeat(" ", 16) + "│"
-		return checkScrollbar("│▓▓░░│") && translationOrigin(gui.g) == 0 &&
+		return strings.HasSuffix(frame(), "↓╯") && checkScrollbar("│▓▓░░│") && translationOrigin(gui.g) == 0 &&
 			realGUICellsText(top) == blank && realGUICellsText(bottom) == blank &&
 			wide[1].ch == ' ' && wide[2].ch == '界' && wide[16].ch == ' '
 	})
 	gui.send(t, chapterModalPgDn, "move the scrollbar to the bottom")
 	wait("the thumb reaches the bottom beside the final row", func() bool {
-		return checkScrollbar("│░░▓▓│") && strings.Contains(row(3), "Last")
+		return strings.HasSuffix(frame(), "↑╯") && checkScrollbar("│░░▓▓│") && strings.Contains(row(3), "Last")
 	})
 	gui.send(t, chapterModalPgUp, "return to the top before resizing")
 	wait("the thumb returns to the top", func() bool { return checkScrollbar("│▓▓░░│") })
@@ -480,7 +480,7 @@ func TestTranslationViewportAtMinimumSize(t *testing.T) {
 	})
 	gui.send(t, chapterModalDown, "bring the overlong row into the one-row viewport")
 	wait("Down exposes the long word and horizontal keys", func() bool {
-		return translationOrigin(gui.g) == 1 && strings.Contains(frame(), "←→")
+		return translationOrigin(gui.g) == 1 && strings.Contains(frame(), "←→") && strings.HasSuffix(frame(), "↑↓╯")
 	})
 	gui.send(t, chapterModalRight, "pan one cell over the edge of a wide glyph")
 	wait("wide glyphs are clipped before they can overwrite the frame", func() bool {

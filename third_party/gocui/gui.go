@@ -415,11 +415,16 @@ func (g *Gui) handleEvent(ev *termbox.Event) error {
 	switch ev.Type {
 	case termbox.EventKey, termbox.EventMouse:
 		return g.onKey(ev)
+	case termbox.EventResize:
+		// Refresh dimensions, focus and bindings before dispatching queued input.
+		// SetManager also queues a synthetic resize without dimensions.
+		if ev.Width > 0 && ev.Height > 0 && (ev.Width != g.maxX || ev.Height != g.maxY) {
+			return g.flush()
+		}
 	case termbox.EventError:
 		return ev.Err
-	default:
-		return nil
 	}
+	return nil
 }
 
 // flush updates the gui, re-drawing frames and buffers.

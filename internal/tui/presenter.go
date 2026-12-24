@@ -221,10 +221,11 @@ func (r *AppPresenter) Books() BookDialogState {
 
 // BookDialog opens or interacts with Recent books, File System, or Library.
 func (r *AppPresenter) BookDialog(action BookDialogAction) error {
-	return r.bookDialogInput(action, r.post)
+	rows := (bookdialog.BookDialogView{}).Rows(r.Height, r.opener.Message())
+	return r.bookDialogInput(action, r.post, rows)
 }
 
-func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(func())) error {
+func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(func()), rows int) error {
 	d := &r.opener
 	if r.navigationMenu() != nil || r.libraryScreen != nil || d.LibraryAdd != nil || r.chapterModal != nil ||
 		r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.Selecting() || r.narration.Modal() {
@@ -242,6 +243,7 @@ func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(fun
 		return nil
 	}
 	return d.Input(action, bookdialog.Actions{
+		Rows:             rows,
 		WorkingDirectory: r.workingDir,
 		Close:            r.dismissBookDialog,
 		OpenBook:         r.loadBook,
@@ -271,10 +273,18 @@ func (r *AppPresenter) Chapter(action ChapterAction, character rune) error {
 		r.chapterModal.Move(r.chapters, -1)
 	case NextChapter:
 		r.chapterModal.Move(r.chapters, 1)
+	case PreviousChapterPage, NextChapterPage:
+		r.pageChapters(action, r.Width, r.Height)
 	case SelectChapter:
-		return r.confirmChapter()
+		if err := r.confirmChapter(); err != nil {
+			return err
+		}
 	case EditChapterQuery, DeleteChapterQueryCharacter:
 		r.chapterModal.EditQuery(r.chapters, character, action == DeleteChapterQueryCharacter)
+	}
+	// A later key in the same event batch must see the intervening scroll.
+	if r.chapterModal != nil {
+		r.chapterModal.Fit(len(r.chapters), r.chapterRows(r.Width, r.Height))
 	}
 	return nil
 }

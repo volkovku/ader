@@ -12,6 +12,21 @@ type OpenList struct {
 	Selected, Top int
 }
 
+// Fit keeps the selection visible and fills the last viewport when possible.
+func (list *OpenList) Fit(count, rows int) {
+	list.Selected = max(0, min(list.Selected, count-1))
+	if rows > 0 {
+		list.Top = max(0, min(list.Top, list.Selected, count-rows), list.Selected-rows+1)
+	}
+}
+
+func (list *OpenList) MovePage(count, rows, direction int) {
+	list.Fit(count, rows)
+	list.Selected += direction * rows
+	list.Top += direction * rows
+	list.Fit(count, rows)
+}
+
 func DialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg, focus gocui.Attribute) (*gocui.View, error) {
 	return InsetDialogPane(g, name, title, footer, x, y, w, h, fg, bg, focus, 0, nil)
 }
@@ -47,9 +62,10 @@ func InsetDialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, f
 		middle.WriteString(right)
 		middle.WriteByte('\n')
 	}
-	footer = runewidth.Truncate(footer, w-2, "")
-	remaining := w - 2 - runewidth.StringWidth(footer)
-	bottom := "╰" + footer + strings.Repeat("─", remaining) + "╯"
+	// Frame glyphs occupy one gocui cell each, including the horizontal rule.
+	footerRunes := []rune(footer)
+	footerRunes = footerRunes[:min(len(footerRunes), w-2)]
+	bottom := "╰" + string(footerRunes) + strings.Repeat("─", w-2-len(footerRunes)) + "╯"
 	fmt.Fprint(frame, top+middle.String()+bottom)
 	if _, err := g.SetViewOnTop(frameName); err != nil {
 		return nil, err
@@ -62,6 +78,51 @@ func InsetDialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, f
 	v.FgColor, v.BgColor = fg, bg
 	v.Clear()
 	return g.SetViewOnTop(name)
+}
+
+// VerticalViewport describes the visible part of a scrollable dialog.
+type VerticalViewport struct {
+	Rows, Top, Count int
+}
+
+// Indicators show which directions have more content, even when the thumb
+// occupies the whole track in a one-row viewport.
+func (v VerticalViewport) Indicators() string {
+	if v.Rows <= 0 || v.Count <= v.Rows {
+		return ""
+	}
+	up, down := "↑", "↓"
+	if PaneTextWidth(up+down) > 2 {
+		up, down = "^", "v"
+	}
+	if v.Top <= 0 {
+		return down
+	}
+	if v.Top+v.Rows >= v.Count {
+		return up
+	}
+	return up + down
+}
+
+// Footer reserves the right edge of the bottom border for the indicators.
+func (v VerticalViewport) Footer(label string, columns int) string {
+	arrows := v.Indicators()
+	if arrows == "" {
+		return label
+	}
+	room := max(0, columns-PaneTextWidth(arrows))
+	if PaneTextWidth(label) > room {
+		label = strings.TrimRight(label, " ")
+	}
+	if PaneTextWidth(label) > room {
+		label = strings.TrimLeft(label, " ")
+	}
+	label = TruncatePaneText(label, room, "")
+	return label + strings.Repeat("─", room-PaneTextWidth(label)) + arrows
+}
+
+func (v VerticalViewport) Scrollbar() []string {
+	return VerticalScrollbar(v.Rows, v.Top, v.Count)
 }
 
 // VerticalScrollbar returns a track and thumb for a viewport of the given height.

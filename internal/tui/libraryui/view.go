@@ -258,8 +258,20 @@ func LibraryResultsFooter(s *LibrarySearchPresenter) string {
 func DrawLibraryResultsPane(g *gocui.Gui, theme ui.Theme, s *LibrarySearchPresenter, x, y, width, height int) error {
 	title := LibraryResultsTitle(s, width-2)
 	footer := LibraryResultsFooter(s)
-	view, err := ui.DialogPane(g, LibraryResultsView, title, footer, x, y, width, height,
-		theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	visible, errorText := libraryResultRows(s, height-2)
+	scroll := ui.VerticalViewport{Rows: visible, Count: s.ResultCount()}
+	var bar []string
+	if visible > 0 {
+		viewport := s.Selection
+		viewport.Fit(s.ResultCount(), visible)
+		s.Selection.Top = viewport.Top
+		scroll.Top = viewport.Top
+		if errorText == "" {
+			bar = scroll.Scrollbar()
+		}
+	}
+	view, err := ui.InsetDialogPane(g, LibraryResultsView, title, scroll.Footer(footer, width-2), x, y, width, height,
+		theme.FooterText, theme.FooterBackground, theme.FocusColor, 0, bar)
 	if err != nil {
 		return err
 	}
@@ -268,7 +280,7 @@ func DrawLibraryResultsPane(g *gocui.Gui, theme ui.Theme, s *LibrarySearchPresen
 		return err
 	}
 	frame.ClipWideUnderlay = true
-	DrawLibraryResults(view, s, theme.FocusColor)
+	drawLibraryResults(view, s, theme.FocusColor, visible, errorText)
 	return nil
 }
 
@@ -335,37 +347,25 @@ func DrawLibraryResultsScrollbar(rows, top, count int) []string {
 	return ui.VerticalScrollbar(rows, top, count)
 }
 
-func LibraryStyledCellCount(text string) int {
-	cells := 0
-	for i := 0; i < len(text); {
-		if text[i] == '\x1b' && i+1 < len(text) && text[i+1] == '[' {
-			end := i + 2
-			for end < len(text) && text[end] != 'm' {
-				end++
-			}
-			if end < len(text) {
-				i = end + 1
-				continue
-			}
-		}
-		_, size := utf8.DecodeRuneInString(text[i:])
-		cells++
-		i += size
+func libraryResultRows(s *LibrarySearchPresenter, rows int) (int, string) {
+	if s.Loading != nil || s.Pending {
+		return 0, ""
 	}
-	return cells
+	var message string
+	if s.IndexErr != nil {
+		message = s.IndexErr.Error()
+	} else if s.Results.Err != nil {
+		message = s.Results.Err.Error()
+	} else if s.OpenErr != nil {
+		message = s.OpenErr.Error()
+	}
+	if message != "" {
+		rows--
+	}
+	return min(s.ResultCount(), max(0, rows)), message
 }
 
-func LibraryScrollbarRow(line, cell string, columns int, fg gocui.Attribute) string {
-	if cell == "" {
-		return line
-	}
-	if pad := columns - 1 - LibraryStyledCellCount(line); pad > 0 {
-		line += strings.Repeat(" ", pad)
-	}
-	return line + fmt.Sprintf("\x1b[0m\x1b[38;5;%dm%s\x1b[0m", int(fg)-1, cell)
-}
-
-func DrawLibraryResults(view *gocui.View, s *LibrarySearchPresenter, accent gocui.Attribute) {
+func drawLibraryResults(view *gocui.View, s *LibrarySearchPresenter, accent gocui.Attribute, visible int, errorText string) {
 	columns, rows := view.Size()
 	if columns <= 0 || rows <= 0 {
 		s.StopResultScroll()
@@ -384,32 +384,14 @@ func DrawLibraryResults(view *gocui.View, s *LibrarySearchPresenter, accent gocu
 	}
 	contentWidth := max(0, columns-2)
 	var lines []string
-	errorText := ""
-	if s.IndexErr != nil {
-		errorText = s.IndexErr.Error()
-	} else if s.Results.Err != nil {
-		errorText = s.Results.Err.Error()
-	} else if s.OpenErr != nil {
-		errorText = s.OpenErr.Error()
-	}
 	count := s.ResultCount()
 	scrollKept := false
 	switch {
 	case s.Pending:
 		lines = append(lines, LibraryDisplayRow("Searching…", contentWidth, false, view.FgColor))
 	case count > 0:
-		listRows := rows
-		if errorText != "" && listRows > 0 {
-			listRows--
-		}
-		visible := min(count, listRows)
 		if visible > 0 {
-			selected := max(0, min(s.Selection.Selected, count-1))
-			maxTop := max(0, count-visible)
-			top := max(0, min(s.Selection.Top, selected, maxTop))
-			top = max(top, selected-visible+1)
-			top = max(0, min(top, maxTop))
-			s.Selection.Top = top
+			top := s.Selection.Top
 			bodyWidth, _ := LibraryBookBodyWidth(contentWidth)
 			if bodyWidth < 0 {
 				bodyWidth = 0
@@ -440,14 +422,6 @@ func DrawLibraryResults(view *gocui.View, s *LibrarySearchPresenter, accent gocu
 				} else {
 					label := bookdialog.DisplayOpenText(s.Results.Names[index])
 					lines = append(lines, LibraryDisplayRow(label, contentWidth, selectedRow, view.FgColor))
-				}
-			}
-			if errorText == "" && count > visible {
-				bar := DrawLibraryResultsScrollbar(visible, top, count)
-				for row := 0; row < visible; row++ {
-					if row < len(lines) && row < len(bar) {
-						lines[row] = LibraryScrollbarRow(lines[row], bar[row], columns, view.FgColor)
-					}
 				}
 			}
 		}

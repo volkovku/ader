@@ -101,16 +101,7 @@ func (v LibraryBookMenuView) Draw(g *gocui.Gui, theme ui.Theme, s *LibrarySearch
 		height = min(h, height+1)
 	}
 	x, y := (w-width)/2, (h-height)/2
-	view, err := ui.DialogPane(g, LibraryBookMenuPane, "[Book actions]", " Enter Select  Esc Cancel ",
-		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
-	if err != nil {
-		return err
-	}
-	if frame, frameErr := g.View(LibraryBookMenuPane + "-frame"); frameErr == nil {
-		frame.ClipWideUnderlay = true
-	}
-	view.Editable = false
-	columns, rows := view.Size()
+	columns, rows := width-2, height-2
 	if diagnostic != "" {
 		rows--
 	}
@@ -132,6 +123,16 @@ func (v LibraryBookMenuView) Draw(g *gocui.Gui, theme ui.Theme, s *LibrarySearch
 	} else {
 		menu.Selection.Top = 0
 	}
+	viewport := ui.VerticalViewport{Rows: visible, Top: menu.Selection.Top, Count: len(menu.Destinations)}
+	view, err := ui.DialogPane(g, LibraryBookMenuPane, "[Book actions]", viewport.Footer(" Enter Select  Esc Cancel ", columns),
+		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	if err != nil {
+		return err
+	}
+	if frame, frameErr := g.View(LibraryBookMenuPane + "-frame"); frameErr == nil {
+		frame.ClipWideUnderlay = true
+	}
+	view.Editable = false
 	writeRow := func(text string, selected bool) {
 		line := runewidth.Truncate(text, max(0, columns), "…")
 		if selected {

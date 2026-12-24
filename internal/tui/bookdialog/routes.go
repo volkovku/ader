@@ -123,6 +123,7 @@ func moveSelection(list *ui.OpenList, count, step int) {
 }
 
 type Actions struct {
+	Rows             int
 	WorkingDirectory string
 	Close            func()
 	OpenBook         func(book.Location) error
@@ -133,12 +134,23 @@ func (d *BookDialogPresenter) Input(action Action, effects Actions) error {
 	switch action {
 	case DismissBookDialog:
 		effects.Close()
-	case NextBook, PreviousBook:
+	case NextBook, PreviousBook, NextBookPage, PreviousBookPage:
 		step := 1
-		if action == PreviousBook {
+		if action == PreviousBook || action == PreviousBookPage {
 			step = -1
 		}
-		d.Move(step)
+		rows := effects.Rows
+		if d.Message() != "" {
+			rows++
+		}
+		list, count := d.List()
+		if action == NextBookPage || action == PreviousBookPage {
+			list.MovePage(count, effects.Rows, step)
+			d.SetMessage("")
+		} else {
+			d.Move(step)
+		}
+		list.Fit(count, rows)
 	default:
 		return d.presenter(d.Destination).input(action, effects)
 	}

@@ -20,7 +20,9 @@ func (r *terminalView) bindBookDialog(g *gocui.Gui) error {
 		case SelectBook:
 			return r.selectBook(g)
 		default:
-			return r.BookDialog(action)
+			_, height := g.Size()
+			rows := (bookdialog.BookDialogView{}).Rows(height, r.opener.Message())
+			return r.bookDialogInput(action, r.post, rows)
 		}
 	}
 	register := func(g *gocui.Gui) error {

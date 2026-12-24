@@ -26,7 +26,11 @@ func (v ThemePickerView) Draw(g *gocui.Gui, theme ui.Theme, list *ThemePickerPre
 	if list.SaveFailed {
 		title += " Unable to save theme"
 	}
-	view, err := ui.DialogPane(g, ThemePickerPane, title, " Enter Apply  Esc Cancel ",
+	rows, labelWidth := height-4, width-4
+	list.Top = min(list.Top, list.Selected, len(ui.Themes)-rows)
+	list.Top = max(list.Top, list.Selected-rows+1)
+	viewport := ui.VerticalViewport{Rows: rows, Top: list.Top, Count: len(ui.Themes)}
+	view, err := ui.DialogPane(g, ThemePickerPane, title, viewport.Footer(" Enter Apply  Esc Cancel ", width-2),
 		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
 		return err
@@ -35,9 +39,6 @@ func (v ThemePickerView) Draw(g *gocui.Gui, theme ui.Theme, list *ThemePickerPre
 		return err
 	}
 
-	rows, labelWidth := height-4, width-4
-	list.Top = min(list.Top, list.Selected, len(ui.Themes)-rows)
-	list.Top = max(list.Top, list.Selected-rows+1)
 	fmt.Fprintln(view, " ")
 	for i := list.Top; i < list.Top+rows; i++ {
 		label := runewidth.Truncate(ui.Themes[i].Name, labelWidth, "…")

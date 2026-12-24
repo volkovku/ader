@@ -69,12 +69,13 @@ func (v TranslationView) Draw(g *gocui.Gui, theme ui.Theme, p *TranslationPresen
 	top = min(top, max(0, len(rows)-visible))
 	pan := panLimit(rows, columns, visible, top)
 	left = min(left, pan)
+	viewport := ui.VerticalViewport{Rows: visible, Top: top, Count: len(rows)}
 	if !state.Loading && state.Err == nil {
-		footer = translationFooter(frameColumns, len(rows) > visible, pan > 0)
+		footer = translationFooter(frameColumns-ui.PaneTextWidth(viewport.Indicators()), len(rows) > visible, pan > 0)
 	}
-	view, err := ui.InsetDialogPane(g, TranslationPane, title, footer,
+	view, err := ui.InsetDialogPane(g, TranslationPane, title, viewport.Footer(footer, frameColumns),
 		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor,
-		padding, ui.VerticalScrollbar(visible, top, len(rows)))
+		padding, viewport.Scrollbar())
 	if err != nil {
 		return err
 	}

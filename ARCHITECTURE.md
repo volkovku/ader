@@ -47,6 +47,18 @@ The reader opens the navigation menu with `o` or `Esc`. The reader and menu shar
 
 `Esc` restores the parent route’s interaction state and focus. From Library, a catalog opens as a child route, and the catalog can open an author or series group. Closing the group restores the catalog query, selection, vertical scroll, and focus. Closing the catalog restores the selected library and list scroll. Switching catalog tabs preserves each tab’s state at the same stack level.
 
+## Scrollable dialog lists
+
+Chapters, Recent books, File System, and the registered Library list share the viewport rules in [OpenList](internal/tui/ui/dialog.go). The active View measures the current terminal and reserves space for the frame, padding, and any prompt, diagnostic, or preview. Measure again for each page key so consecutive inputs use the current layout even before the next redraw.
+
+The Presenter owns the selection and the first visible index, `Top`. Up and Down move one item. PgUp and PgDn shift both indices by the visible list height. Clamp the selection to the available items and `Top` to the range from zero to the item count minus the visible rows, with zero as the floor. Adjust `Top` to keep the selection visible. Fit the viewport before painting and use the same `Top` for the rows and scrollbar. When a catalog covers the Library list, fit a copy for the background so the saved position survives until the list resumes.
+
+Use `ui.InsetDialogPane` with `ui.VerticalScrollbar` to place the track on the right border beside the list rows. Leave the border plain when all items fit. The frame uses the same colors and single-cell fallback as Translation. Library catalog results use the same right border for books, names and groups. Keep the one-cell right margin inside the frame and calculate the scrollbar from the displayed results and their fitted `Top`. The book dialogs reserve one cell of padding on each side and one list row for a diagnostic when present. Chapters fits the theme padding around the list, reserves a prompt row, and shows the preview when space permits. While editing the search pattern, paging leaves the selection and query intact.
+
+Use `ui.VerticalViewport` for direction indicators on every vertically scrollable dialog. Show ↓ when there are rows below, ↑ when there are rows above, and ↑↓ when both directions are available. Hide the indicators when all rows fit. Use the actual viewport bounds, since the thumb can fill a one-row track. Reserve the right end of the bottom border for the indicators. Chapters uses the right end of its search and message row. Use ^ and v when the terminal counts arrows as wide. Recalculate after scrolling and resizing.
+
+Check the frame and page movement in a pseudo-terminal at 80×24 and 8×7. With default padding the book lists have 14 and 3 rows respectively. Chapters has 3 rows with the preview at 80×24 and 1 row with extra space above the prompt at 8×7. Verify that the thumb stays beside the rows after a resize and that an ambiguous-width glyph uses its ASCII fallback in East Asian width mode.
+
 ## State, background work, and errors
 
 Suspending a screen preserves the state needed to return to it. Background search and playback follow the lifetime of the Presenter that owns them. Deliver worker completions on the UI event loop. Guard against stale completions and cancel or detach route-owned work on permanent exit. A search or sort result can update its owning suspended tab without changing the active route.

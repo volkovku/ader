@@ -124,9 +124,6 @@ func requireLibraryRatingRow(
 	width int,
 	selected bool,
 	theme Theme,
-	scrollbarRune rune,
-	hasScrollbar bool,
-	columns int,
 	description string,
 ) {
 	t.Helper()
@@ -134,29 +131,11 @@ func requireLibraryRatingRow(
 	normal := libraryCountAttrIndex(theme.FooterText)
 	background := libraryCountAttrIndex(theme.FooterBackground)
 
-	if hasScrollbar {
-		if len(actual) != columns {
-			t.Fatalf("%s rendered %d cells, want %d with scrollbar", description, len(actual), columns)
-		}
-		if len(expected) > columns-1 {
-			t.Fatalf("%s expected row has %d cells, exceeding %d content columns", description, len(expected), columns-1)
-		}
-		for column := range expected {
-			requireLibraryRatingStyledCell(t, actual[column], expected[column], column, description)
-		}
-		for column := len(expected); column < columns-1; column++ {
-			want := libraryCountStyledCell{ch: ' ', fg: normal, bg: background}
-			requireLibraryRatingStyledCell(t, actual[column], want, column, description)
-		}
-		wantBar := libraryCountStyledCell{ch: scrollbarRune, fg: normal, bg: background}
-		requireLibraryRatingStyledCell(t, actual[columns-1], wantBar, columns-1, description+" scrollbar")
-	} else {
-		if len(actual) != len(expected) {
-			t.Fatalf("%s rendered %d cells, want %d: %+v", description, len(actual), len(expected), actual)
-		}
-		for column := range expected {
-			requireLibraryRatingStyledCell(t, actual[column], expected[column], column, description)
-		}
+	if len(actual) != len(expected) {
+		t.Fatalf("%s rendered %d cells, want %d: %+v", description, len(actual), len(expected), actual)
+	}
+	for column := range expected {
+		requireLibraryRatingStyledCell(t, actual[column], expected[column], column, description)
 	}
 
 	if len(actual) == 0 {
@@ -202,14 +181,7 @@ func requireLibraryRatingRow(
 		}
 	}
 
-	contentLen := len(expected)
-	if hasScrollbar {
-		contentLen = columns - 1
-	}
-	if len(actual) < contentLen {
-		t.Fatalf("%s rendered %d cells, want at least %d content cells", description, len(actual), contentLen)
-	}
-	for column := 1; column < contentLen; column++ {
+	for column := 1; column < len(actual); column++ {
 		if actual[column].reverse != selected {
 			t.Errorf("%s column %d reverse = %t, want %t: %+v",
 				description, column, actual[column].reverse, selected, actual[column])
@@ -330,7 +302,7 @@ func TestTC04_LibraryBookResultRowRendersRatingsAndStyles(t *testing.T) {
 					t.Fatalf("%s missing rating fixture mapping", location)
 				}
 				requireLibraryRatingRow(t, rendered[rowIndex], labels[rowIndex], rating.present, rating.score,
-					contentWidth, rowIndex == 0, theme, 0, false, contentWidth+2, location)
+					contentWidth, rowIndex == 0, theme, location)
 				if rowIndex != 0 {
 					for column, cell := range rendered[rowIndex] {
 						if cell.reverse {
@@ -442,15 +414,10 @@ func TestTC05_LibraryBookResultRowRatingWidthsSelectionAndLeaks(t *testing.T) {
 			if len(rendered) != rows {
 				t.Fatalf("rendered %d rows, want %d", len(rendered), rows)
 			}
-			bar := DrawLibraryResultsScrollbar(rows, 0, len(entries))
-			if len(bar) != rows {
-				t.Fatalf("expected scrollbar rows = %d, want %d", len(bar), rows)
+			if got := libraryCountRenderedScrollbar(t, g, columns, rows); got != "▓▓░" {
+				t.Errorf("scrollbar on frame = %q, want ▓▓░", got)
 			}
 			for rowIndex := 0; rowIndex < rows; rowIndex++ {
-				barRunes := []rune(bar[rowIndex])
-				if len(barRunes) != 1 {
-					t.Fatalf("scrollbar row %d = %q, want one rune", rowIndex, bar[rowIndex])
-				}
 				present := true
 				score := uint8(5)
 				if rowIndex == 1 {
@@ -461,7 +428,7 @@ func TestTC05_LibraryBookResultRowRatingWidthsSelectionAndLeaks(t *testing.T) {
 				}
 				entry := entries[rowIndex]
 				requireLibraryRatingRow(t, rendered[rowIndex], labels[rowIndex], present, score,
-					tc.width, rowIndex == 0, theme, barRunes[0], true, columns,
+					tc.width, rowIndex == 0, theme,
 					fmt.Sprintf("%s row %d %q", tc.name, rowIndex, entry.Metadata.Title))
 				if rowIndex == 1 {
 					for column, cell := range rendered[rowIndex] {
@@ -474,7 +441,7 @@ func TestTC05_LibraryBookResultRowRatingWidthsSelectionAndLeaks(t *testing.T) {
 
 			mainRow := rendered[0]
 			followingRow := rendered[1]
-			for column, cell := range followingRow[:columns-1] {
+			for column, cell := range followingRow {
 				if cell.fg != normal && cell.fg != accent && cell.fg != scrollTestNoRatingColor {
 					t.Errorf("%s following row column %d foreground = %d, want normal=%d accent=%d or placeholder=%d: %+v",
 						tc.name, column, cell.fg, normal, accent, scrollTestNoRatingColor, cell)
@@ -483,10 +450,6 @@ func TestTC05_LibraryBookResultRowRatingWidthsSelectionAndLeaks(t *testing.T) {
 					t.Errorf("%s following row column %d background = %d, want %d",
 						tc.name, column, cell.bg, background)
 				}
-			}
-			barCell := followingRow[columns-1]
-			if barCell.ch != []rune(bar[1])[0] || barCell.fg != normal || barCell.bg != background || barCell.reverse {
-				t.Errorf("%s following row scrollbar cell = %+v, want normal bar %q", tc.name, barCell, bar[1])
 			}
 			for _, cell := range mainRow {
 				if cell.bg != background {

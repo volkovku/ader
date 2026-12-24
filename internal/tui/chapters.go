@@ -21,6 +21,8 @@ const ShowChapters = chapters.ShowChapters
 const DismissChapters = chapters.DismissChapters
 const PreviousChapter = chapters.PreviousChapter
 const NextChapter = chapters.NextChapter
+const PreviousChapterPage = chapters.PreviousChapterPage
+const NextChapterPage = chapters.NextChapterPage
 const SelectChapter = chapters.SelectChapter
 const EditChapterQuery = chapters.EditChapterQuery
 const DeleteChapterQueryCharacter = chapters.DeleteChapterQueryCharacter
@@ -97,10 +99,26 @@ func (r *terminalView) bindChapterDialog(g *gocui.Gui) error {
 			return r.closeChapterDialog(g)
 		case SelectChapter:
 			return r.selectChapter(g)
+		case PreviousChapterPage, NextChapterPage:
+			width, height := g.Size()
+			r.pageChapters(action, width, height)
+			return nil
 		default:
 			return r.Chapter(action, 0)
 		}
 	})
+}
+
+func (r *AppPresenter) chapterRows(width, height int) int {
+	return (chapters.ChapterView{}).Rows(width, height, len(r.chapters), r.activeTheme().ChapterListPadding)
+}
+
+func (r *AppPresenter) pageChapters(action ChapterAction, width, height int) {
+	direction := 1
+	if action == PreviousChapterPage {
+		direction = -1
+	}
+	r.chapterModal.MovePage(r.chapters, r.chapterRows(width, height), direction)
 }
 
 func (r *terminalView) drawChapterDialog(g *gocui.Gui, theme Theme) error {

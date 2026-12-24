@@ -916,6 +916,96 @@ func testChapterModalOpeningPreviewCancel(t *testing.T) {
 	requireChapterReaderUnchanged(t, "final cancel", final, wantPosition, wantPage, 0)
 }
 
+func TestChapterPagingAfterBatchedMovementRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestChapterPagingAfterBatchedMovementRealGUI", func(t *testing.T) {
+		titles := []string{"One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"}
+		r, saves := newChapterModalReader(t, titles, true, 2)
+		gui := startChapterModalGUI(t, r)
+		waitChapterModalInitialLayout(t, gui, r, "reader")
+		gui.send(t, "c", "open at the third chapter")
+		for _, keys := range []string{chapterModalDown, "/Four" + chapterModalEnter} {
+			gui.send(t, keys+chapterModalUp+chapterModalPgDn, "move past the viewport, back up and page down")
+			snap := gui.snapshot(t, r, saves, "page after crossing the viewport")
+			requireChapterPreview(t, "page after crossing the viewport", snap, "Six", "marker-5")
+			requireChapterListPageRows(t, "page after crossing the viewport", snap.chapterBuffer, titles[4:7], snap.chapterPages[4:7])
+			gui.send(t, chapterModalPgUp+chapterModalPgUp+chapterModalDown+chapterModalDown, "restore the third chapter on the first page")
+		}
+	})
+}
+
+func TestThemeAndHelpScrollIndicatorsRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestThemeAndHelpScrollIndicatorsRealGUI", func(t *testing.T) {
+		r, _ := newChapterModalReader(t, []string{"One"}, true, 0)
+		gui := startChapterModalGUI(t, r)
+		waitChapterModalInitialLayout(t, gui, r, "reader")
+		resizeChapterModalTerminal(t, gui, 80, 5, "one visible theme", readerRoute)
+		check := func(keys, pane, arrows string) {
+			t.Helper()
+			gui.send(t, keys, "scroll "+pane)
+			waitRealGUI(t, gui.g, gui.loop, "indicators "+arrows, func() bool {
+				return strings.HasSuffix(realGUIFrameText(gui.g, pane+"-frame"), arrows+"╯")
+			})
+		}
+		check("t"+strings.Repeat(chapterModalUp, len(Themes)), ThemePickerPane, "↓")
+		check(chapterModalDown, ThemePickerPane, "↑↓")
+		check(strings.Repeat(chapterModalDown, len(Themes)), ThemePickerPane, "↑")
+		gui.send(t, chapterModalEsc, "close themes")
+		resizeChapterModalTerminal(t, gui, 16, 7, "compact chapter help", readerRoute)
+		check("c?", HelpPane, "↓")
+		check(chapterModalDown, HelpPane, "↑↓")
+		check(strings.Repeat(chapterModalDown, 10), HelpPane, "↑")
+	})
+}
+
+func TestChapterPagingRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestChapterPagingRealGUI", func(t *testing.T) {
+		titles := []string{"One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"}
+		r, saves := newChapterModalReader(t, titles, true, 0)
+		gui := startChapterModalGUI(t, r)
+		waitChapterModalInitialLayout(t, gui, r, "reader")
+		gui.send(t, "c"+chapterModalDown+chapterModalPgDn, "page to the second screen of chapters")
+		middle := gui.snapshot(t, r, saves, "second viewport")
+		requireChapterPreview(t, "second viewport", middle, "Five", "marker-4")
+		requireChapterListPageRows(t, "second viewport", middle.chapterBuffer, titles[3:6], middle.chapterPages[3:6])
+		if !strings.HasSuffix(middle.chapterBuffer, "↑↓") {
+			t.Fatalf("second viewport prompt = %q, want both arrows", middle.chapterBuffer)
+		}
+		if got := libraryScrollbarColumn(middle.chapterFrameBuffer); got != "╮│░▓░"+strings.Repeat("│", 12)+"╯" {
+			t.Fatalf("second viewport border = %q", got)
+		}
+		gui.send(t, "/Nine"+chapterModalPgUp+chapterModalPgDn, "ignore paging in search")
+		requireChapterSearchState(t, "search", gui.snapshot(t, r, saves, "search"), "Nine", 4)
+		gui.send(t, chapterModalEnter+chapterModalPgUp, "confirm a match and page up in one batch")
+		jump := gui.snapshot(t, r, saves, "page up after match")
+		requireChapterPreview(t, "page up after match", jump, "Six", "marker-5")
+		requireChapterListPageRows(t, "page up after match", jump.chapterBuffer, titles[3:6], jump.chapterPages[3:6])
+		gui.send(t, "n", "jump to the last chapter")
+		last := gui.snapshot(t, r, saves, "last chapter")
+		requireChapterPreview(t, "last chapter", last, "Nine", "marker-8")
+		if !strings.HasSuffix(last.chapterBuffer, "↑") {
+			t.Fatalf("last viewport prompt = %q, want up arrow", last.chapterBuffer)
+		}
+		if got := libraryScrollbarColumn(last.chapterFrameBuffer); got != "╮│░░▓"+strings.Repeat("│", 12)+"╯" {
+			t.Fatalf("last viewport border = %q", got)
+		}
+		resizeChapterModalTerminal(t, gui, 8, 7, "minimum chapter modal", ChapterPane)
+		gui.send(t, chapterModalPgUp+chapterModalPgUp, "two single-row pages")
+		small := gui.snapshot(t, r, saves, "minimum viewport")
+		if !strings.HasSuffix(small.chapterBuffer, "↑↓") || small.chapterSelected != 6 || small.previewViewOK || libraryScrollbarColumn(small.chapterFrameBuffer) != "╮│▓│││╯" {
+			t.Fatalf("minimum viewport selection %d, preview %v, frame %q", small.chapterSelected, small.previewViewOK, small.chapterFrameBuffer)
+		}
+		gui.send(t, "?", "compact chapter help")
+		help := gui.snapshot(t, r, saves, "compact chapter help")
+		if !strings.HasSuffix(help.helpFrameBuffer, "↓╯") || !strings.Contains(help.helpBuffer, "PgUp") || !strings.Contains(help.helpBuffer, "PgDn") {
+			t.Fatalf("compact chapter help = %q", help.helpBuffer)
+		}
+		gui.send(t, chapterModalEsc+chapterModalPgDn, "resume chapter paging")
+		if selected := gui.snapshot(t, r, saves, "resume paging").chapterSelected; selected != 7 {
+			t.Fatalf("chapter after closing help = %d, want 7", selected)
+		}
+	})
+}
+
 func TestTC02_ChapterModalSearchAndJumpRealGUI(t *testing.T) {
 	runChapterModalCases(t, "TestTC02_ChapterModalSearchAndJumpRealGUI", testChapterModalSearchAndJump)
 }
@@ -958,12 +1048,8 @@ func testChapterModalSearchAndJump(t *testing.T) {
 		t.Fatalf("narrow search visible prompt rows = %q, want one clipped footer", narrowPromptRows)
 	}
 	narrowFooterRow := narrowPromptRows[0]
-	narrowFooter := []rune(narrowFooterRow)
-	if len(narrowFooter) == 0 || narrowFooter[len(narrowFooter)-1] != '↓' {
-		t.Fatalf("narrow search footer cells = %q, want scroll indicator on actual right edge", narrowFooterRow)
-	}
-	if strings.Contains(narrowFooterRow, longQuery) || !strings.Contains(narrowFooterRow, "cobalt") {
-		t.Fatalf("narrow search footer cells = %q, want clipped query with scroll indicator", narrowFooterRow)
+	if narrowFooterRow != " /cobalt ↓" || libraryScrollbarColumn(narrow.chapterFrameBuffer) != "╮│▓░░"+strings.Repeat("│", 12)+"╯" {
+		t.Fatalf("narrow search prompt %q and frame %q, want clipped query and scrollbar beside the list", narrowFooterRow, narrow.chapterFrameBuffer)
 	}
 	if strings.Contains(narrow.chapterBuffer, "/"+longQuery) {
 		t.Fatalf("narrow search view buffer = %q, want no hidden full-prompt line beyond visible footer", narrow.chapterBuffer)
@@ -1218,6 +1304,16 @@ func testChapterModalEmptyStates(t *testing.T) {
 		requireChapterModalOpen(t, "empty enter", enter)
 		requireChapterReaderUnchanged(t, "empty enter", enter, initial.position, initial.currentPage, 0)
 
+		gui.send(t, "/x"+chapterModalEnter, "search an empty list")
+		for _, key := range []string{chapterModalDown, chapterModalPgUp, chapterModalPgDn} {
+			gui.send(t, key, "move in an empty chapter list")
+			snap := gui.snapshot(t, r, saves, "empty search diagnostic")
+			requireChapterModalOpen(t, "empty search", snap)
+			if !strings.Contains(snap.chapterBuffer, "Pattern not found") {
+				t.Fatalf("after %q, empty search diagnostic missing from %q", key, snap.chapterBuffer)
+			}
+		}
+
 		gui.send(t, chapterModalEsc, "close empty chapters")
 		closed := gui.waitClosed(t, saves, r, "close empty chapters")
 		requireChapterModalClosed(t, "close empty chapters", closed)
@@ -1317,7 +1413,7 @@ func testChapterModalHelpAndModality(t *testing.T) {
 	requireChapterPreviewUnchanged(t, "space in chapters", space, titles[1], "marker-1", wantPosition, wantPage, 0)
 
 	listHelp := openChapterHelp(t, gui, r, saves, "chapter list help")
-	requireChapterHelp(t, "chapter list help", listHelp, "Chapters", nil, chapterModalForbiddenHelp)
+	requireChapterHelp(t, "chapter list help", listHelp, "Chapters", []string{"PgUp", "PgDn"}, chapterModalForbiddenHelp)
 	waitChapterHelpPairCells(t, gui, "chapter list help pairs", chapterListHelpPairs)
 	requireChapterPreviewUnchanged(t, "chapter list help", listHelp, titles[1], "marker-1", wantPosition, wantPage, 0)
 

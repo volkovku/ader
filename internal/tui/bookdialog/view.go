@@ -27,6 +27,18 @@ const (
 	BookDialogMinHeight = 7 // Frame, two margins, and three list rows.
 )
 
+func (v BookDialogView) Rows(terminalHeight int, message string) int {
+	return listRows(min(terminalHeight, max(8, terminalHeight*3/4)), message)
+}
+
+func listRows(height int, message string) int {
+	rows := height - 4 // Frame and vertical padding.
+	if message != "" {
+		rows--
+	}
+	return max(0, rows)
+}
+
 func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Theme, libraryOpen bool) error {
 	if !d.Active {
 		return nil
@@ -39,7 +51,7 @@ func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Them
 		presenter = d.presenter(v.Destination)
 	}
 	title := "[" + v.Destination.Title() + "]"
-	rows := height - 4 // Frame and vertical padding.
+	rows := listRows(height, presenter.state().message)
 	empty := "No books or folders"
 	switch v.Destination {
 	case RecentBooksDialog:
@@ -55,8 +67,17 @@ func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Them
 	case LibraryDialog:
 		empty = "No libraries"
 	}
-	view, err := ui.DialogPane(g, OpenView, title, presenter.footer(width),
-		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	list, count := presenter.list()
+	visible := *list
+	visible.Fit(count, rows)
+	if !libraryOpen {
+		*list = visible
+	}
+	// The list paints its own margins inside the full dialog pane.
+	viewport := ui.VerticalViewport{Rows: rows, Top: visible.Top, Count: count}
+	bar := append([]string{""}, viewport.Scrollbar()...)
+	view, err := ui.InsetDialogPane(g, OpenView, title, viewport.Footer(presenter.footer(width), width-2),
+		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor, 0, bar)
 	if err != nil {
 		return err
 	}
@@ -64,11 +85,7 @@ func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Them
 		return err
 	}
 	fmt.Fprintln(view, " ")
-	libraryTop := d.LibrariesList.Top
-	drawBookList(presenter, g, view, rows, theme.PageBorder, empty)
-	if libraryOpen {
-		d.LibrariesList.Top = libraryTop
-	}
+	drawBookList(presenter, g, view, visible, count, rows, theme.PageBorder, empty)
 	return nil
 }
 
@@ -92,19 +109,20 @@ func NewView(dialog *BookDialogPresenter, route string, navigationView navigatio
 }
 
 func (d *BookDialogPresenter) DrawBookList(g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute) {
-	drawBookList(d.presenter(d.Destination), g, v, rows, leaderColor, "No books or folders")
+	presenter := d.presenter(d.Destination)
+	list, count := presenter.list()
+	if d.Message() != "" {
+		rows--
+	}
+	list.Fit(count, rows)
+	drawBookList(presenter, g, v, *list, count, rows, leaderColor, "No books or folders")
 }
 
-func drawBookList(presenter listPresenter, g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute, empty string) {
+func drawBookList(presenter listPresenter, g *gocui.Gui, v *gocui.View, list ui.OpenList, count, rows int, leaderColor gocui.Attribute, empty string) {
 	w, _ := v.Size()
 	width := w - 2
 	message := presenter.state().message
-	if message != "" {
-		rows--
-	}
-	list, count := presenter.list()
 	presenter.prepare(g, rows, width)
-	list.Top = max(0, min(list.Top, list.Selected, count-rows), list.Selected-rows+1)
 	colors := rowColors{v.FgColor, v.BgColor, leaderColor}
 	for row := 0; row < rows; row++ {
 		i := list.Top + row
@@ -289,6 +307,7 @@ func (v BookDialogView) Bind(
 	bindings := []keyAction{
 		{gocui.KeyEsc, DismissBookDialog},
 		{gocui.KeyArrowUp, PreviousBook}, {gocui.KeyArrowDown, NextBook},
+		{gocui.KeyPgup, PreviousBookPage}, {gocui.KeyPgdn, NextBookPage},
 		{gocui.KeyEnter, SelectBook},
 	}
 	if v.Destination == FileSystemDialog {

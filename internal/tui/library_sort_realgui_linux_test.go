@@ -1094,11 +1094,11 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		return s != nil && s.Query == "sort" && !s.Pending && s.Results.Err == nil &&
 			len(s.Results.Books) == library.SearchResultLimit &&
 			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), cappedTitleCells) &&
-			strings.Contains(realGUIFrameText(g, LibraryResultsView), "▓") &&
-			strings.Contains(realGUIFrameText(g, LibraryResultsView), "░")
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "▓") &&
+			strings.Contains(realGUIFrameText(g, LibraryResultsView+"-frame"), "░")
 	})
 	beforeScroll := realGUIUpdate(t, g, loop, "reopened scrollbar column", func() string {
-		return libraryScrollbarColumn(realGUIFrameText(g, LibraryResultsView))
+		return libraryScrollbarColumn(realGUIFrameText(g, LibraryResultsView+"-frame"))
 	})
 	if beforeScroll == "" {
 		t.Fatal("reopened capped results have no visible scrollbar column")
@@ -1134,8 +1134,8 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 		if s == nil || s.Selection.Selected != 109 {
 			return false
 		}
-		column := libraryScrollbarColumn(realGUIFrameText(g, LibraryResultsView))
-		return column != "" && column != beforeScroll
+		column := libraryScrollbarColumn(realGUIFrameText(g, LibraryResultsView+"-frame"))
+		return column != "" && column != beforeScroll && strings.HasSuffix(realGUIFrameText(g, LibraryResultsView+"-frame"), "↑↓╯")
 	})
 
 	writeRealGUIInput(t, master, realGUISortEsc, "close reopened library screen")

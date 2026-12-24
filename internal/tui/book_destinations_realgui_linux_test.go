@@ -11,11 +11,104 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"ader/internal/book"
 	"ader/internal/history"
 	"ader/internal/library"
+
+	"github.com/jroimartin/gocui"
 )
+
+func queueResizeAndKey(t *testing.T, gui *chapterModalGUI, height int, key string) {
+	t.Helper()
+	// Hold dispatch while the PTY poller queues the resize and the following key.
+	paused, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	gui.g.Update(func(*gocui.Gui) error {
+		close(paused)
+		<-release
+		return nil
+	})
+	select {
+	case <-paused:
+	case <-time.After(5 * time.Second):
+		t.Fatal("event dispatcher did not pause")
+	}
+	setRealGUITerminalSize(t, 80, height)
+	time.Sleep(20 * time.Millisecond)
+	writeRealGUIInput(t, gui.master, key, "queue input behind resize")
+	time.Sleep(20 * time.Millisecond)
+}
+
+func TestRecentBooksPagingRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestRecentBooksPagingRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		p, err := NewAppPresenter(StartupOptions{Resume: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		gui := startChapterModalGUI(t, p)
+		waitRealGUI(t, gui.g, gui.loop, "reader", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		dir := t.TempDir()
+		add := func(first, last int) {
+			for i := first; i >= last; i-- {
+				title := fmt.Sprintf("Book %02d", i)
+				session, _, err := history.OpenBook(book.Location{Path: filepath.Join(dir, title+".fb2")}, "", title)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		check := func(keys, selected, first, last, bar, arrows string) {
+			t.Helper()
+			gui.send(t, keys, "Recent books "+selected)
+			realGUIUpdate(t, gui.g, gui.loop, "inspect Recent books", func() bool {
+				state := p.Books()
+				text := realGUIFrameText(gui.g, OpenView)
+				frame := realGUIFrameText(gui.g, OpenView+"-frame")
+				if state.Selected != selected || !strings.HasPrefix(strings.TrimSpace(text), first) || !strings.Contains(text, last) ||
+					libraryScrollbarColumn(frame) != bar || !strings.HasSuffix(frame, arrows+"╯") ||
+					(arrows == "" && strings.ContainsAny(frame, "↑↓")) {
+					t.Errorf("keys %q: state %+v, rows %q, frame %q", keys, state, text, frame)
+				}
+				return true
+			})
+		}
+		check("r"+chapterModalPgDn+chapterModalPgUp, "", "No recent books", "", "", "")
+		gui.send(t, chapterModalEsc, "return to reader")
+		add(35, 22)
+		check("r", "Book 22", "Book 22", "Book 35", "", "")
+		gui.send(t, chapterModalEsc, "return to reader")
+		add(21, 1)
+		check("r"+chapterModalDown+chapterModalDown, "Book 03", "Book 01", "Book 14", "╮│▓▓▓▓▓░░░░░░░░░│╯", "↓")
+		check(chapterModalPgDn, "Book 17", "Book 15", "Book 28", "╮│░░░░░░▓▓▓▓▓░░░│╯", "↑↓")
+		check(chapterModalPgDn, "Book 31", "Book 22", "Book 35", "╮│░░░░░░░░░▓▓▓▓▓│╯", "↑")
+		check(chapterModalPgDn+chapterModalPgDn, "Book 35", "Book 22", "Book 35", "╮│░░░░░░░░░▓▓▓▓▓│╯", "↑")
+		check(chapterModalEnter, "Book 35", "Book 23", "Book 35.fb2", "╮│░░░░░░░░░▓▓▓▓││╯", "↑")
+		check(chapterModalPgUp, "Book 22", "Book 10", "Book 23", "╮│░░░▓▓▓▓▓░░░░░░│╯", "↑↓")
+		resizeChapterModalTerminal(t, gui, 80, 7, "shrink Recent books", OpenView)
+		check(chapterModalPgUp+chapterModalPgUp, "Book 16", "Book 14", "Book 16", "╮│▓░░│╯", "↑↓")
+		check(strings.Repeat(chapterModalPgUp, 7), "Book 01", "Book 01", "Book 03", "╮│▓░░│╯", "↓")
+		resizeChapterModalTerminal(t, gui, 80, 24, "restore a fourteen-row list", OpenView)
+		queueResizeAndKey(t, gui, 7, chapterModalPgDn)
+		check("", "Book 04", "Book 04", "Book 06", "╮│▓░░│╯", "↑↓")
+		queueResizeAndKey(t, gui, 6, "?")
+		waitRealGUI(t, gui.g, gui.loop, "reader Help after dismissal", func() bool {
+			return chapterCurrentViewName(gui.g) == HelpPane && !p.Books().Open &&
+				strings.Contains(realGUIFrameText(gui.g, HelpPane+"-frame"), "Reader")
+		})
+		gui.send(t, chapterModalEsc, "return to reader")
+		waitRealGUI(t, gui.g, gui.loop, "reader owns focus after the queued resize", func() bool {
+			return chapterCurrentViewName(gui.g) == readerRoute && !p.Books().Open
+		})
+	})
+}
 
 func TestRecentBooksDestinationRealGUI(t *testing.T) {
 	runChapterModalCases(t, "TestRecentBooksDestinationRealGUI", func(t *testing.T) {
@@ -69,6 +162,56 @@ func TestRecentBooksDestinationRealGUI(t *testing.T) {
 		gui.send(t, chapterModalDown+chapterModalEnter, "open the available book")
 		waitRealGUI(t, gui.g, gui.loop, "reader owns focus after opening a recent book", func() bool {
 			return p.Reading().Loaded && chapterCurrentViewName(gui.g) == readerRoute && !chapterViewPresent(gui.g, OpenView)
+		})
+	})
+}
+
+func TestFileSystemPagingRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestFileSystemPagingRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		root := t.TempDir()
+		for _, folder := range []string{"a", "b", "c"} {
+			if err := os.Mkdir(filepath.Join(root, folder), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		long := "z" + strings.Repeat("x", 50) + ".fb2"
+		for _, file := range []string{"broken.fb2", "d.fb2", "e.fb2", long} {
+			if err := os.WriteFile(filepath.Join(root, file), []byte("invalid"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p, err := NewAppPresenter(StartupOptions{Resume: true, StartDir: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		gui := startChapterModalGUI(t, p)
+		resizeChapterModalTerminal(t, gui, 42, 10, "four visible rows", readerRoute)
+		gui.send(t, "fm"+chapterModalPgDn+chapterModalEnter, "page to a broken book")
+		waitRealGUI(t, gui.g, gui.loop, "diagnostic below three list rows", func() bool {
+			return p.Books().Selected == "broken.fb2" && p.Books().Message != "" &&
+				libraryScrollbarColumn(realGUIFrameText(gui.g, OpenView+"-frame")) == "╮│░▓░││╯" &&
+				strings.HasSuffix(realGUIFrameText(gui.g, OpenView+"-frame"), "↑↓╯")
+		})
+		gui.send(t, chapterModalPgDn+"a"+chapterModalPgUp, "page to the long filename and start registration")
+		waitRealGUI(t, gui.g, gui.loop, "registration owns input", func() bool {
+			return chapterCurrentViewName(gui.g) == libraryAddView && p.Books().Selected == long && p.Books().Message == ""
+		})
+		gui.send(t, chapterModalEsc, "return to File System")
+		waitRealGUI(t, gui.g, gui.loop, "long filename scrolls with a fixed format column", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView), " "+strings.Repeat("x", 34)+" FB2") &&
+				libraryScrollbarColumn(realGUIFrameText(gui.g, OpenView+"-frame")) == "╮│░░▓▓│╯"
+		})
+		gui.send(t, "?"+chapterModalPgUp, "open Help and isolate paging")
+		waitRealGUI(t, gui.g, gui.loop, "paging help", func() bool {
+			return chapterCurrentViewName(gui.g) == HelpPane && p.Books().Selected == long && strings.Contains(realGUIFrameText(gui.g, HelpPane), "PgUp / PgDn")
+		})
+		gui.send(t, chapterModalEsc+chapterModalPgUp+chapterModalEnter, "return and enter the directory")
+		waitRealGUI(t, gui.g, gui.loop, "child directory resets its viewport", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && p.Books().Selected == "../" &&
+				!strings.Contains(realGUIFrameText(gui.g, OpenView), "broken") && libraryScrollbarColumn(realGUIFrameText(gui.g, OpenView+"-frame")) == ""
 		})
 	})
 }
@@ -238,9 +381,10 @@ func TestLibraryDestinationRealGUI(t *testing.T) {
 			}
 		}
 		resizeChapterModalTerminal(t, gui, 80, 10, "prepare a scrolled Library list", readerRoute)
-		gui.send(t, libraryKeys+strings.Repeat(chapterModalDown, 5), "open Library and move to the registered directory")
+		gui.send(t, libraryKeys+chapterModalPgDn+chapterModalDown, "open Library and page to the registered directory")
 		waitRealGUI(t, gui.g, gui.loop, "registered directory selected and scrolled into view", func() bool {
-			return libraryVisible() && p.Books().Selected == "Reading room" && strings.Contains(realGUIFrameText(gui.g, OpenView), "Reading room")
+			return libraryVisible() && p.Books().Selected == "Reading room" && strings.Contains(realGUIFrameText(gui.g, OpenView), "Reading room") &&
+				libraryScrollbarColumn(realGUIFrameText(gui.g, OpenView+"-frame")) == "╮│░░▓▓│╯"
 		})
 		rows := func() []string { rows, _ := chapterPaneCellRows(gui.g, OpenView); return rows }
 		before := realGUIUpdate(t, gui.g, gui.loop, "capture Library list and scroll position", rows)
@@ -253,10 +397,16 @@ func TestLibraryDestinationRealGUI(t *testing.T) {
 			})
 		}
 		openCatalog()
-		gui.send(t, chapterModalEsc, "back out of the catalog")
+		gui.send(t, chapterModalPgUp+chapterModalEsc, "keep Library paging inactive in the catalog and return")
 		waitRealGUI(t, gui.g, gui.loop, "Library selection and scroll restored", func() bool {
 			return libraryVisible() && p.Books().Selected == "Reading room" && slices.Equal(rows(), before) && !p.Library().Open
 		})
+		gui.send(t, chapterModalPgUp, "page up in the restored Library")
+		waitRealGUI(t, gui.g, gui.loop, "Library paging restored", func() bool {
+			return libraryVisible() && p.Books().Selected == "Other library 2" && libraryScrollbarColumn(realGUIFrameText(gui.g, OpenView+"-frame")) == "╮│▓▓░░│╯" &&
+				strings.HasSuffix(realGUIFrameText(gui.g, OpenView+"-frame"), "↓╯")
+		})
+		gui.send(t, chapterModalPgDn, "return to the registered directory")
 		openCatalog()
 		gui.send(t, chapterModalDown+chapterModalEnter, "focus the result and open its book actions")
 		waitRealGUI(t, gui.g, gui.loop, "book actions focused", func() bool { return chapterCurrentViewName(gui.g) == LibraryBookMenuPane })

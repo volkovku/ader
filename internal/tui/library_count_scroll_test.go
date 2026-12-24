@@ -144,32 +144,30 @@ func libraryCountTileExpectedScrollbar(rows, top, count int) string {
 	return strings.Join(bar, "")
 }
 
-func libraryCountRenderedScrollbar(t *testing.T, lines []string, columns, rows int) string {
+func libraryCountRenderedScrollbar(t *testing.T, g *gocui.Gui, columns, rows int) string {
 	t.Helper()
-	if len(lines) < rows {
-		t.Fatalf("rendered %d lines, want at least %d", len(lines), rows)
+	view, err := g.View(LibraryResultsView)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for row, line := range view.BufferLines() {
+		if strings.ContainsAny(line, "░▓") {
+			t.Errorf("result row %d contains a scrollbar: %q", row, line)
+		}
+	}
+	frame, err := g.View(LibraryResultsView + "-frame")
+	if err != nil {
+		t.Fatal(err)
 	}
 	var bar strings.Builder
 	for row := 0; row < rows; row++ {
-		runes := libraryCountVisibleRunes(lines[row])
-		if len(runes) != columns {
-			t.Fatalf("row %d visible cells = %d (%q), want %d", row, len(runes), string(runes), columns)
+		runes := []rune(libraryFormRow(frame, row+1))
+		if len(runes) != columns+2 {
+			t.Fatalf("frame row %d has %d cells, want %d", row, len(runes), columns+2)
 		}
-		bar.WriteRune(runes[columns-1])
+		bar.WriteRune(runes[columns+1])
 	}
 	return bar.String()
-}
-
-func libraryCountAssertNoScrollbar(t *testing.T, lines []string, rows int, label string) {
-	t.Helper()
-	for row, line := range lines {
-		if row >= rows {
-			break
-		}
-		if strings.ContainsAny(line, "░▓") {
-			t.Errorf("%s: row %d = %q unexpectedly contains scrollbar glyph", label, row, line)
-		}
-	}
 }
 
 func TestTC03_LibraryResultCountTitles(t *testing.T) {
@@ -432,12 +430,14 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 					Results: LibrarySearchResult{Books: libraryCountTestBooks(count), Total: count},
 				}
 				const columns = 32
-				_, lines := renderLibraryCountPane(t, screen, columns, tc.rows)
+				_, g := renderLibraryCountPaneView(t, screen, columns, tc.rows)
 				if count <= tc.rows {
-					libraryCountAssertNoScrollbar(t, lines, tc.rows, tc.name)
+					if got := libraryCountRenderedScrollbar(t, g, columns, tc.rows); got != strings.Repeat("│", tc.rows) {
+						t.Errorf("fitting list border = %q", got)
+					}
 					return
 				}
-				got := libraryCountRenderedScrollbar(t, lines, columns, tc.rows)
+				got := libraryCountRenderedScrollbar(t, g, columns, tc.rows)
 				want := libraryCountTileExpectedScrollbar(tc.rows, 0, count)
 				if got != want {
 					t.Errorf("rendered scrollbar = %q, want %q", got, want)
@@ -453,8 +453,8 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 			Results:   LibrarySearchResult{Books: libraryCountTestBooks(20), Total: 20},
 			Selection: OpenList{Selected: 12, Top: 0},
 		}
-		_, lines := renderLibraryCountPane(t, screen, columns, rows)
-		got := libraryCountRenderedScrollbar(t, lines, columns, rows)
+		_, g := renderLibraryCountPaneView(t, screen, columns, rows)
+		got := libraryCountRenderedScrollbar(t, g, columns, rows)
 		want := libraryCountTileExpectedScrollbar(rows, 5, 20)
 		if got != want {
 			t.Errorf("rendered scrollbar = %q, want %q for computed top 5", got, want)
@@ -462,8 +462,12 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 		if screen.Selection.Top != 5 {
 			t.Errorf("selection top after draw = %d, want preserved computed origin 5", screen.Selection.Top)
 		}
-		if len(lines) < rows {
-			t.Fatalf("rendered %d rows, want %d visible rows", len(lines), rows)
+		view, err := g.View(LibraryResultsView)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(view.BufferLines()) < rows {
+			t.Fatalf("rendered %d rows, want %d visible rows", len(view.BufferLines()), rows)
 		}
 	})
 
@@ -491,8 +495,8 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				_, lines := renderLibraryCountPane(t, tc.screen, columns, rows)
-				got := libraryCountRenderedScrollbar(t, lines, columns, rows)
+				_, g := renderLibraryCountPaneView(t, tc.screen, columns, rows)
+				got := libraryCountRenderedScrollbar(t, g, columns, rows)
 				want := libraryCountTileExpectedScrollbar(rows, 0, 20)
 				if got != want {
 					t.Errorf("scrollbar = %q, want %q", got, want)
@@ -505,8 +509,10 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 				Group:   &LibraryGroupView{Name: "Group"},
 				Results: LibrarySearchResult{Books: libraryCountTestBooks(2), Total: 2},
 			}
-			_, lines := renderLibraryCountPane(t, screen, 32, 8)
-			libraryCountAssertNoScrollbar(t, lines, 8, "fitting group")
+			_, g := renderLibraryCountPaneView(t, screen, 32, 8)
+			if got := libraryCountRenderedScrollbar(t, g, 32, 8); got != strings.Repeat("│", 8) {
+				t.Errorf("fitting group border = %q", got)
+			}
 		})
 	})
 
@@ -562,8 +568,10 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				_, lines := renderLibraryCountPane(t, tc.screen, columns, rows)
-				libraryCountAssertNoScrollbar(t, lines, rows, tc.name)
+				_, g := renderLibraryCountPaneView(t, tc.screen, columns, rows)
+				if got := libraryCountRenderedScrollbar(t, g, columns, rows); got != strings.Repeat("│", rows) {
+					t.Errorf("%s border = %q", tc.name, got)
+				}
 			})
 		}
 	})
@@ -588,7 +596,6 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 			Selection: OpenList{Selected: 0, Top: 0},
 		}
 		theme := libraryLoadingTheme()
-		normal := libraryCountAttrIndex(theme.FooterText)
 		accent := libraryCountAttrIndex(theme.FocusColor)
 		background := libraryCountAttrIndex(theme.FooterBackground)
 		_, g := renderLibraryCountPaneView(t, screen, columns, rows)
@@ -596,6 +603,11 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 		if err != nil {
 			t.Fatalf("results view: %v", err)
 		}
+		frame, err := g.View(LibraryResultsView + "-frame")
+		if err != nil {
+			t.Fatal(err)
+		}
+		frameRows := libraryCountViewStyledCells(t, frame)
 		styledRows := libraryCountViewStyledCells(t, view)
 		wantBar := []rune(libraryCountTileExpectedScrollbar(rows, 0, len(entries)))
 		if len(wantBar) != rows {
@@ -606,24 +618,12 @@ func TestTC04_LibraryResultScrollbar(t *testing.T) {
 		}
 		for row := 0; row < rows; row++ {
 			gotCells := styledRows[row]
-			if len(gotCells) != columns {
-				t.Fatalf("row %d visible cells = %d, want %d", row, len(gotCells), columns)
+			if len(gotCells) != columns-1 {
+				t.Fatalf("row %d visible cells = %d, want %d", row, len(gotCells), columns-1)
 			}
-			scrollCell := gotCells[columns-1]
-			if scrollCell.ch != wantBar[row] {
-				t.Errorf("row %d scrollbar cell = %q, want %q", row, scrollCell.ch, wantBar[row])
-			}
-			if scrollCell.fg == accent {
-				t.Errorf("row %d scrollbar uses match accent foreground", row)
-			}
-			if scrollCell.fg != normal {
-				t.Errorf("row %d scrollbar foreground = %d, want pane normal %d", row, scrollCell.fg, normal)
-			}
-			if scrollCell.bg != background {
-				t.Errorf("row %d scrollbar background = %d, want pane normal %d", row, scrollCell.bg, background)
-			}
-			if scrollCell.reverse {
-				t.Errorf("row %d scrollbar unexpectedly reverse-highlighted", row)
+			scrollCell := frameRows[row+1][columns+1]
+			if scrollCell.ch != wantBar[row] || scrollCell.fg != accent || scrollCell.bg != background || scrollCell.reverse {
+				t.Errorf("row %d scrollbar cell = %+v, want %q in frame colors", row, scrollCell, wantBar[row])
 			}
 
 			selected := row == 0
@@ -912,11 +912,11 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 				screen.Results.Total, len(screen.Results.Books), screen.Pending, len(newBooks), len(newBooks))
 		}
 		screen.Selection = OpenList{Selected: 12, Top: 5}
-		beforeTitle, beforeLines := renderLibraryCountPane(t, screen, 40, 8)
+		beforeTitle, beforeGUI := renderLibraryCountPaneView(t, screen, 40, 8)
 		if !strings.Contains(beforeTitle, "[Books] 20") || strings.Contains(beforeTitle, "502") {
 			t.Fatalf("active title = %q, want [Books] 20 without stale total", beforeTitle)
 		}
-		if got, want := libraryCountRenderedScrollbar(t, beforeLines, 40, 8), libraryCountTileExpectedScrollbar(8, 5, len(newBooks)); got != want {
+		if got, want := libraryCountRenderedScrollbar(t, beforeGUI, 40, 8), libraryCountTileExpectedScrollbar(8, 5, len(newBooks)); got != want {
 			t.Fatalf("active scrollbar = %q, want %q", got, want)
 		}
 
@@ -929,8 +929,17 @@ func TestTC05_LibraryResultStaleTotalAndCanceledReply(t *testing.T) {
 				screen.Query, screen.Order, screen.Pending, screen.Selection,
 				screen.Results.Total, entryKeysForTest(screen.Results.Books))
 		}
-		afterTitle, afterLines := renderLibraryCountPane(t, screen, 40, 8)
-		if afterTitle != beforeTitle || !slices.Equal(afterLines, beforeLines) {
+		afterTitle, afterGUI := renderLibraryCountPaneView(t, screen, 40, 8)
+		beforeView, err := beforeGUI.View(LibraryResultsView)
+		if err != nil {
+			t.Fatal(err)
+		}
+		afterView, err := afterGUI.View(LibraryResultsView)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if afterTitle != beforeTitle || !slices.Equal(afterView.BufferLines(), beforeView.BufferLines()) ||
+			libraryCountRenderedScrollbar(t, afterGUI, 40, 8) != libraryCountRenderedScrollbar(t, beforeGUI, 40, 8) {
 			t.Fatalf("stale reply changed rendered title/scrollbar: title %q -> %q", beforeTitle, afterTitle)
 		}
 	})

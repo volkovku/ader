@@ -18,7 +18,7 @@ func (r *terminalView) openLibraryScreen(g *gocui.Gui) error {
 		enqueue = r.libraryEvents(g)
 	}
 	previous := r.libraryScreen
-	if err := r.bookDialogInput(SelectBook, enqueue); err != nil {
+	if err := r.bookDialogInput(SelectBook, enqueue, 0); err != nil {
 		return err
 	}
 	s := r.libraryScreen

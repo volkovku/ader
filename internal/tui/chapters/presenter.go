@@ -10,6 +10,7 @@ import (
 	"ader/internal/book"
 	"ader/internal/history"
 	"ader/internal/tui/reader"
+	"ader/internal/tui/ui"
 )
 
 // Entry identifies a chapter heading in the reading order.
@@ -140,6 +141,21 @@ func (d *ChapterPresenter) ConfirmSearch(entries []Entry) bool {
 	return false
 }
 
+func (d *ChapterPresenter) Fit(count, rows int) {
+	list := ui.OpenList{Selected: d.Selected, Top: d.Top}
+	list.Fit(count, rows)
+	d.Selected, d.Top = list.Selected, list.Top
+}
+
+func (d *ChapterPresenter) MovePage(entries []Entry, rows, direction int) {
+	if d == nil || d.Searching || len(entries) == 0 {
+		return
+	}
+	list := ui.OpenList{Selected: d.Selected, Top: d.Top}
+	list.MovePage(len(entries), rows, direction)
+	d.Selected, d.Top, d.Message = list.Selected, list.Top, ""
+}
+
 func (d *ChapterPresenter) Move(entries []Entry, step int) {
 	if d != nil && !d.Searching && len(entries) > 0 {
 		d.Selected = min(max(0, d.Selected+step), len(entries)-1)
@@ -179,6 +195,8 @@ const (
 	DismissChapters
 	PreviousChapter
 	NextChapter
+	PreviousChapterPage
+	NextChapterPage
 	SelectChapter
 	EditChapterQuery
 	DeleteChapterQueryCharacter

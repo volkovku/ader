@@ -207,6 +207,8 @@ const (
 	DismissBookDialog Action = iota
 	NextBook
 	PreviousBook
+	NextBookPage
+	PreviousBookPage
 	SelectBook
 	BrowseWorkingDirectory
 	BrowseHomeDirectory

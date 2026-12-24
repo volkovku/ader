@@ -503,7 +503,7 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 		})
 	}
 
-	t.Run("ambiguous width ellipsis keeps scrollbar in last column", func(t *testing.T) {
+	t.Run("ambiguous width ellipsis keeps scrollbar on the frame", func(t *testing.T) {
 		oldEastAsian := runewidth.EastAsianWidth
 		oldDefault := runewidth.DefaultCondition
 		oldCondition := *oldDefault
@@ -553,15 +553,13 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 			t.Fatalf("ambiguous selected row expected %d content cells, want %d", len(expected), columns-1)
 		}
 		gotRow := styled[0]
-		if len(gotRow) != columns {
-			t.Fatalf("ambiguous selected row pane width = %d cells, want %d: %+v", len(gotRow), columns, gotRow)
+		if len(gotRow) != columns-1 {
+			t.Fatalf("ambiguous selected row width = %d cells, want %d", len(gotRow), columns-1)
 		}
-		bar := libraryCountExpectedScrollbar(rowCount, 0, len(entries))
-		if len(bar) != rowCount || len([]rune(bar[0])) != 1 {
-			t.Fatalf("expected scrollbar = %q, want one cell", bar)
+		if got := libraryCountRenderedScrollbar(t, g, columns, rowCount); got != "#" {
+			t.Errorf("ambiguous frame scrollbar = %q, want #", got)
 		}
-		wantScroll := []rune(bar[0])[0]
-		for column, cell := range gotRow[:columns-1] {
+		for column, cell := range gotRow {
 			if cell.ch == '░' || cell.ch == '▓' {
 				t.Errorf("ambiguous selected row column %d contains scrollbar glyph %q", column, cell.ch)
 			}
@@ -571,7 +569,7 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 		}
 		bodyStart := 1 + scrollTestPrefixWidth
 		bodyRunes := make([]rune, 0, columns-1-bodyStart)
-		for _, cell := range gotRow[bodyStart : columns-1] {
+		for _, cell := range gotRow[bodyStart:] {
 			bodyRunes = append(bodyRunes, cell.ch)
 		}
 		bodyText := string(bodyRunes)
@@ -583,17 +581,9 @@ func TestTC01_LibraryResultScrollViewportPrefixAndGraphemes(t *testing.T) {
 			dots++
 		}
 		if dots != 3 {
-			t.Errorf("ambiguous selected row has %d dots immediately before scrollbar, want 3: body=%q", dots, bodyText)
+			t.Errorf("ambiguous selected row has %d dots before the right margin, want 3: body=%q", dots, bodyText)
 		}
-		scrollCell := gotRow[columns-1]
-		if scrollCell.ch != wantScroll {
-			t.Errorf("ambiguous selected row last column = %q, want scrollbar %q", scrollCell.ch, wantScroll)
-		}
-		if scrollCell.fg != normal || scrollCell.bg != background || scrollCell.reverse {
-			t.Errorf("ambiguous selected row scrollbar style = %+v, want normal fg=%d bg=%d without reverse",
-				scrollCell, normal, background)
-		}
-		libraryTestRequireCellRows(t, gotRow[:columns-1], expected, "ambiguous selected row")
+		libraryTestRequireCellRows(t, gotRow, expected, "ambiguous selected row")
 	})
 }
 

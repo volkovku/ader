@@ -25,6 +25,27 @@ type ChapterView struct {
 	navigation.View
 }
 
+func (v ChapterView) Rows(terminalWidth, terminalHeight, count int, padding ui.Padding) int {
+	height := min(terminalHeight, max(8, terminalHeight*3/4))
+	rows, _, _ := listLayout(min(terminalWidth, 88), height, count, padding)
+	return rows
+}
+
+func listLayout(width, height, count int, padding ui.Padding) (rows, previewHeight int, fitted ui.Padding) {
+	interior := height - 2
+	previewHeight = min(10, interior-2)
+	if count == 0 || previewHeight < 4 {
+		previewHeight = 0
+	}
+	available := interior - previewHeight - 1 // Reserve the search prompt.
+	if width == ChapterDialogMinWidth && height == ChapterDialogMinHeight {
+		// Leave space between the single list row and the search prompt.
+		padding.Bottom++
+	}
+	fitted = padding.Fit(width-2, available)
+	return available - fitted.Top - fitted.Bottom, previewHeight, fitted
+}
+
 func (v ChapterView) Draw(g *gocui.Gui, theme ui.Theme, r *reader.ReaderPresenter, d *ChapterPresenter, entries []Entry, edit gocui.EditorFunc) error {
 	if d == nil || g == nil {
 		return nil
@@ -33,8 +54,12 @@ func (v ChapterView) Draw(g *gocui.Gui, theme ui.Theme, r *reader.ReaderPresente
 	width, height := min(w, 88), min(h, max(8, h*3/4))
 	x, y := (w-width)/2, (h-height)/2
 	footer := " Enter - Select │ / Search │ Esc - Close "
-	view, err := ui.DialogPane(g, ChapterPane, "[Chapters]", footer,
-		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	rows, previewHeight, padding := listLayout(width, height, len(entries), theme.ChapterListPadding)
+	d.Fit(len(entries), rows)
+	viewport := ui.VerticalViewport{Rows: rows, Top: d.Top, Count: len(entries)}
+	bar := append(make([]string, padding.Top), viewport.Scrollbar()...)
+	view, err := ui.InsetDialogPane(g, ChapterPane, "[Chapters]", footer,
+		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor, 0, bar)
 	if err != nil {
 		return err
 	}
@@ -43,13 +68,10 @@ func (v ChapterView) Draw(g *gocui.Gui, theme ui.Theme, r *reader.ReaderPresente
 	if _, err := g.SetCurrentView(ChapterPane); err != nil {
 		return err
 	}
-	interiorRows := height - 2
-	previewHeight := min(10, interiorRows-2)
-	if len(entries) == 0 || previewHeight < 4 {
-		drawChapterList(d, r, entries, view, interiorRows, theme.ChapterListPadding)
+	drawChapterList(d, r, entries, view, viewport, padding)
+	if previewHeight == 0 {
 		return ui.DeleteDialogPane(g, PreviewView)
 	}
-	drawChapterList(d, r, entries, view, interiorRows-previewHeight, theme.ChapterListPadding)
 	preview, err := ui.DialogPane(g, PreviewView, "[Preview]", "",
 		x+1, y+height-1-previewHeight, width-2, previewHeight,
 		theme.PageText, theme.PageBackground, theme.FocusColor)
@@ -91,20 +113,17 @@ func drawChapterPreview(d *ChapterPresenter, r *reader.ReaderPresenter, entries 
 	fmt.Fprint(preview, margin+strings.ReplaceAll(text, "\n", "\n"+margin))
 }
 
-func drawChapterList(d *ChapterPresenter, r *reader.ReaderPresenter, entries []Entry, v *gocui.View, h int, padding ui.Padding) {
+func drawChapterList(d *ChapterPresenter, r *reader.ReaderPresenter, entries []Entry, v *gocui.View, viewport ui.VerticalViewport, padding ui.Padding) {
 	if d == nil {
 		return
 	}
 	w, _ := v.Size()
-	padding = padding.Fit(w, h-1)
 	width := w - padding.Left - padding.Right
-	rows := h - 1 - padding.Top - padding.Bottom
 	margin := strings.Repeat(" ", padding.Left)
 	for row := 0; row < padding.Top; row++ {
 		fmt.Fprintln(v, " ")
 	}
-	d.Top = max(0, min(d.Top, d.Selected, len(entries)-rows))
-	d.Top = max(d.Top, d.Selected-rows+1)
+	rows := viewport.Rows
 	end := min(len(entries), d.Top+rows)
 	for row := 0; row < rows; row++ {
 		i := d.Top + row
@@ -126,22 +145,13 @@ func drawChapterList(d *ChapterPresenter, r *reader.ReaderPresenter, entries []E
 	if d.Searching {
 		prompt = "/" + d.Query
 	}
-	indicators := ""
-	if d.Top > 0 {
-		indicators += "↑"
-	}
-	if end < len(entries) {
-		indicators += "↓"
-	}
-	footerWidth := w - runewidth.StringWidth(indicators)
-	footerLeft := min(padding.Left, footerWidth)
-	promptWidth := min(width, footerWidth-footerLeft)
-	display := prompt
-	if runewidth.StringWidth(display) > promptWidth {
-		display = runewidth.Truncate(display, promptWidth, "")
-	}
-	footer := runewidth.FillRight(strings.Repeat(" ", footerLeft)+display, footerWidth) + indicators
-	fmt.Fprint(v, ui.PaneCells(footer))
+	arrows := viewport.Indicators()
+	footerWidth := w - ui.PaneTextWidth(arrows)
+	margin = margin[:min(padding.Left, footerWidth)]
+	promptWidth := min(width, footerWidth-len(margin))
+	display := ui.TruncatePaneText(prompt, promptWidth, "")
+	footer := margin + display
+	fmt.Fprint(v, ui.PaneCells(footer)+strings.Repeat(" ", footerWidth-ui.PaneTextWidth(footer))+arrows)
 }
 
 func ChapterListLine(title string, page, width int) string {
@@ -164,6 +174,8 @@ func (v ChapterView) Bind(bind ui.Bind, input func(*gocui.Gui, ChapterAction) er
 		{Key: gocui.KeyEnter, Action: SelectChapter},
 		{Key: gocui.KeyArrowUp, Action: PreviousChapter},
 		{Key: gocui.KeyArrowDown, Action: NextChapter},
+		{Key: gocui.KeyPgup, Action: PreviousChapterPage},
+		{Key: gocui.KeyPgdn, Action: NextChapterPage},
 		{Key: gocui.KeyBackspace, Action: DeleteChapterQueryCharacter},
 		{Key: gocui.KeyBackspace2, Action: DeleteChapterQueryCharacter},
 	})
