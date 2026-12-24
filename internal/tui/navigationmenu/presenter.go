@@ -48,11 +48,17 @@ func Fits(width, height int) bool { return width >= MinWidth && height >= MinHei
 func (p *NavigationMenuPresenter) Move(action Action) {
 	switch action {
 	case Previous:
-		if p.selected > p.first {
+		if p.selected == p.first {
+			p.selected = Exit
+		} else {
 			p.selected--
 		}
 	case Next:
-		p.selected = min(Exit, p.selected+1)
+		if p.selected == Exit {
+			p.selected = p.first
+		} else {
+			p.selected++
+		}
 	}
 	p.message = ""
 }

@@ -41,6 +41,14 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 				return strings.HasPrefix(highlight, selected+" ")
 			})
 		}
+		checkWrap := func(first string) {
+			t.Helper()
+			checkSelection("first available item is selected", first, 28, 9)
+			gui.send(t, chapterModalUp, "wrap from the first item to Exit")
+			checkSelection("Up selects Exit", "Exit", 28, 9)
+			gui.send(t, chapterModalDown, "wrap from Exit to the first item")
+			checkSelection("Down selects the first available item", first, 28, 9)
+		}
 		checkExit := func(keys string) {
 			t.Helper()
 			writeRealGUIInput(t, gui.master, keys, "Exit from Navigation")
@@ -55,8 +63,8 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 		}
 		if !r.Loaded {
 			gui.send(t, chapterModalEsc, "open Navigation without a book")
-			checkSelection("Recent books is initially selected", "Recent books", 28, 9)
-			gui.send(t, chapterModalUp+"c", "skip unavailable Chapters and ignore its shortcut")
+			checkWrap("Recent books")
+			gui.send(t, "c", "ignore the unavailable Chapters shortcut")
 			checkSelection("unavailable Chapters cannot be selected", "Recent books", 28, 9)
 			checkExit(strings.Repeat(chapterModalDown, 3) + chapterModalEnter)
 			return
@@ -104,7 +112,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 		gui.send(t, chapterModalEsc, "close Chapters")
 		requireChapterModalClosed(t, "Chapters returns to reader", gui.snapshot(t, r, saves, "after Chapters close"))
 		gui.send(t, "o", "reopen Navigation")
-		checkSelection("Chapters is selected before the Exit shortcut", "Chapters", 28, 9)
+		checkWrap("Chapters")
 		checkExit("q")
 	}, "loaded", "unloaded")
 }
