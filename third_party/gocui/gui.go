@@ -42,6 +42,10 @@ type Gui struct {
 	maxX, maxY  int
 	outputMode  OutputMode
 
+	// BeforeFlush can adjust the composed terminal cells after all views
+	// have been drawn and before the frame is sent to the terminal.
+	BeforeFlush func(*Gui)
+
 	// BgColor and FgColor allow to configure the background and foreground
 	// colors of the GUI.
 	BgColor, FgColor Attribute
@@ -471,6 +475,9 @@ func (g *Gui) flush() error {
 		if err := g.draw(v); err != nil {
 			return err
 		}
+	}
+	if g.BeforeFlush != nil {
+		g.BeforeFlush(g)
 	}
 	termbox.Flush()
 	return nil

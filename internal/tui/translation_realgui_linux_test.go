@@ -17,6 +17,7 @@ import (
 	"ader/internal/tui/ui"
 
 	"github.com/jroimartin/gocui"
+	"github.com/nsf/termbox-go"
 	"golang.org/x/sys/unix"
 )
 
@@ -48,6 +49,9 @@ func TestTranslationFromReaderSelection(t *testing.T) {
 	wait("Russian alias leaves reading mode unchanged", func() bool { return chapterCurrentViewName(gui.g) == "status" })
 
 	gui.send(t, "v"+chapterModalRight+"\x1b[1;2Ct", "translate a selected space")
+	if paintedCells(t, gui)[0].Fg != termbox.Attribute(r.activeTheme().PageBorder) {
+		t.Fatal("selection alone dimmed the page")
+	}
 	wait("blank selection keeps its caret", func() bool {
 		return textSelectionCaretAt(gui.g, "left", 2, 0) && r.Selection().Text == " "
 	})
@@ -63,6 +67,11 @@ func TestTranslationFromReaderSelection(t *testing.T) {
 			strings.Contains(realGUIFrameText(gui.g, translation.TranslationPane+"-frame"), "en → ru")
 	})
 	checkTranslationRequest(t, calls, want)
+	translated := paintedCells(t, gui)
+	if translated[0].Fg == termbox.Attribute(r.activeTheme().PageBorder) ||
+		translated[2*80+2].Fg != termbox.Attribute(r.activeTheme().FocusColor) {
+		t.Fatal("Translation should dim the reader and retain its frame colors")
+	}
 
 	gui.send(t, chapterModalEsc, "close the translation")
 	wait("return to the same selection and caret", func() bool {
@@ -78,6 +87,9 @@ func TestTranslationFromReaderSelection(t *testing.T) {
 	gui.send(t, chapterModalEsc+chapterModalRight+"c", "close Translation, extend and copy in one batch")
 	want += " "
 	wait("copy completes normally", func() bool { return chapterCurrentViewName(gui.g) == "status" && !r.Selecting() })
+	if paintedCells(t, gui)[0].Fg != termbox.Attribute(r.activeTheme().PageBorder) {
+		t.Fatal("copy notice dimmed the reader")
+	}
 	if got := clipboardFixtureFile(t, dir, "payload"); got != want {
 		t.Fatalf("clipboard = %q, want %q", got, want)
 	}

@@ -14,9 +14,68 @@ import (
 	"ader/internal/piper"
 	"ader/internal/tts"
 	"ader/internal/tui/navigationmenu"
+	"ader/internal/tui/ui"
 	"github.com/jroimartin/gocui"
 	"github.com/nsf/termbox-go"
 )
+
+func TestNavigationBackdropRealGUI(t *testing.T) {
+	runChapterModalCases(t, "^TestNavigationBackdropRealGUI$", func(t *testing.T) {
+		r, _ := newChapterModalReader(t, []string{"First chapter", "Second chapter"}, true, 0)
+		r.themeIndex = ThemeIndexForID(os.Getenv(chapterModalCaseEnv))
+		theme := r.activeTheme()
+		gui := startChapterModalGUI(t, r)
+		waitChapterModalInitialLayout(t, gui, r, "reader ready")
+		before := paintedCells(t, gui)
+		gui.send(t, "o", "open Navigation")
+		menu := paintedCells(t, gui)
+		for i, cell := range menu {
+			x, y := i%80, i/80
+			if x >= 26 && x < 54 && y >= 7 && y < 16 {
+				continue
+			}
+			original := before[i]
+			if cell.Ch != original.Ch || cell.Fg&^511 != original.Fg&^511 || cell.Bg&^511 != original.Bg&^511 {
+				t.Fatalf("reader cell (%d,%d) changed glyph or style: %+v to %+v", x, y, original, cell)
+			}
+			if cell.Ch != ' ' && cell.Fg == original.Fg {
+				t.Fatalf("reader cell (%d,%d) still has full color: %+v", x, y, cell)
+			}
+		}
+		if menu[7*80+26].Ch != '╭' || menu[8*80+28].Fg != termbox.Attribute(theme.FooterText)|termbox.AttrReverse ||
+			menu[8*80+28].Bg != termbox.Attribute(theme.FooterBackground) {
+			t.Fatal("Navigation lost its frame or selected row colors")
+		}
+		if theme.ID == "catppuccin-latte" && ui.XtermPalette[menu[0].Bg-1][0] >= 200 {
+			t.Fatal("light theme backdrop is too bright")
+		}
+		if !slices.Equal(menu, paintedCells(t, gui)) {
+			t.Fatal("redraw changed Navigation colors")
+		}
+		gui.send(t, chapterModalEsc, "dismiss Navigation")
+		if !slices.Equal(before, paintedCells(t, gui)) {
+			t.Fatal("Escape did not restore the reader exactly")
+		}
+		gui.send(t, "o", "reopen Navigation")
+		resizeChapterModalTerminal(t, gui, 16, 8, "minimum geometry", navigationmenu.Pane)
+		compact := paintedCells(t, gui)
+		if compact[0].Ch != '╭' || compact[127].Ch != '╯' || compact[17].Fg != termbox.Attribute(theme.FooterText)|termbox.AttrReverse {
+			t.Fatal("minimum Navigation lost frame or selection")
+		}
+		resizeChapterModalTerminal(t, gui, 16, 7, "dismiss on resize", readerRoute)
+		resizeChapterModalTerminal(t, gui, 80, 24, "restore geometry", readerRoute)
+		if !slices.Equal(before, paintedCells(t, gui)) {
+			t.Fatal("resize did not restore the reader exactly")
+		}
+	}, DefaultThemeID, "catppuccin-latte")
+}
+
+func paintedCells(t *testing.T, gui *chapterModalGUI) []termbox.Cell {
+	t.Helper()
+	return realGUIUpdate(t, gui.g, gui.loop, "read painted cells", func() []termbox.Cell {
+		return slices.Clone(termbox.CellBuffer())
+	})
+}
 
 func TestNavigationMenuRealGUI(t *testing.T) {
 	runChapterModalCases(t, "^TestNavigationMenuRealGUI$", func(t *testing.T) {
@@ -233,6 +292,9 @@ func TestNavigationMenuStopsNarrationRealGUI(t *testing.T) {
 		}
 		for _, key := range []string{"o", chapterModalEsc, "c"} {
 			ctx := start()
+			if paintedCells(t, gui)[0].Fg != termbox.Attribute(r.activeTheme().PageBorder) {
+				t.Fatal("playback dimmed the reader")
+			}
 			if key == chapterModalEsc {
 				gui.send(t, " ", "pause playback")
 				gui.waitSnapshot(t, r, saves, "paused playback", func(s chapterModalSnapshot) bool { return s.narrationPaused })
@@ -308,6 +370,11 @@ func TestNarrationPromptHandsOffToNavigationRealGUI(t *testing.T) {
 			}
 		}
 		start()
+		prompt := paintedCells(t, gui)
+		if prompt[0].Fg == termbox.Attribute(r.activeTheme().PageBorder) ||
+			prompt[9*80+13].Fg != termbox.Attribute(r.activeTheme().FocusColor) {
+			t.Fatal("narration prompt should dim the reader and retain its frame colors")
+		}
 		gui.send(t, "o", "press o while the download prompt owns input")
 		if !realGUIUpdate(t, gui.g, gui.loop, "inspect unchanged prompt", promptVisible) {
 			t.Fatal("o changed the active narration prompt")

@@ -118,6 +118,7 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	}
 
 	g.SetManagerFunc(r.layout)
+	g.BeforeFlush = r.shadeBackdrop
 	if err := r.bindBookDialog(g); err != nil {
 		return err
 	}

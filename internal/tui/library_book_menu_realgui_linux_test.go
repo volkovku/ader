@@ -20,6 +20,7 @@ import (
 	"ader/internal/piper"
 
 	"github.com/jroimartin/gocui"
+	"github.com/nsf/termbox-go"
 )
 
 const libraryBookMenuRealGUIEnv = "ADER_TUI_LIBRARY_BOOK_MENU_REAL_GUI"
@@ -962,6 +963,12 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			return current != nil && current.Name() == LibrarySearchPane
 		})
 		groupSnap := realGUIUpdate(t, g, loop, label+" group snapshot", func() realGUIBookMenuSnapshot {
+			cells := termbox.CellBuffer()
+			if cells[3*80+10].Fg != termbox.Attribute(r.activeTheme().FocusColor) ||
+				cells[6*80+10].Fg != termbox.Attribute(r.activeTheme().FocusColor) ||
+				cells[0].Fg == termbox.Attribute(r.activeTheme().PageBorder) {
+				t.Error("group should retain both catalog accents and dim the reader")
+			}
 			return snapshotRealGUIBookMenu(&r, g)
 		})
 		if !groupSnap.screenPresent || groupSnap.menuOpen || groupSnap.sortOpen ||
@@ -1141,6 +1148,13 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		return s != nil && s.BookMenu != nil && s.BookMenu.EntryID == plainEntry.ID &&
 			current != nil && current.Name() == LibraryBookMenuPane && !g.Cursor &&
 			strings.Contains(current.Buffer(), "unexpected OpenWithLocation")
+	})
+	realGUIUpdate(t, g, loop, "check menu colors after failed open", func() bool {
+		cells := termbox.CellBuffer()
+		if cells[3*80+10].Fg == termbox.Attribute(r.activeTheme().FocusColor) {
+			t.Error("failed open restored the catalog behind Book actions")
+		}
+		return true
 	})
 	writeRealGUIInput(t, master, realGUIBookMenuEsc, "dismiss plain book menu")
 	waitRealGUI(t, g, loop, "plain book menu dismissed", func() bool {

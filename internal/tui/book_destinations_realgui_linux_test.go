@@ -16,8 +16,10 @@ import (
 	"ader/internal/book"
 	"ader/internal/history"
 	"ader/internal/library"
+	"ader/internal/tui/libraryui"
 
 	"github.com/jroimartin/gocui"
+	"github.com/nsf/termbox-go"
 )
 
 func queueResizeAndKey(t *testing.T, gui *chapterModalGUI, height int, key string) {
@@ -359,6 +361,11 @@ func TestLibraryDestinationRealGUI(t *testing.T) {
 
 		gui.send(t, "o"+chapterModalDown+chapterModalEnter+"a", "open File System and register its directory")
 		waitRealGUI(t, gui.g, gui.loop, "registration owns focus", func() bool { return chapterCurrentViewName(gui.g) == libraryAddView })
+		accent := termbox.Attribute(p.activeTheme().FocusColor)
+		registration := paintedCells(t, gui)
+		if registration[8*80].Fg != accent || registration[3*80].Fg == accent {
+			t.Fatal("Add Library should retain the form accent and dim File System")
+		}
 		gui.send(t, "Reading room"+chapterModalEnter, "save the library and return to File System")
 		waitRealGUI(t, gui.g, gui.loop, "File System focus restored after registration", func() bool {
 			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView+"-frame"), "[File System]")
@@ -397,6 +404,33 @@ func TestLibraryDestinationRealGUI(t *testing.T) {
 			})
 		}
 		openCatalog()
+		catalog := paintedCells(t, gui)
+		if catalog[80+10].Fg != accent || catalog[4*80+10].Fg != accent || catalog[80].Fg == accent {
+			t.Fatal("catalog should retain both frame accents and dim Library")
+		}
+		gui.send(t, chapterModalDown+"s", "open Sort by")
+		sorted := paintedCells(t, gui)
+		if sorted[2*80+23].Fg != accent || sorted[80+10].Fg == accent ||
+			sorted[4*80+10].Fg != sorted[80+10].Fg || sorted[80] != catalog[80] {
+			t.Fatal("Sort by should dim both catalog panes once")
+		}
+		// Deliver a fresh search to its owning tab while Sort by owns input.
+		realGUIUpdate(t, gui.g, gui.loop, "refresh suspended search", func() bool {
+			p.libraryScreen.RequestSearch(0, library.EntryID{}, libraryui.LibraryEnqueue(gui.g))
+			return true
+		})
+		waitRealGUI(t, gui.g, gui.loop, "suspended results painted", func() bool {
+			return chapterCurrentViewName(gui.g) == LibrarySortPane &&
+				strings.Contains(realGUIFrameText(gui.g, LibraryResultsView), "Catalog fixture")
+		})
+		if refreshed := paintedCells(t, gui); refreshed[5*80+12].Fg == catalog[5*80+12].Fg ||
+			refreshed[5*80+12].Fg&termbox.AttrReverse == 0 {
+			t.Fatal("updated result should remain dimmed and selected")
+		}
+		gui.send(t, chapterModalEsc, "return to catalog")
+		if restored := paintedCells(t, gui); restored[5*80+12] != catalog[5*80+12] {
+			t.Fatal("Escape did not restore the catalog result colors")
+		}
 		gui.send(t, chapterModalPgUp+chapterModalEsc, "keep Library paging inactive in the catalog and return")
 		waitRealGUI(t, gui.g, gui.loop, "Library selection and scroll restored", func() bool {
 			return libraryVisible() && p.Books().Selected == "Reading room" && slices.Equal(rows(), before) && !p.Library().Open
@@ -410,6 +444,10 @@ func TestLibraryDestinationRealGUI(t *testing.T) {
 		openCatalog()
 		gui.send(t, chapterModalDown+chapterModalEnter, "focus the result and open its book actions")
 		waitRealGUI(t, gui.g, gui.loop, "book actions focused", func() bool { return chapterCurrentViewName(gui.g) == LibraryBookMenuPane })
+		actions := paintedCells(t, gui)
+		if actions[3*80+16].Fg != accent || actions[80+10] != sorted[80+10] || actions[4*80+10] != sorted[4*80+10] {
+			t.Fatal("Book actions should dim the catalog exactly as Sort by does")
+		}
 		gui.send(t, chapterModalEnter, "open the selected book")
 		waitRealGUI(t, gui.g, gui.loop, "successful catalog book returns to the reader", func() bool {
 			return p.Reading().Loaded && chapterCurrentViewName(gui.g) == readerRoute && !p.Library().Open && !p.Books().Open
