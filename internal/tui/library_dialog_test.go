@@ -69,6 +69,9 @@ func TestTC01_LoadLibrariesSortsDisplayedLabels(t *testing.T) {
 func TestTC02_SaveCapturesCurrentDirectoryAndAddsSortedEntry(t *testing.T) {
 	dir := t.TempDir()
 	subfolder := filepath.Join(dir, "subfolder")
+	if err := os.Mkdir(subfolder, 0700); err != nil {
+		t.Fatal(err)
+	}
 	old := library.RegistryEntry{Name: "Zulu", Path: filepath.Dir(dir)}
 	want := library.RegistryEntry{Name: " Русский 界 ", Path: dir}
 	list := OpenList{Selected: 1, Top: 1}
@@ -80,10 +83,13 @@ func TestTC02_SaveCapturesCurrentDirectoryAndAddsSortedEntry(t *testing.T) {
 			t.Errorf("Add entry = %+v, want %+v", got, want)
 		}
 		return nil
-	}}}, BookFilesPresenter: BookFilesPresenter{Dir: dir, Files: []FileEntry{{Name: ".."}, {Name: "subfolder", Path: subfolder, Directory: true}}, FilesList: list},
+	}}},
 		Active:      true,
 		Destination: FileSystemDialog,
 	}
+	d.Open(FileSystemDialog, dir)
+	d.Move(1)
+	d.FilesList.Top = 1
 	d.BeginLibraryAdd()
 	m := d.LibraryAdd
 	if m == nil || m.Path != dir || m.Name != "" {
@@ -115,10 +121,11 @@ func TestTC03_SaveUnnamedAndCancelDraft(t *testing.T) {
 	d := bookDialog{BookLibrariesPresenter: LibrariesPresenter{Registry: libraryRegistryStub{add: func(_ context.Context, path, name string) error {
 		added = append(added, library.RegistryEntry{Name: name, Path: path})
 		return nil
-	}}}, BookFilesPresenter: BookFilesPresenter{Dir: dir},
+	}}},
 		Active:      true,
 		Destination: FileSystemDialog,
 	}
+	d.Open(FileSystemDialog, dir)
 	d.BeginLibraryAdd()
 	if !d.SaveLibraryAdd() || d.LibraryAdd != nil {
 		t.Fatal("saving the empty name did not close the modal")
@@ -169,10 +176,11 @@ func TestTC04_FailedWriteCanRetryAndFailedLoadClearsOldEntries(t *testing.T) {
 			}
 			return adds[1:], nil
 		},
-	}}, BookFilesPresenter: BookFilesPresenter{Dir: dir},
+	}},
 		Active:      true,
 		Destination: FileSystemDialog,
 	}
+	d.Open(FileSystemDialog, dir)
 	d.BeginLibraryAdd()
 	m := d.LibraryAdd
 	if m == nil {
@@ -189,7 +197,8 @@ func TestTC04_FailedWriteCanRetryAndFailedLoadClearsOldEntries(t *testing.T) {
 	if m.Message != "" {
 		t.Fatalf("editing left error %q", m.Message)
 	}
-	d.Dir = filepath.Join(dir, "other")
+	other := t.TempDir()
+	d.Browse(other)
 	if !d.SaveLibraryAdd() || d.LibraryAdd != nil {
 		t.Fatal("successful retry did not close the modal")
 	}

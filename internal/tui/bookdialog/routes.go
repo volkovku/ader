@@ -4,11 +4,9 @@ import (
 	"ader/internal/book"
 	"ader/internal/history"
 	"ader/internal/library"
+	"ader/internal/tui/filepicker"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/ui"
-	"github.com/jroimartin/gocui"
-	"os"
-	"path/filepath"
 )
 
 const (
@@ -49,22 +47,8 @@ type BookRecentsPresenter struct {
 }
 
 type BookFilesPresenter struct {
-	listState
-	Files        []FileEntry
-	FilesList    ui.OpenList
+	filepicker.FilePickerPresenter[bookMetadata]
 	ShowFilename bool
-	FileScroll   *ui.FileScroll
-	Dir          string
-}
-
-func (f *BookFilesPresenter) Suspend() {
-	f.listState.Suspend()
-	ui.PauseFileScroll(f.FileScroll)
-}
-
-func (f *BookFilesPresenter) Exit() {
-	f.listState.Exit()
-	ui.StopFileScroll(&f.FileScroll)
 }
 
 type BookLibrariesPresenter struct {
@@ -88,11 +72,9 @@ func DialogForRoute(name string) BookDialogKind {
 type listPresenter interface {
 	navigation.Presenter
 	list() (*ui.OpenList, int)
-	state() *listState
+	diagnostic() *string
 	input(action Action, effects Actions) error
-	footer(width int) string
 	row(index, width int, selected bool, colors rowColors) string
-	prepare(*gocui.Gui, int, int)
 }
 
 func (d *BookDialogPresenter) presenter(destination BookDialogKind) listPresenter {
@@ -116,7 +98,8 @@ func (l *BookLibrariesPresenter) list() (*ui.OpenList, int) {
 	return &l.LibrariesList, len(l.Libraries)
 }
 
-func (t *listState) state() *listState { return t }
+func (t *listState) diagnostic() *string          { return &t.message }
+func (f *BookFilesPresenter) diagnostic() *string { return &f.Diagnostic }
 
 func moveSelection(list *ui.OpenList, count, step int) {
 	list.Selected = max(0, min(list.Selected+step, count-1))
@@ -131,6 +114,9 @@ type Actions struct {
 }
 
 func (d *BookDialogPresenter) Input(action Action, effects Actions) error {
+	if d.Destination == FileSystemDialog {
+		return d.BookFilesPresenter.input(action, effects)
+	}
 	switch action {
 	case DismissBookDialog:
 		effects.Close()
@@ -166,33 +152,22 @@ func (r *BookRecentsPresenter) input(action Action, effects Actions) error {
 }
 
 func (f *BookFilesPresenter) input(action Action, effects Actions) error {
-	switch action {
-	case SelectBook:
-		if len(f.Files) == 0 {
-			return nil
-		}
-		entry := f.Files[f.FilesList.Selected]
-		if entry.Directory {
-			f.Browse(entry.Path)
-		} else {
-			f.open(book.Location{Path: entry.Path}, effects)
-		}
-	case BrowseWorkingDirectory:
-		f.Browse(effects.WorkingDirectory)
-	case BrowseHomeDirectory:
-		home, err := os.UserHomeDir()
-		if err != nil {
-			f.message = err.Error()
-		} else {
-			f.Browse(home)
-		}
-	case BrowseParentDirectory:
-		if parent := filepath.Dir(f.Dir); f.Dir != "" && parent != f.Dir {
-			f.Browse(parent)
-		}
-	case ToggleFileNames:
+	if action == ToggleFileNames {
 		f.ToggleFileView()
+		return nil
 	}
+	f.Input(filepicker.Action(action), filepicker.Actions{
+		Rows:      effects.Rows,
+		LaunchDir: effects.WorkingDirectory,
+		Cancel:    effects.Close,
+		OpenFile: func(path string) error {
+			if err := effects.OpenBook(book.Location{Path: path}); err != nil {
+				return err
+			}
+			effects.Close()
+			return nil
+		},
+	})
 	return nil
 }
 

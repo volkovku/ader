@@ -1,18 +1,15 @@
 package bookdialog
 
 import (
+	"strings"
+
 	"ader/internal/book"
 	"ader/internal/bookfile"
 	"ader/internal/history"
+	"ader/internal/tui/filepicker"
 	"ader/internal/tui/ui"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 
-	"github.com/jroimartin/gocui"
 	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
 )
 
 const OpenView = "open-book"
@@ -25,11 +22,11 @@ const (
 	LibraryDialog
 )
 
-type FileEntry struct {
-	Name, Path            string
+type FileEntry = filepicker.Entry[bookMetadata]
+
+type bookMetadata struct {
 	Author, Title, Format string
 	SeriesNumber          *book.SeriesNumber
-	Directory             bool
 }
 
 type BookDialogPresenter struct {
@@ -53,8 +50,7 @@ func (d *BookDialogPresenter) Open(destination BookDialogKind, initialDir string
 			d.SetMessage(err.Error())
 		}
 	case FileSystemDialog:
-		d.Files, d.FilesList, d.Dir = nil, ui.OpenList{}, ""
-		d.Browse(initialDir)
+		d.BookFilesPresenter.Open(initialDir, d.filePolicy())
 	case LibraryDialog:
 		if err := d.LoadLibraries(); err != nil {
 			d.SetMessage(err.Error())
@@ -62,13 +58,17 @@ func (d *BookDialogPresenter) Open(destination BookDialogKind, initialDir string
 	}
 }
 
-func (d *BookDialogPresenter) Message() string { return d.presenter(d.Destination).state().message }
+func (d *BookDialogPresenter) Message() string { return *d.presenter(d.Destination).diagnostic() }
 
 func (d *BookDialogPresenter) SetMessage(message string) {
-	d.presenter(d.Destination).state().message = message
+	*d.presenter(d.Destination).diagnostic() = message
 }
 
 func (d *BookDialogPresenter) Move(step int) {
+	if d.Destination == FileSystemDialog {
+		d.BookFilesPresenter.Move(step)
+		return
+	}
 	list, count := d.List()
 	moveSelection(list, count, step)
 	d.SetMessage("")
@@ -78,28 +78,10 @@ func (d *BookDialogPresenter) List() (*ui.OpenList, int) {
 	return d.presenter(d.Destination).list()
 }
 
-func (d *BookFilesPresenter) Browse(path string) {
-	files, err := DirectoryEntries(path, d.ShowFilename)
-	if err != nil {
-		d.message = err.Error()
-		return
-	}
-	if d.Dir != path {
-		d.FilesList = ui.OpenList{}
-	} else if d.FilesList.Selected < len(d.Files) {
-		selectedPath := d.Files[d.FilesList.Selected].Path
-		if next := slices.IndexFunc(files, func(entry FileEntry) bool { return entry.Path == selectedPath }); next >= 0 {
-			d.FilesList.Selected = next
-		}
-	}
-	d.Dir, d.Files, d.message = path, files, ""
-	d.FilesList.Selected = max(0, min(d.FilesList.Selected, len(files)-1))
-}
-
 func (d *BookFilesPresenter) ToggleFileView() {
 	showFilename := !d.ShowFilename
 	if err := history.SaveFileView(showFilename); err != nil {
-		d.message = err.Error()
+		d.Diagnostic = err.Error()
 		return
 	}
 	d.SetFileView(showFilename)
@@ -107,116 +89,74 @@ func (d *BookFilesPresenter) ToggleFileView() {
 
 func (d *BookFilesPresenter) SetFileView(showFilename bool) {
 	d.ShowFilename = showFilename
-	d.message = ""
-	d.StopFileScroll()
-	if len(d.Files) == 0 {
-		return
-	}
-	selectedPath := d.Files[d.FilesList.Selected].Path
-	SortFileEntries(d.Files, showFilename)
-	d.FilesList.Selected = slices.IndexFunc(d.Files, func(entry FileEntry) bool { return entry.Path == selectedPath })
+	d.Resort(d.compareBooks)
 }
 
 func DirectoryEntries(path string, showFilename bool) ([]FileEntry, error) {
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return nil, err
-	}
-	var directories, books []FileEntry
-	if parent := filepath.Dir(path); parent != path {
-		directories = append(directories, FileEntry{Name: "..", Path: parent, Directory: true})
-	}
-	for _, entry := range entries {
-		filename := filepath.Join(path, entry.Name())
-		mode := entry.Type()
-		if mode&os.ModeSymlink != 0 {
-			info, err := os.Stat(filename)
-			if err != nil {
-				continue
-			}
-			mode = info.Mode()
-		}
-		if mode.IsDir() {
-			directories = append(directories, FileEntry{Name: entry.Name(), Path: filename, Directory: true})
-			continue
-		}
-		if format := bookfile.Format(filename); mode.IsRegular() && format != "" {
-			entry := FileEntry{Name: entry.Name(), Path: filename, Format: format}
-			if metadata, err := bookfile.ReadMetadata(filename); err == nil {
-				entry.Author = strings.Join(metadata.Authors, ", ")
-				entry.Title = metadata.Title
-				entry.SeriesNumber = metadata.SeriesNumber
-			}
-			books = append(books, entry)
-		}
-	}
-	files := append(directories, books...)
-	SortFileEntries(files, showFilename)
-	return files, nil
+	d := BookFilesPresenter{ShowFilename: showFilename}
+	return filepicker.ReadDirectory(path, d.filePolicy())
 }
 
-func SortFileEntries(files []FileEntry, showFilename bool) {
-	firstBook := slices.IndexFunc(files, func(entry FileEntry) bool { return !entry.Directory })
-	if firstBook < 0 {
-		firstBook = len(files)
+func (d *BookFilesPresenter) filePolicy() filepicker.Policy[bookMetadata] {
+	return filepicker.Policy[bookMetadata]{
+		File:    readBookMetadata,
+		Compare: d.compareBooks,
 	}
-	alphabet := collate.New(language.Und, collate.IgnoreCase)
-	firstDir := 0
-	if firstBook > 0 && files[0].Name == ".." {
-		firstDir = 1
+}
+
+func readBookMetadata(path string) (bookMetadata, bool) {
+	format := bookfile.Format(path)
+	if format == "" {
+		return bookMetadata{}, false
 	}
-	slices.SortStableFunc(files[firstDir:firstBook], func(a, b FileEntry) int {
+	data := bookMetadata{Format: format}
+	if metadata, err := bookfile.ReadMetadata(path); err == nil {
+		data.Author = strings.Join(metadata.Authors, ", ")
+		data.Title = metadata.Title
+		data.SeriesNumber = metadata.SeriesNumber
+	}
+	return data, true
+}
+
+func (d *BookFilesPresenter) compareBooks(a, b FileEntry, alphabet *collate.Collator) int {
+	if d.ShowFilename {
 		return alphabet.CompareString(a.Name, b.Name)
-	})
-	slices.SortStableFunc(files[firstBook:], func(a, b FileEntry) int {
-		if showFilename {
-			return alphabet.CompareString(a.Name, b.Name)
-		}
-		if byNumber := a.SeriesNumber.Compare(b.SeriesNumber); byNumber != 0 {
-			return byNumber
-		}
-		switch {
-		case a.Author == "" && b.Author != "":
-			return 1
-		case a.Author != "" && b.Author == "":
-			return -1
-		}
-		if byAuthor := alphabet.CompareString(a.Author, b.Author); byAuthor != 0 {
-			return byAuthor
-		}
-		if byTitle := alphabet.CompareString(a.DisplayTitle(), b.DisplayTitle()); byTitle != 0 {
-			return byTitle
-		}
-		return alphabet.CompareString(a.Name, b.Name)
-	})
-}
-
-func (d *BookFilesPresenter) StopFileScroll() {
-	ui.StopFileScroll(&d.FileScroll)
-}
-
-func (d *BookFilesPresenter) UpdateFileScroll(g *gocui.Gui, path, text string, width int) {
-	ui.ResetFileScroll(&d.FileScroll, path, text, width)
-	ui.ScheduleFileScroll(g, &d.FileScroll)
+	}
+	if byNumber := a.Data.SeriesNumber.Compare(b.Data.SeriesNumber); byNumber != 0 {
+		return byNumber
+	}
+	switch {
+	case a.Data.Author == "" && b.Data.Author != "":
+		return 1
+	case a.Data.Author != "" && b.Data.Author == "":
+		return -1
+	}
+	if byAuthor := alphabet.CompareString(a.Data.Author, b.Data.Author); byAuthor != 0 {
+		return byAuthor
+	}
+	if byTitle := alphabet.CompareString(displayTitle(a), displayTitle(b)); byTitle != 0 {
+		return byTitle
+	}
+	return alphabet.CompareString(a.Name, b.Name)
 }
 
 // Action describes an operation in the book dialog.
 type Action uint8
 
 const (
-	DismissBookDialog Action = iota
-	NextBook
-	PreviousBook
-	NextBookPage
-	PreviousBookPage
-	SelectBook
-	BrowseWorkingDirectory
-	BrowseHomeDirectory
-	BrowseParentDirectory
-	ToggleFileNames
-	ShowRecentBooks
-	ShowFileSystem
-	ShowLibrary
+	DismissBookDialog      Action = Action(filepicker.Cancel)
+	NextBook               Action = Action(filepicker.Next)
+	PreviousBook           Action = Action(filepicker.Previous)
+	NextBookPage           Action = Action(filepicker.NextPage)
+	PreviousBookPage       Action = Action(filepicker.PreviousPage)
+	SelectBook             Action = Action(filepicker.Select)
+	BrowseWorkingDirectory Action = Action(filepicker.Launch)
+	BrowseHomeDirectory    Action = Action(filepicker.Home)
+	BrowseParentDirectory  Action = Action(filepicker.Parent)
+	ToggleFileNames        Action = Action(filepicker.CurrentDirectory) + 1
+	ShowRecentBooks               = ToggleFileNames + 1
+	ShowFileSystem                = ShowRecentBooks + 1
+	ShowLibrary                   = ShowFileSystem + 1
 )
 
 // State describes the active book-opening dialog and selected row.

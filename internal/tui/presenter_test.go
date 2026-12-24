@@ -1008,3 +1008,90 @@ func TestBookmarkBookSwitch(t *testing.T) {
 		t.Fatalf("restored bookmarks = %v", got)
 	}
 }
+
+func TestFileSystemChildRoundTrip(t *testing.T) {
+	root := presenterHome(t)
+	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"notes.txt", "story.fb2"} {
+		if err := os.WriteFile(filepath.Join(child, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := tui.NewAppPresenter(tui.StartupOptions{Resume: true, StartDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Resize(80, 24)
+	check := func(action tui.BookDialogAction, selected string) {
+		t.Helper()
+		if err := p.BookDialog(action); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Books(); !got.Open || got.Title != "File System" || got.Selected != selected || got.Message != "" {
+			t.Fatalf("after %v got %+v, want %q selected", action, got, selected)
+		}
+	}
+	check(tui.ShowFileSystem, "../")
+	check(tui.NextBook, "child/")
+	check(tui.SelectBook, "../")
+	check(tui.NextBook, "story.fb2")
+	check(tui.BrowseParentDirectory, "../")
+	check(tui.NextBook, "child/")
+}
+
+func TestFileSystemPreferenceFailurePreservesSelection(t *testing.T) {
+	state := presenterHome(t)
+	dir := t.TempDir()
+	for name, title := range map[string]string{"a.fb2": "Zulu", "z.fb2": "Alpha"} {
+		body := "<FictionBook><description><title-info><book-title>" + title + "</book-title></title-info></description><body><p>Reader text.</p></body></FictionBook>"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := tui.NewAppPresenter(tui.StartupOptions{Resume: true, StartDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Resize(80, 24)
+	check := func(action tui.BookDialogAction, selected string, failed bool) {
+		t.Helper()
+		if err := p.BookDialog(action); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Books(); !got.Open || got.Selected != selected || (got.Message != "") != failed {
+			t.Fatalf("after %v got %+v, want %q, diagnostic %t", action, got, selected, failed)
+		}
+	}
+	check(tui.ShowFileSystem, "../", false)
+	check(tui.NextBook, "Alpha", false)
+	blocked := filepath.Join(dir, "a.fb2")
+	for _, key := range []string{"XDG_STATE_HOME", "LOCALAPPDATA", "HOME", "USERPROFILE"} {
+		t.Setenv(key, blocked)
+	}
+	check(tui.ToggleFileNames, "Alpha", true)
+	check(tui.NextBook, "Zulu", false)
+	check(tui.PreviousBook, "Alpha", false)
+	for _, key := range []string{"XDG_STATE_HOME", "LOCALAPPDATA", "HOME", "USERPROFILE"} {
+		t.Setenv(key, state)
+	}
+	check(tui.ToggleFileNames, "z.fb2", false)
+	check(tui.PreviousBook, "a.fb2", false)
+	check(tui.NextBook, "z.fb2", false)
+	if startup, err := history.ReadStartup(nil); err != nil || !startup.ShowFilename {
+		t.Fatalf("saved filename preference = %+v, %v", startup, err)
+	}
+	if err := p.BookDialog(tui.SelectBook); err != nil {
+		t.Fatal(err)
+	}
+	if p.Books().Open || !p.Reading().Loaded {
+		t.Fatalf("opening selected book left %+v and reader %+v", p.Books(), p.Reading())
+	}
+	if recents, err := history.Recents(); err != nil || len(recents) != 1 || recents[0].Path != filepath.Join(dir, "z.fb2") {
+		t.Fatalf("opened book history = %+v, %v", recents, err)
+	}
+}

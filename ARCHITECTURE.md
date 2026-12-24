@@ -19,7 +19,8 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | Package | Responsibility |
 | --- | --- |
 | [`reader`](internal/tui/reader) | Reading position, pagination and reflow, page rendering, and book-wide text selection |
-| [`bookdialog`](internal/tui/bookdialog) | The Recent books, File System, and Library dialogs and their shared list rendering |
+| [`bookdialog`](internal/tui/bookdialog) | Recent books, the File System book host, and the registered Library list |
+| [`filepicker`](internal/tui/filepicker) | Reusable file and folder navigation, presentation, and host actions |
 | [`navigationmenu`](internal/tui/navigationmenu) | The reader’s Navigation modal and destination selection |
 | [`libraryui`](internal/tui/libraryui) | The All, Title, Authors, and Series search tabs, groups, registration, sorting, and book actions |
 | [`chapters`](internal/tui/chapters) | Chapter list, search, preview, and selection |
@@ -65,6 +66,16 @@ Use `ui.InsetDialogPane` with `ui.VerticalScrollbar` to place the track on the r
 Use `ui.VerticalViewport` for direction indicators on every vertically scrollable dialog. Show ↓ when there are rows below, ↑ when there are rows above, and ↑↓ when both directions are available. Hide the indicators when all rows fit. Use the actual viewport bounds, since the thumb can fill a one-row track. Reserve the right end of the bottom border for the indicators. Chapters and Bookmarks use the right end of their search and message row. Use ^ and v when the terminal counts arrows as wide. Recalculate after scrolling and resizing.
 
 Check the frame and page movement in a pseudo-terminal at 80×24 and 8×7. With default padding the book lists have 14 and 3 rows respectively. Chapters and Bookmarks have 3 rows with the preview at 80×24 and 1 row with extra space above the prompt at 8×7. Verify that the thumb stays beside the rows after a resize and that an ambiguous-width glyph uses its ASCII fallback in East Asian width mode.
+
+## File and folder picker
+
+[Filepicker](internal/tui/filepicker) provides a terminal-independent `FilePickerPresenter[T]` and a gocui `FilePickerView[T]`. Each host owns an instance and supplies its pane, launch directory and actions. The presenter owns the listing, selection, viewport, diagnostic and scroll lifetime. A successful browse preserves the path through a link. An unsuccessful read keeps the last successful listing. Enter descends into a directory or passes the original file path to the host. Esc invokes the host's cancel action.
+
+For Files, call `filepicker.New(start)` and pass the result as `Picker` to a `FilePickerView[struct{}]`. Set `Pane` and supply `Actions` with `LaunchDir`, `OpenFile` and `Cancel`. The host can keep the picker open after accepting a file. An error returned by the host appears below the list. Use `Policy[T].File` to filter regular files and attach host data, `Compare` to order them, and `Label` on the view to provide a label and fixed suffix.
+
+For Folders only, call `picker.Open(start, filepicker.Policy[struct{}]{FoldersOnly: true})` on a fresh `FilePickerPresenter[struct{}]`. Supply `Actions.ChooseDirectory` and set `Current` on the view to `&filepicker.DirectoryBinding{Key: 's', Hint: "Select", ShortHint: "Use"}`. The action receives the open directory even when a child is highlighted. The host chooses the key. The picker reserves `c` for the launch directory and `h` for home. A collision fails before any bindings are installed. Both examples use `view.Bind` to install bindings and `view.Draw` to render. Hosts with their own dispatch can use `BindNavigation` and forward actions to `picker.Input`. Forward the route lifecycle to the presenter so suspending pauses the selected label and exiting stops its timer.
+
+[File System](internal/tui/bookdialog) supplies book metadata, order, labels and format suffixes. Its current-directory binding is `a` for registration. The app owns book opening, preference persistence, focus and navigation. [The terminal tests](internal/tui/filepicker_realgui_linux_test.go) exercise both generic hosts with their own panes.
 
 ## Bookmarks
 

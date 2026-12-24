@@ -1,19 +1,19 @@
 package bookdialog
 
 import (
-	"ader/internal/book"
-	"ader/internal/history"
-	"ader/internal/tui/navigation"
-	"ader/internal/tui/ui"
 	"fmt"
-	"github.com/jroimartin/gocui"
-	"github.com/mattn/go-runewidth"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode"
 
-	"golang.org/x/text/unicode/norm"
+	"ader/internal/book"
+	"ader/internal/history"
+	"ader/internal/tui/filepicker"
+	"ader/internal/tui/navigation"
+	"ader/internal/tui/ui"
+
+	"github.com/jroimartin/gocui"
+	"github.com/mattn/go-runewidth"
 )
 
 type BookDialogView struct {
@@ -23,84 +23,39 @@ type BookDialogView struct {
 }
 
 const (
-	BookDialogMinWidth  = 8
-	BookDialogMinHeight = 7 // Frame, two margins, and three list rows.
+	BookDialogMinWidth  = ui.ListDialogMinWidth
+	BookDialogMinHeight = ui.ListDialogMinHeight
 )
 
 func (v BookDialogView) Rows(terminalHeight int, message string) int {
-	return listRows(min(terminalHeight, max(8, terminalHeight*3/4)), message)
-}
-
-func listRows(height int, message string) int {
-	rows := height - 4 // Frame and vertical padding.
-	if message != "" {
-		rows--
-	}
-	return max(0, rows)
+	return ui.ListDialogRows(terminalHeight, message)
 }
 
 func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Theme, libraryOpen bool) error {
 	if !d.Active {
 		return nil
 	}
-	w, h := g.Size()
-	width, height := min(w, 88), min(h, max(8, h*3/4))
-	x, y := (w-width)/2, (h-height)/2
 	presenter := v.presenter
 	if presenter == nil {
 		presenter = d.presenter(v.Destination)
 	}
-	title := "[" + v.Destination.Title() + "]"
-	rows := listRows(height, presenter.state().message)
-	empty := "No books or folders"
-	switch v.Destination {
-	case RecentBooksDialog:
-		empty = "No recent books"
-	case FileSystemDialog:
-		if room := width - 2 - ui.PaneTextWidth(title) - 1; d.Dir != "" && room > 0 {
-			dir := directoryTitle(d.Dir)
-			if ui.PaneTextWidth(dir) > room {
-				dir = "…" + string(filepath.Separator) + directoryTitle(filepath.Base(d.Dir))
-			}
-			title += " " + ui.TruncatePaneText(dir, room, "…")
-		}
-	case LibraryDialog:
-		empty = "No libraries"
+	if files, ok := presenter.(*BookFilesPresenter); ok {
+		return files.filePickerView().Draw(g, theme)
 	}
-	list, count := presenter.list()
-	visible := *list
-	visible.Fit(count, rows)
-	if !libraryOpen {
-		*list = visible
+	list := bookList(presenter, rowColors{theme.FooterText, theme.FooterBackground, theme.PageBorder})
+	list.Pane = OpenView
+	list.Title = "[" + v.Destination.Title() + "]"
+	list.Footer = " Enter Open  Esc Close "
+	list.Empty = "No recent books"
+	if v.Destination == LibraryDialog {
+		list.Footer = " Enter Open catalog  Esc Close "
+		list.Empty = "No libraries"
 	}
-	// The list paints its own margins inside the full dialog pane.
-	viewport := ui.VerticalViewport{Rows: rows, Top: visible.Top, Count: count}
-	bar := append([]string{""}, viewport.Scrollbar()...)
-	view, err := ui.InsetDialogPane(g, OpenView, title, viewport.Footer(presenter.footer(width), width-2),
-		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor, 0, bar)
-	if err != nil {
-		return err
+	if libraryOpen {
+		visible := *list.List
+		list.List = &visible
 	}
-	if _, err := g.SetCurrentView(OpenView); err != nil {
-		return err
-	}
-	fmt.Fprintln(view, " ")
-	drawBookList(presenter, g, view, visible, count, rows, theme.PageBorder, empty)
-	return nil
-}
-
-// A zero-advance rune occupies a gocui cell but can shift the terminal frame.
-// Compose accents for display and make any remaining marks or controls visible.
-func directoryTitle(path string) string {
-	var label strings.Builder
-	for _, ch := range norm.NFC.String(DisplayOpenText(path)) {
-		if unicode.IsMark(ch) || unicode.Is(unicode.Cf, ch) || runewidth.RuneWidth(ch) == 0 {
-			fmt.Fprintf(&label, "<%U>", ch)
-		} else {
-			label.WriteRune(ch)
-		}
-	}
-	return label.String()
+	return list.Draw(g, theme)
 }
 
 func NewView(dialog *BookDialogPresenter, route string, navigationView navigation.View) BookDialogView {
@@ -108,48 +63,24 @@ func NewView(dialog *BookDialogPresenter, route string, navigationView navigatio
 	return BookDialogView{Destination: destination, presenter: dialog.presenter(destination), View: navigationView}
 }
 
-func (d *BookDialogPresenter) DrawBookList(g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute) {
-	presenter := d.presenter(d.Destination)
+func bookList(presenter listPresenter, colors rowColors) ui.ListDialog {
 	list, count := presenter.list()
+	return ui.ListDialog{
+		List: list, Count: count, Diagnostic: *presenter.diagnostic(),
+		Row: func(index, width int, selected bool) string {
+			return presenter.row(index, width, selected, colors)
+		},
+	}
+}
+
+func (d *BookDialogPresenter) DrawBookList(g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute) {
+	list := bookList(d.presenter(d.Destination), rowColors{v.FgColor, v.BgColor, leaderColor})
+	list.Empty = "No books or folders"
 	if d.Message() != "" {
 		rows--
 	}
-	list.Fit(count, rows)
-	drawBookList(presenter, g, v, *list, count, rows, leaderColor, "No books or folders")
-}
-
-func drawBookList(presenter listPresenter, g *gocui.Gui, v *gocui.View, list ui.OpenList, count, rows int, leaderColor gocui.Attribute, empty string) {
-	w, _ := v.Size()
-	width := w - 2
-	message := presenter.state().message
-	presenter.prepare(g, rows, width)
-	colors := rowColors{v.FgColor, v.BgColor, leaderColor}
-	for row := 0; row < rows; row++ {
-		i := list.Top + row
-		text := " "
-		switch {
-		case i < count:
-			text = presenter.row(i, width, i == list.Selected, colors)
-		case row == 0 && count == 0:
-			text = runewidth.Truncate(empty, width, "…")
-		}
-		fmt.Fprintln(v, " "+ui.PaneCells(text))
-	}
-	if message != "" {
-		fmt.Fprintln(v, " "+ui.PaneCells(runewidth.Truncate(DisplayOpenText(message), width, "…")))
-	}
-	fmt.Fprint(v, " ")
-}
-
-func (t *listState) prepare(*gocui.Gui, int, int) {}
-
-func (f *BookFilesPresenter) prepare(g *gocui.Gui, rows, width int) {
-	if rows <= 0 || len(f.Files) == 0 {
-		f.StopFileScroll()
-	} else if f.active {
-		entry := f.Files[f.FilesList.Selected]
-		f.UpdateFileScroll(g, entry.Path, f.FileLabel(entry), FileLabelWidth(width, entry.Format))
-	}
+	list.List.Fit(list.Count, rows)
+	list.DrawRows(v, rows)
 }
 
 type rowColors struct{ foreground, background, leader gocui.Attribute }
@@ -179,71 +110,52 @@ func highlightRow(text string, width int, selected bool, color gocui.Attribute) 
 	return text
 }
 
-func (r *BookRecentsPresenter) footer(int) string {
-	return " Enter Open  Esc Close "
+func bookFilesView() filepicker.FilePickerView[bookMetadata] {
+	return filepicker.FilePickerView[bookMetadata]{
+		Pane:    OpenView,
+		Title:   FileSystemDialog.Title(),
+		Empty:   "No books or folders",
+		Current: &filepicker.DirectoryBinding{Key: 'a', Hint: "Add library", ShortHint: "Add"},
+	}
 }
 
-func (l *BookLibrariesPresenter) footer(int) string { return " Enter Open catalog  Esc Close " }
-
-func (f *BookFilesPresenter) footer(width int) string {
-	add := " a Add library"
-	if width-2 < len(add) {
-		add = " a Add"
-	}
-	label := "  m Filename "
+func (f *BookFilesPresenter) filePickerView() filepicker.FilePickerView[bookMetadata] {
+	view := bookFilesView()
+	view.Picker = &f.FilePickerPresenter
+	view.Label = f.bookLabel
+	view.ExtraHint = "m Filename"
 	if f.ShowFilename {
-		label = "  m Author/title "
+		view.ExtraHint = "m Author/title"
 	}
-	return add + "  Enter Open  c Launch dir  h Home  Esc Close" + label
+	return view
 }
 
 func (d *BookFilesPresenter) FileLine(i, width int) string {
-	entry := d.Files[i]
-	title := d.FileLabel(entry)
-	labelWidth := FileLabelWidth(width, entry.Format)
-	if d.FileScroll != nil && i == d.FilesList.Selected {
-		title = runewidth.Truncate(d.FileScroll.Text[d.FileScroll.Offset:], labelWidth, "")
-	} else if labelWidth > 0 {
-		title = runewidth.Truncate(title, labelWidth, "…")
-	} else {
-		title = ""
-	}
-	if entry.Format == "" {
-		return title
-	}
-	if room := width - len(entry.Format); room > 0 {
-		return runewidth.FillRight(title, room) + entry.Format
-	}
-	return runewidth.Truncate(entry.Format, width, "")
+	return d.filePickerView().FileLine(i, width)
 }
 
 func (d *BookFilesPresenter) FileLabel(entry FileEntry) string {
-	if entry.Directory {
-		return DisplayOpenText(entry.Name) + string(filepath.Separator)
-	}
+	label, _ := d.filePickerView().LabelFor(entry)
+	return label
+}
+
+func (d *BookFilesPresenter) bookLabel(entry FileEntry) (string, string) {
 	if d.ShowFilename {
-		return DisplayOpenText(entry.Name)
+		return entry.Name, entry.Data.Format
 	}
-	title := entry.DisplayTitle()
-	if entry.Author != "" {
-		title = entry.Author + " · " + title
+	title := displayTitle(entry)
+	if entry.Data.Author != "" {
+		title = entry.Data.Author + " · " + title
 	}
-	if entry.SeriesNumber != nil {
-		title = entry.SeriesNumber.String() + " · " + title
+	if entry.Data.SeriesNumber != nil {
+		title = entry.Data.SeriesNumber.String() + " · " + title
 	}
-	return DisplayOpenText(title)
+	return title, entry.Data.Format
 }
 
-func FileLabelWidth(width int, format string) int {
-	if format == "" {
-		return width
-	}
-	return max(0, width-len(format)-1)
-}
-
-func (e FileEntry) DisplayTitle() string {
-	if e.Title != "" {
-		return e.Title
+func displayTitle(e FileEntry) string {
+	if e.Data.Title != "" {
+		return e.Data.Title
 	}
 	return e.Name
 }
@@ -296,41 +208,28 @@ func (v BookDialogView) Focus(g *gocui.Gui) error {
 }
 
 func (v BookDialogView) Bind(
-	bind func(string, any, gocui.Modifier, func(*gocui.Gui, *gocui.View) error) error,
+	bind ui.Bind,
 	input func(*gocui.Gui, Action) error,
 	register func(*gocui.Gui) error,
 ) error {
-	type keyAction struct {
-		key    any
-		action Action
-	}
-	bindings := []keyAction{
-		{gocui.KeyEsc, DismissBookDialog},
-		{gocui.KeyArrowUp, PreviousBook}, {gocui.KeyArrowDown, NextBook},
-		{gocui.KeyPgup, PreviousBookPage}, {gocui.KeyPgdn, NextBookPage},
-		{gocui.KeyEnter, SelectBook},
-	}
 	if v.Destination == FileSystemDialog {
-		bindings = append(bindings,
-			keyAction{'c', BrowseWorkingDirectory},
-			keyAction{gocui.KeyBackspace, BrowseParentDirectory},
-			keyAction{gocui.KeyBackspace2, BrowseParentDirectory},
-			keyAction{'h', BrowseHomeDirectory},
-			keyAction{'m', ToggleFileNames},
-		)
-		if err := bind(OpenView, 'a', gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
-			return register(g)
-		}); err != nil {
+		err := bookFilesView().BindNavigation(bind, func(g *gocui.Gui, action filepicker.Action) error {
+			if action == filepicker.CurrentDirectory {
+				return register(g)
+			}
+			return input(g, Action(action))
+		})
+		if err != nil {
 			return err
 		}
+		return ui.BindActions(bind, OpenView, input, []ui.KeyAction[Action]{{Key: 'm', Action: ToggleFileNames}})
 	}
-	for _, binding := range bindings {
-		action := binding.action
-		if err := bind(OpenView, binding.key, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
-			return input(g, action)
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return ui.BindActions(bind, OpenView, input, []ui.KeyAction[Action]{
+		{Key: gocui.KeyEsc, Action: DismissBookDialog},
+		{Key: gocui.KeyArrowUp, Action: PreviousBook},
+		{Key: gocui.KeyArrowDown, Action: NextBook},
+		{Key: gocui.KeyPgup, Action: PreviousBookPage},
+		{Key: gocui.KeyPgdn, Action: NextBookPage},
+		{Key: gocui.KeyEnter, Action: SelectBook},
+	})
 }

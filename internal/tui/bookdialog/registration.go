@@ -2,6 +2,7 @@ package bookdialog
 
 import (
 	"ader/internal/library"
+	"ader/internal/tui/filepicker"
 	"ader/internal/tui/libraryui/registration"
 	"ader/internal/tui/ui"
 	"context"
@@ -56,17 +57,16 @@ func (d *BookDialogPresenter) BeginLibraryAdd() {
 	if d.Destination != FileSystemDialog || d.LibraryAdd != nil {
 		return
 	}
-	if d.Dir == "" {
-		d.BookFilesPresenter.message = "No current directory"
-		return
-	}
-	path, err := filepath.Abs(d.Dir)
-	if err != nil {
-		d.BookFilesPresenter.message = fmt.Sprintf("Resolve current directory: %v", err)
-		return
-	}
-	d.BookFilesPresenter.message = ""
-	d.LibraryAdd = &LibraryAddDialog{Path: path}
+	d.BookFilesPresenter.Input(filepicker.CurrentDirectory, filepicker.Actions{
+		ChooseDirectory: func(dir string) error {
+			path, err := filepath.Abs(dir)
+			if err != nil {
+				return fmt.Errorf("Resolve current directory: %w", err)
+			}
+			d.LibraryAdd = &LibraryAddDialog{Path: path}
+			return nil
+		},
+	})
 }
 
 func (d *BookDialogPresenter) CancelLibraryAdd() {

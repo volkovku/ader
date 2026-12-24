@@ -494,3 +494,63 @@ func TestIndependentBookDestinationReadDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func TestFileSystemRegistrationRetryRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestFileSystemRegistrationRetryRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		config := filepath.Join(t.TempDir(), "blocked")
+		if err := os.WriteFile(config, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("XDG_CONFIG_HOME", config)
+		root := t.TempDir()
+		for _, name := range []string{"A", "B"} {
+			if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p, err := NewAppPresenter(StartupOptions{Resume: true, StartDir: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		gui := startChapterModalGUI(t, p)
+		waitRealGUI(t, gui.g, gui.loop, "initial reader", func() bool {
+			return chapterCurrentViewName(gui.g) == readerRoute
+		})
+		gui.send(t, "f"+chapterModalDown+"achma"+chapterModalEnter, "register the directory with A highlighted")
+		waitRealGUI(t, gui.g, gui.loop, "failed registration retains edited name", func() bool {
+			state := p.Library()
+			return chapterCurrentViewName(gui.g) == libraryAddView && state.Registering &&
+				state.RegistrationName == "chma" && state.Error != "" && p.Books().Selected == "A/"
+		})
+		if err := os.Remove(config); err != nil {
+			t.Fatal(err)
+		}
+		gui.send(t, chapterModalEnter+chapterModalDown, "retry and pass Down to the restored picker")
+		waitRealGUI(t, gui.g, gui.loop, "registration saved and B selected", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && !p.Library().Registering && p.Books().Selected == "B/"
+		})
+		gui.send(t, "adraft"+chapterModalEsc+chapterModalUp, "cancel the draft and restore picker input")
+		waitRealGUI(t, gui.g, gui.loop, "cancelled draft and A selected", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && !p.Library().Registering && p.Books().Selected == "A/"
+		})
+		registry, err := library.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := registry.List(context.Background()); err != nil || !slices.Equal(entries, []library.RegistryEntry{{Name: "chma", Path: root}}) {
+			t.Fatalf("registered entries %+v, %v", entries, err)
+		}
+		resizeChapterModalTerminal(t, gui, 80, 7, "short File System", OpenView)
+		gui.send(t, "?"+strings.Repeat(chapterModalDown, 4), "scroll Help without moving the picker")
+		waitRealGUI(t, gui.g, gui.loop, "Help owns arrows", func() bool {
+			return chapterCurrentViewName(gui.g) == HelpPane && p.Books().Selected == "A/" &&
+				strings.Contains(realGUIFrameText(gui.g, HelpPane), "PgUp / PgDn")
+		})
+		gui.send(t, "?"+chapterModalDown, "return from Help and move the picker")
+		waitRealGUI(t, gui.g, gui.loop, "restored picker owns arrows", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && p.Books().Selected == "B/"
+		})
+	})
+}
