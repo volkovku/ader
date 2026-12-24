@@ -101,7 +101,11 @@ For book imports, test the applicable paths through `bookfile.Open` and `bookfil
 
 Run the full suite with `go test ./...`. Exercise Presenter behavior and stack transitions without a terminal, and use pseudo-terminal integration tests for rendering, focus, and keybinding handoff. Cover nested return, tab state restoration, resize, and failure paths when changing the routes involved.
 
+Start independent terminal tests with `startRealGUILoop` or, for a synchronous test, [`runTerminalLoop`](internal/tui/tui.go). Both use the application's Escape decoding. When testing input handoff, send Esc and the next key in the same batch.
+
 For changes to Unicode dialog titles or frame widths, check the rendered terminal alongside the gocui cell buffer. In an 80×24 tmux pane, launch Ader with `-dir` pointing to each of two temporary directories named `$'Cafe\u0301'` and `$'Cafe\u0301\u0338'`. Open File System with `f` and inspect `tmux capture-pane -pN`. The top-right corner must occupy column 80 in both cases. Verify that the displayed title fits and that a book opens from the original directory. See [the File System title test](internal/tui/book_destinations_realgui_linux_test.go) for the corresponding buffer checks.
+
+For rows with fixed columns, check the rendered terminal and inspect the painted gocui cells at a narrow width. Use a label with a composable accent and a remaining combining mark, such as `A\u0301\u0338BC`. A string width calculation can miss cells occupied by combining marks. Verify both margins and the exact positions of fixed columns before selection, after selection and during horizontal scrolling. For file rows, also verify that Enter opens the original path. See [`TestFilesPickerUnicodeSuffixRealGUI`](internal/tui/filepicker_realgui_linux_test.go) for an eight-cell row with a fixed `TXT` suffix.
 
 For a dialog that wraps and scrolls text, exercise the minimum supported geometry in a pseudo-terminal. Cover a word exactly as wide as the content area, a word wider than the area, and East Asian width mode when the frame uses ambiguous-width glyphs. Check the painted frame, padding, and scrollbar as applicable, and verify that scrolling reaches the final row. Follow the [Translation pseudo-terminal tests](internal/tui/translation_realgui_linux_test.go) for examples.
 

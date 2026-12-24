@@ -61,10 +61,16 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 	if err := r.bindKeys(g); err != nil {
 		return err
 	}
-	if err := g.MainLoop(); err != gocui.ErrQuit {
+	if err := runTerminalLoop(g); err != gocui.ErrQuit {
 		return err
 	}
 	return nil
+}
+
+func runTerminalLoop(g *gocui.Gui) error {
+	// Decode Esc as a separate key even when the next keystroke is already queued.
+	g.InputEsc = true
+	return g.MainLoop()
 }
 
 func (r *terminalView) bindKeys(g *gocui.Gui) error {
@@ -125,7 +131,6 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			route.View = r.routeView(route)
 		}
 	}
-	g.InputEsc = true
 	r.events.wake = func() {
 		g.Update(func(*gocui.Gui) error {
 			r.ApplyPending()

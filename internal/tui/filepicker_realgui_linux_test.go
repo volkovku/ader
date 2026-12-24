@@ -21,7 +21,6 @@ func startPickerGUI(t *testing.T, view filepicker.FilePickerView[struct{}]) *cha
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.InputEsc = true
 	gui := &chapterModalGUI{g: g, barrier: &chapterModalBarrier{}, master: os.NewFile(3, "pty-master")}
 	g.SetManagerFunc(func(g *gocui.Gui) error {
 		return view.Draw(g, ui.Themes[0])

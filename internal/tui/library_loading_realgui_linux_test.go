@@ -859,7 +859,7 @@ func testLibraryLoadingRealGUISweepColors(t *testing.T) {
 		}
 		return nil
 	})
-	if err := g.MainLoop(); !errors.Is(err, stop) {
+	if err := runTerminalLoop(g); !errors.Is(err, stop) {
 		t.Fatalf("sweep real GUI loop: %v, want stop sentinel", err)
 	}
 }

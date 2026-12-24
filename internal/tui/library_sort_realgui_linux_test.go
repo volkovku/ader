@@ -116,7 +116,7 @@ type realGUILoop struct {
 func startRealGUILoop(g *gocui.Gui) *realGUILoop {
 	loop := &realGUILoop{done: make(chan struct{})}
 	go func() {
-		loop.err = g.MainLoop()
+		loop.err = runTerminalLoop(g)
 		close(loop.done)
 	}()
 	return loop
