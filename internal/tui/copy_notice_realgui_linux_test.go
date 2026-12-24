@@ -224,6 +224,8 @@ type copyNoticeFrame struct {
 	width, height int
 	fg, bg        gocui.Attribute
 	visible       bool
+	selecting     bool
+	diagnostic    string
 }
 
 func (f copyNoticeFrame) contrast() int {
@@ -235,12 +237,15 @@ func (f copyNoticeFrame) contrast() int {
 	return distance
 }
 
-func observeCopyNotice(t *testing.T, r *AppPresenter) (*chapterModalGUI, func(string, func(copyNoticeFrame) bool) copyNoticeFrame) {
+func observeCopyNotice(t *testing.T, r *AppPresenter, clipboardDir string) (*chapterModalGUI, func(string, func(copyNoticeFrame) bool) copyNoticeFrame) {
 	t.Helper()
 	frames := make(chan copyNoticeFrame, 128)
 	gui := startChapterModalTerminal(t, terminalForTest(r), func(g *gocui.Gui) {
 		w, h := g.Size()
-		frame := copyNoticeFrame{at: time.Now(), width: w, height: h}
+		frame := copyNoticeFrame{
+			at: time.Now(), width: w, height: h,
+			selecting: r.Selecting(), diagnostic: r.SelectionDiagnostic(),
+		}
 		v, err := g.ViewByPosition(w/2, h/2)
 		if err == nil && slices.Equal(v.BufferLines(), copyNoticeExpectedRows[:]) {
 			frame.visible, frame.fg, frame.bg = true, v.FgColor, v.BgColor
@@ -248,20 +253,33 @@ func observeCopyNotice(t *testing.T, r *AppPresenter) (*chapterModalGUI, func(st
 		frames <- frame
 	})
 	gui.cleanup = r.Close
+	// Keep the last transition even if no layout follows the next input.
+	var recent []copyNoticeFrame
 	await := func(label string, match func(copyNoticeFrame) bool) copyNoticeFrame {
 		t.Helper()
+		start := time.Now()
 		timer := time.NewTimer(2600 * time.Millisecond)
 		defer timer.Stop()
 		for {
 			select {
 			case frame := <-frames:
+				recent = append(recent, frame)
+				if len(recent) > 8 {
+					recent = recent[1:]
+				}
 				if match(frame) {
 					return frame
 				}
 			case <-gui.loop.done:
 				t.Fatalf("%s: MainLoop stopped: %v", label, gui.loop.err)
 			case <-timer.C:
-				t.Fatalf("no scheduled frame for %s", label)
+				calls := strings.Count(clipboardFixtureFile(t, clipboardDir, "calls"), "\n")
+				t.Logf("clipboard attempts = %d, recent frames relative to start of wait", calls)
+				for _, f := range recent {
+					t.Logf("%v %dx%d visible=%t fg=%d bg=%d selecting=%t diagnostic=%q",
+						f.at.Sub(start).Round(time.Millisecond), f.width, f.height, f.visible, f.fg, f.bg, f.selecting, f.diagnostic)
+				}
+				t.Fatalf("timed out waiting for %s", label)
 			}
 		}
 	}
@@ -274,10 +292,10 @@ func TestCopyNoticeLightFade(t *testing.T) {
 		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
 		return
 	}
-	clipboardHelper(t, "xclip")
+	dir := clipboardHelper(t, "xclip")
 	r, _ := chapterModalReaderFromRows(t, []SourceLine{{Text: "abcd"}}, 0)
 	r.themeIndex = ThemeIndexForID("gruvbox-light")
-	gui, await := observeCopyNotice(t, r)
+	gui, await := observeCopyNotice(t, r, dir)
 	writeRealGUIInput(t, gui.master, "v\x1b[1;2Cc", "show light-theme confirmation and leave idle")
 	last := await("readable Gruvbox Light colors", func(f copyNoticeFrame) bool {
 		return f.visible && f.fg == 238 && f.bg == 224
@@ -302,20 +320,23 @@ func TestCopyNoticeLightFade(t *testing.T) {
 	}
 }
 
-// Flaky: the pseudo-terminal occasionally misses an expected animation frame.
 func TestCopyNoticeAnimation(t *testing.T) {
 	if os.Getenv(textSelectionRealGUIEnv) != "1" {
 		runRealGUITest(t, t.Name(), 80, 24, []string{textSelectionRealGUIEnv + "=1"}, true)
 		return
 	}
-	dir := clipboardHelper(t, "xclip")
+	// The rapid copies below use identical text. X11 readback can match
+	// the previous owner while two helpers still share the pending file.
+	// Use a synchronous clipboard fixture to isolate the notice timing.
+	dir := clipboardHelper(t, "wl-copy")
+	t.Setenv("WAYLAND_DISPLAY", "ader-test-wayland")
 	rows := make([]SourceLine, 30)
 	for i := range rows {
 		rows[i] = SourceLine{Text: strings.Repeat("underlay ", 7), Preformatted: true}
 	}
 	r, _ := chapterModalReaderFromRows(t, rows, 0)
 	r.Spread = false
-	gui, await := observeCopyNotice(t, r)
+	gui, await := observeCopyNotice(t, r, dir)
 	coveredCells := func() []termbox.Cell {
 		w, h := termbox.Size()
 		width := utf8.RuneCountInString(copyNoticeExpectedRows[0])
