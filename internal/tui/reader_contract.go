@@ -35,4 +35,5 @@ const (
 	SelectionParagraphEnd   = reader.SelectionParagraphEnd
 	SelectionLineStart      = reader.SelectionLineStart
 	SelectionLineEnd        = reader.SelectionLineEnd
+	ToggleSelectionShift    = reader.ToggleSelectionShift
 )

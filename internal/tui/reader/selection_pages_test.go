@@ -301,3 +301,36 @@ func TestSelectionMovementFindsGraphemesOnlyFittingTheWiderPane(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectionShiftToggle(t *testing.T) {
+	theme := ui.Theme{}
+	r := reader.ReaderPresenter{
+		Loaded: true, Width: 24, Height: 5,
+		SourceLines: []reader.SourceLine{{Text: "abc def"}, {Text: "xyz"}},
+	}
+	r.Reflow(theme)
+	step := func(action reader.SelectionAction, shift, changed bool, page, column int, text string) {
+		t.Helper()
+		gotChanged := r.SelectionInput(action, shift, theme)
+		want := reader.SelectionState{Active: true, Page: page, Column: column, Text: text}
+		if got := r.Selection(theme); got != want || gotChanged != changed || r.Reading().CurrentPage != page {
+			t.Fatalf("action %d (Shift %t) gave %+v, changed %t on page %d, want %+v, changed %t", action, shift, got, gotChanged, r.Reading().CurrentPage, want, changed)
+		}
+	}
+	step(reader.StartSelection, false, true, 1, 0, "")
+	step(reader.SelectionRight, false, true, 1, 1, "")
+	step(reader.ToggleSelectionShift, false, false, 1, 1, "")
+	step(reader.SelectionRight, false, true, 1, 2, "b")
+	step(reader.StartSelection, false, false, 1, 2, "b")
+	step(reader.SelectionWordRight, true, true, 1, 4, "bc ")
+	step(reader.SelectionDown, false, true, 2, 3, "bc def\nxyz")
+	step(reader.ToggleSelectionShift, false, false, 2, 3, "bc def\nxyz")
+	step(reader.SelectionUp, true, true, 1, 4, "bc ")
+	step(reader.SelectionLeft, false, true, 1, 1, "")
+	step(reader.ToggleSelectionShift, false, false, 1, 1, "")
+	step(reader.SelectionLineStart, false, true, 1, 0, "a")
+	step(reader.SelectionLineEnd, false, true, 1, 7, "bc def")
+	r.SelectionInput(reader.EndSelection, false, theme)
+	step(reader.StartSelection, false, true, 1, 0, "")
+	step(reader.SelectionRight, false, true, 1, 1, "")
+}

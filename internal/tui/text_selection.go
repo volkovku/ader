@@ -4,8 +4,9 @@ import (
 	"github.com/jroimartin/gocui"
 )
 
-func (r *terminalView) startTextSelection(g *gocui.Gui, _ *gocui.View) error {
+func (r *terminalView) startOrToggleTextSelection(g *gocui.Gui, _ *gocui.View) error {
 	if r.Selecting() {
+		r.SelectionInput(ToggleSelectionShift, false)
 		return nil
 	}
 	r.dismissCopyNotice()
@@ -52,7 +53,7 @@ func (r *terminalView) drawTextCaret(g *gocui.Gui) error {
 func (r *terminalView) bindTextSelection(g *gocui.Gui) error {
 	return r.readerView.BindSelection(
 		r.routeBinder(g, readerRoute),
-		r.startTextSelection,
+		r.startOrToggleTextSelection,
 		r.SelectionInput,
 	)
 }

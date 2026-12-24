@@ -17,6 +17,7 @@ type TextSelection struct {
 	Page          int
 	wordStarts    []int
 	diagnostic    string
+	shiftLocked   bool
 	rowCount      int
 	rowAt         func(int) SelectionRow
 }
@@ -306,6 +307,7 @@ const (
 	SelectionParagraphEnd
 	SelectionLineStart
 	SelectionLineEnd
+	ToggleSelectionShift
 )
 
 // SelectionState describes the selected text and the caret on the current viewport.
@@ -322,6 +324,11 @@ func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, th
 		previous := r.selection
 		r.beginSelection(theme)
 		return r.selection != previous
+	case ToggleSelectionShift:
+		if r.selection != nil {
+			r.selection.shiftLocked = !r.selection.shiftLocked
+		}
+		return false
 	case EndSelection:
 		wasSelecting := r.selection != nil
 		r.selection = nil
@@ -331,6 +338,7 @@ func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, th
 			return false
 		}
 		next := *r.selection
+		extend = extend || next.shiftLocked
 		point, collapsing := next.collapse(action, extend)
 		if collapsing {
 			next.Anchor, next.Caret = point, point

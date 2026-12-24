@@ -56,7 +56,7 @@ func TestTranslationFromReaderSelection(t *testing.T) {
 
 	count := realGUIUpdate(t, gui.g, gui.loop, "measure first spread", func() int { return r.PageStarts[2] })
 	want := strings.Repeat("a 界\n", count) + "a"
-	gui.send(t, "v"+strings.Repeat("\x1b[1;2B", count)+"\x1b[1;2Ct", "select across spreads and translate in one batch")
+	gui.send(t, "vv"+strings.Repeat(chapterModalDown, count)+chapterModalRight+"vtv", "extend, toggle off, translate and send v to the dialog")
 	wait("translation takes focus and renders the result", func() bool {
 		return chapterCurrentViewName(gui.g) == translation.TranslationPane && !gui.g.Cursor &&
 			strings.Contains(realGUIFrameText(gui.g, translation.TranslationPane), "Перевод") &&
@@ -68,14 +68,15 @@ func TestTranslationFromReaderSelection(t *testing.T) {
 	wait("return to the same selection and caret", func() bool {
 		return r.CurrentPage == 3 && textSelectionCaretAt(gui.g, "left", 1, 0) && r.Selection().Text == want
 	})
-	gui.send(t, "е", "translate on the Russian layout")
+	gui.send(t, "vе", "toggle on and translate on the Russian layout")
 	wait("Russian alias opens Translation", func() bool {
 		return chapterCurrentViewName(gui.g) == translation.TranslationPane &&
 			strings.Contains(realGUIFrameText(gui.g, translation.TranslationPane), "Перевод")
 	})
 	checkTranslationRequest(t, calls, want)
 
-	gui.send(t, chapterModalEsc+"c", "close Translation and copy the same selection in one batch")
+	gui.send(t, chapterModalEsc+chapterModalRight+"c", "close Translation, extend and copy in one batch")
+	want += " "
 	wait("copy completes normally", func() bool { return chapterCurrentViewName(gui.g) == "status" && !r.Selecting() })
 	if got := clipboardFixtureFile(t, dir, "payload"); got != want {
 		t.Fatalf("clipboard = %q, want %q", got, want)

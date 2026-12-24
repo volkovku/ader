@@ -1950,7 +1950,7 @@ func TestHelpTakesFocusInSameEventBatch(t *testing.T) {
 		})
 		gui.send(t, "?"+chapterModalDown, "open and scroll Help")
 		snap := waitChapterHelpOpen(t, gui, r, saves, "Help after batched input")
-		if strings.Contains(snap.helpBuffer, "Next page") || !strings.Contains(snap.helpBuffer, "Select visible text") {
+		if strings.Contains(snap.helpBuffer, "Next page") || !strings.Contains(snap.helpBuffer, "Toggle Shift") {
 			t.Fatalf("Help top did not scroll after entry: %q", snap.helpBuffer)
 		}
 	})

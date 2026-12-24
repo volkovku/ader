@@ -249,9 +249,9 @@ func TestBrowserTranslationSurvivesUnchangedSelection(t *testing.T) {
 	}
 	r, detections, openers := newControlledBrowserTranslation(t)
 	gui := startChapterModalGUI(t, r)
-	gui.send(t, "v}T", "start detection for the selection ending at the end of the book")
+	gui.send(t, "vv]vT", "toggle off before starting detection for the entire selection")
 	first := nextBrowserTranslationAttempt(t, detections, "abc")
-	gui.send(t, "\x1b[1;2CT", "try to extend beyond the end and repeat the shortcut")
+	gui.send(t, "v"+chapterModalRight+"T", "toggle on, try to extend beyond the end and repeat the shortcut")
 	if err := first.ctx.Err(); err != nil {
 		t.Fatalf("moving beyond the end of the book canceled the unchanged selection: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestBrowserTranslationSurvivesUnchangedSelection(t *testing.T) {
 
 	gui.send(t, "T", "start another request for the entire selection")
 	second := nextBrowserTranslationAttempt(t, detections, "abc")
-	gui.send(t, "\x1b[1;2D", "shorten the range by one character")
+	gui.send(t, chapterModalLeft, "shorten the range with Shift toggled on")
 	checkBrowserTranslationCanceled(t, second)
 	second.reply <- browserTranslationReply{address: address}
 	waitRealGUI(t, gui.g, gui.loop, "the shortened selection survives cancellation", func() bool {

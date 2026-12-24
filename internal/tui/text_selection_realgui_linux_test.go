@@ -159,7 +159,7 @@ func TestTC03_TextSelectionRealTerminal(t *testing.T) {
 	gui.send(t, chapterModalRight, "right arrow pages again")
 	wait("saved page turn", func() bool { return r.CurrentPage == 3 && len(saves.snapshot()) == 1 })
 
-	gui.send(t, "v", "restart selection before resize")
+	gui.send(t, "vv", "restart selection with Shift toggled on before resize")
 	wait("caret before resize", func() bool { return textSelectionCaretAt(gui.g, "left", 0, 0) })
 	if err := unix.IoctlSetWinsize(int(os.Stdin.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: 82, Row: 25}); err != nil {
 		t.Fatalf("resize terminal: %v", err)
@@ -171,7 +171,7 @@ func TestTC03_TextSelectionRealTerminal(t *testing.T) {
 	gui.send(t, "lv"+strings.Repeat(chapterModalDown, 2), "open selection and move in one batch")
 	wait("same-batch movement stays on the newly single page", func() bool {
 		return r.Visible == 1 && textSelectionCaretAt(gui.g, "left", 0, 2) &&
-			!chapterViewPresent(gui.g, "right") && len(saves.snapshot()) == 1
+			!chapterViewPresent(gui.g, "right") && r.Selection().Text == "" && len(saves.snapshot()) == 1
 	})
 	gui.send(t, chapterModalEsc, "leave single-page selection")
 	realGUIUpdate(t, gui.g, gui.loop, "load narrow grapheme fixture", func() bool {
@@ -398,16 +398,28 @@ func TestTextSelectionClipboardRealTerminal(t *testing.T) {
 
 	gui.send(t, chapterModalEsc, "return to reader from same-batch Chapters")
 	wait("closing Chapters does not resurrect the notice", func() bool { return reading() && !copyNoticeTextVisible() })
-	gui.send(t, "v"+extend+"c", "copy before opening Help")
+	gui.send(t, "vv"+chapterModalRight+"vc", "toggle Shift on, select a grapheme, toggle off and copy")
 	wait("confirmation before Help", func() bool { return reading() && copyNoticeCellsMatch(223, 237) })
+	assertClipboard(4, grapheme)
 	gui.send(t, "?", "open Help")
 	wait("Help takes focus and dismisses confirmation", func() bool { return focus(HelpPane) && !copyNoticeTextVisible() })
 	gui.send(t, chapterModalEsc, "return to reader from Help")
 	wait("closing Help does not resurrect the notice", func() bool { return reading() && !copyNoticeTextVisible() })
 
 	clipboardFixtureFlag(t, dir, "fail", true)
-	gui.send(t, "v"+extend+"c", "copy failure after reopening selection")
+	gui.send(t, "vv"+chapterModalRight+"c", "copy failure with Shift toggled on")
 	wait("second failure remains retryable", func() bool { return selected() && diagnostic() && !copyNoticeTextVisible() })
+	gui.send(t, chapterModalRight, "extend the range after failed copy")
+	wait("failed copy preserves the toggle", func() bool { return r.Selection().Text == grapheme+"l" })
+	edge := realGUIUpdate(t, gui.g, gui.loop, "capture caret before toggle", func() int { return r.Selection().Column })
+	gui.send(t, "v", "toggle off after a failed copy")
+	wait("toggle preserves the range and diagnostic", func() bool {
+		return r.Selection().Text == grapheme+"l" && diagnostic() && textSelectionCaretAt(gui.g, "left", edge, 0)
+	})
+	gui.send(t, chapterModalRight, "collapse to the right edge")
+	wait("plain movement collapses the range", func() bool {
+		return r.Selection().Text == "" && textSelectionCaretAt(gui.g, "left", edge, 0)
+	})
 	gui.send(t, chapterModalEsc, "cancel after write failure")
 	wait("cancelling clears selection and the clipboard diagnostic", func() bool { return reading() && !diagnostic() })
 	assertClipboard(5, grapheme)
