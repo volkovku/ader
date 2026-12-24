@@ -2,16 +2,102 @@ package tui
 
 import (
 	"archive/zip"
+	"bytes"
 	"image"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"ader/internal/book"
 	"ader/internal/bookfile"
 	"ader/internal/history"
+	"ader/internal/mobi/mobitest"
 )
+
+func TestMOBIFormatting(t *testing.T) {
+	dir := t.TempDir()
+	const body = `<h1>Chapter</h1><p>one <em>two</em> <strong>three</strong> x<sup>2</sup> H<sub>2</sub>O<br>new <a href="https://example.org/">link</a></p><p>before</p><p>after</p><blockquote>quote</blockquote><ol><li>item</li></ol><pre>  a
+b</pre><script>hidden</script><style>hidden</style><p hidden>hidden</p><nav role="doc-toc">hidden</nav><p>last</p>`
+	file, err := os.Create(filepath.Join(dir, "book.epub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := zip.NewWriter(file)
+	for name, content := range map[string]string{
+		"META-INF/container.xml": `<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>`,
+		"book.opf":               `<package><manifest><item id="text" href="book.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="text"/></spine></package>`,
+		"book.xhtml":             `<html><body>` + strings.ReplaceAll(body, "<br>", "<br/>") + `</body></html>`,
+	} {
+		member, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := member.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	epub, err := bookfile.Open(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(body, "<p>before</p><p>after</p>", "before<mbp:pagebreak/>after")
+	input := mobitest.Book{Text: [][]byte{[]byte(text)}}
+	mobi, err := bookfile.Open(input.Write(t, dir, "book.mobi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ReadingLines(epub)
+	want[0].Targets = nil // EPUB includes a spine document target.
+	if !reflect.DeepEqual(ReadingLines(mobi), want) {
+		t.Fatalf("MOBI source = %+v, want %+v", ReadingLines(mobi), want)
+	}
+	if !reflect.DeepEqual(mobi.Contents, epub.Contents[0].Children) {
+		t.Fatalf("logical blocks = %+v, want %+v", mobi.Contents, epub.Contents[0].Children)
+	}
+}
+
+func TestMOBIImages(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 10, 20))
+	var cover, illustration, photo bytes.Buffer
+	if err := png.Encode(&cover, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := gif.Encode(&illustration, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(&photo, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	input := mobitest.Book{Cover: true, Text: [][]byte{[]byte(`<img recindex="00001"><p>Text</p><img recindex="00002" alt="Sketch"><img recindex="3" alt="Photo"><img recindex="4" alt="Missing"><img src="https://example.org/other.png">`)}, Extra: [][]byte{cover.Bytes(), illustration.Bytes(), photo.Bytes(), []byte("broken")}}
+	b, err := bookfile.Open(input.Write(t, t.TempDir(), "book.mobi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	images := ReadImageSizes(b.Resources)
+	if len(images) != 3 || b.Resources[b.CoverID].MediaType != "image/png" {
+		t.Fatalf("resources = %+v, cover = %q", images, b.CoverID)
+	}
+	var seen []string
+	var text strings.Builder
+	for _, row := range ReadingLines(b) {
+		seen = append(seen, row.Images...)
+		text.WriteString(row.Text)
+	}
+	if len(seen) != 3 || seen[0] != b.CoverID || b.Resources[seen[1]].MediaType != "image/gif" || b.Resources[seen[2]].MediaType != "image/jpeg" || !strings.Contains(text.String(), "[Missing]") {
+		t.Fatalf("images = %v, text = %q", seen, text.String())
+	}
+}
 
 func TestPagePositionWithRepeatedLogicalOffsets(t *testing.T) {
 	paragraph := func(text string) book.Block {

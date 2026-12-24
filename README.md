@@ -1,6 +1,6 @@
 # ~~Re~~ader
 
-Ader is a keyboard-driven ebook reader for your terminal. It opens EPUB 2 and 3, FB2, and ZIP files containing a single FB2 book. You can also search a folder of books or an INPX collection such as Flibusta and open a book without unpacking the collection.
+Ader is a keyboard-driven ebook reader for your terminal. It opens EPUB 2 and 3, FB2, MOBI, and ZIP files containing a single FB2 book. You can also search a folder of books or an INPX collection such as Flibusta and open a book without unpacking the collection.
 
 ![Ader showing the first chapter of Alice's Adventures in Wonderland in a two-page spread](docs/images/ader-reading.png)
 
@@ -11,7 +11,10 @@ Use Go 1.21 or newer and a Unicode terminal with 256-color support. From the rep
 ```sh
 go build -o ader ./cmd/ader
 ./ader path/to/book.epub
+./ader path/to/book.mobi
 ```
+
+For `.mobi` files, Ader reads classic Mobipocket text with no compression, PalmDOC, or HUFF/CDIC. For a hybrid book it uses the classic rendition. KF8-only and DRM-protected books are unsupported. A MOBI member in an INPX ZIP or 7z volume can be up to 128 MiB after archive decompression.
 
 Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Bookmarks**, **Recent books**, **File System**, **Library**, **Themes**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
 
@@ -24,7 +27,7 @@ Run `./ader` without a book path to resume the last book you opened. In the read
 
 Press `Esc` from the catalog to return to the library list.
 
-Ader scans ordinary folders and their subfolders for supported books. If the library folder itself contains `.inpx` catalogs, Ader uses those instead. Keep the catalogs and their book files or archive volumes together. Ader reads books directly from ZIP and 7z volumes, including repacked Flibusta collections, without a separate archive tool. It shows progress while reading and indexing catalogs and warns you if it had to skip any catalogs or rows.
+Ader scans ordinary folders and their subfolders for supported books. If the library folder itself contains `.inpx` catalogs, Ader uses those instead. Keep the catalogs and their book files or archive volumes together. Ader reads FB2, EPUB, and MOBI books directly from ZIP and 7z volumes, including repacked Flibusta collections, without a separate archive tool. It shows progress while reading and indexing catalogs and warns you if it had to skip any catalogs or rows.
 
 Book results show the title, author, and series and number when available. Matches are highlighted, and long selected rows scroll sideways. When an INPX catalog provides a rating, Ader shows it with a colored face. Book lists show the total number of matches and tell you when only the first 500 are shown. An unfiltered author or series list shows all its books.
 

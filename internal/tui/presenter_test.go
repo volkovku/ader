@@ -10,12 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"ader/internal/bookfile"
 	"ader/internal/history"
 	"ader/internal/library"
+	"ader/internal/mobi/mobitest"
 	"ader/internal/piper"
 	"ader/internal/tts"
 	"ader/internal/tui"
+	"ader/internal/tui/chapters"
 	"ader/internal/tui/navigationmenu"
+	"ader/internal/tui/reader"
 )
 
 func presenterHome(t *testing.T) string {
@@ -133,6 +137,57 @@ func TestNavigationMenuPresenterGuardsReaderActions(t *testing.T) {
 				t.Fatal("reader action did not work after closing Navigation")
 			}
 		})
+	}
+}
+
+func TestMOBIChapters(t *testing.T) {
+	root := presenterHome(t)
+	const prefix = `<html><head><guide><reference type="toc" href="#contents"/></guide></head><body><p>Здесь &amp; there</p><p><a href="#later">ordinary</a></p>`
+	const passage = `<p>First passage</p><p><a name="later"></a>Second passage</p>`
+	contents := fmt.Sprintf(`<div id="contents"><ol><li><a filepos="%d">First <b>label</b></a><ol><li><a href="#later">Second label</a></li></ol></li><li><a href="#absent">Broken</a></li></ol></div>`, len(prefix))
+	input := mobitest.Book{Text: [][]byte{[]byte(prefix + passage + contents + "</body></html>")}}
+	path := input.Write(t, root, "book.mobi")
+	b, err := bookfile.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := reader.ReadingLines(b)
+	entries := chapters.TocChapters(source, b.TOC)
+	if len(entries) != 2 || entries[0].Title != "First label" || entries[1].Title != "Second label" || len(b.TOC) != 1 || len(b.TOC[0].Children) != 1 {
+		t.Fatalf("TOC = %+v, chapters = %+v", b.TOC, entries)
+	}
+	if source[entries[0].Source].Text != "First passage" || source[entries[1].Source].Text != "Second passage" || entries[1].Offset != len("Здесь & there\nordinary\nFirst passage\n") {
+		t.Fatalf("source = %+v, entries = %+v", source, entries)
+	}
+	p, err := tui.NewAppPresenter(tui.StartupOptions{Path: path, WorkingDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Resize(80, 24)
+	for _, action := range []tui.ChapterAction{tui.ShowChapters, tui.NextChapter} {
+		if err := p.Chapter(action, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state := p.Chapters(); state.Selected != "Second label" {
+		t.Fatalf("chapter state = %+v", state)
+	}
+	p.Resize(42, 15)
+	if err := p.Chapter(tui.SelectChapter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if state := p.Reading(); state.Position.Offset != entries[1].Offset {
+		t.Fatalf("reading = %+v", state)
+	}
+	p.Close()
+	p, err = tui.NewAppPresenter(tui.StartupOptions{Resume: true, WorkingDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Resize(80, 24)
+	if state := p.Reading(); state.Position.Offset != entries[1].Offset {
+		t.Fatalf("resume = %+v", state)
 	}
 }
 
@@ -707,6 +762,47 @@ func TestPresenterNarrationResumesDeferredSeekAfterTinyResize(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("deferred narration preview did not resume after Themes closed on resize")
+	}
+}
+
+func TestMOBIFileSystemRetry(t *testing.T) {
+	root := presenterHome(t)
+	dir := filepath.Join(root, "books")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	good := mobitest.Book{Title: "Good", Text: [][]byte{[]byte("<p>Text</p>")}}
+	path := good.Write(t, dir, "good.mobi")
+	broken := mobitest.Book{Title: "Broken", Text: good.Text, Length: 100}
+	broken.Write(t, dir, "broken.mobi")
+	p, err := tui.NewAppPresenter(tui.StartupOptions{Path: path, WorkingDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Resize(80, 24)
+	before := p.Reading()
+	for _, action := range []tui.BookDialogAction{tui.ShowFileSystem, tui.NextBook, tui.SelectBook} {
+		if err := p.BookDialog(action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state := p.Books(); !state.Open || state.Message == "" || !strings.Contains(state.Selected, "Broken") || p.Reading().Position != before.Position {
+		t.Fatalf("failed open = %+v, reading = %+v", state, p.Reading())
+	}
+	if recents, err := history.Recents(); err != nil || len(recents) != 1 || recents[0].Path != path {
+		t.Fatalf("history = %+v, %v", recents, err)
+	}
+	broken.Length = 0
+	broken.Write(t, dir, "broken.mobi")
+	if err := p.BookDialog(tui.SelectBook); err != nil {
+		t.Fatal(err)
+	}
+	if state := p.Books(); state.Open {
+		t.Fatalf("retry = %+v", state)
+	}
+	if recents, err := history.Recents(); err != nil || len(recents) != 2 || recents[0].Title != "Broken" {
+		t.Fatalf("history = %+v, %v", recents, err)
 	}
 }
 

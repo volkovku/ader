@@ -15,7 +15,34 @@ import (
 	"time"
 
 	"ader/internal/book"
+	"ader/internal/bookfile"
+	"ader/internal/mobi/mobitest"
 )
+
+func TestMOBIDirectorySearch(t *testing.T) {
+	root := t.TempDir()
+	input := mobitest.Book{Title: "Original", Updated: "Choice", Authors: []string{"Ada", "Boris"}, Text: [][]byte{[]byte("body")}}
+	input.Write(t, root, "book.MoBi")
+	input.Updated = " "
+	input.Length = 100
+	path := input.Write(t, root, "truncated.mobi")
+	metadata, err := bookfile.ReadMetadata(path)
+	if err != nil || metadata.Title != "Original" || !reflect.DeepEqual(metadata.Authors, input.Authors) {
+		t.Fatalf("metadata = %+v, %v", metadata, err)
+	}
+	if _, err := bookfile.Open(path); err == nil {
+		t.Fatal("truncated text opened")
+	}
+	mobitest.Book{Text: input.Text}.Write(t, root, "untitled.mobi")
+	writeLibraryFile(t, root, "broken.mobi", "invalid header")
+	dir := newTestDirectory(t, root)
+	assertSearchKeys(t, dir, "choice", "book.MoBi")
+	assertSearchKeys(t, dir, "original", "truncated.mobi")
+	assertSearchKeys(t, dir, "boris", "book.MoBi", "truncated.mobi")
+	if count := dir.Status().BookCount; count != 3 {
+		t.Fatalf("indexed %d books, want 3", count)
+	}
+}
 
 type stubBookReader struct {
 	readMetadata func(string) (book.Metadata, error)

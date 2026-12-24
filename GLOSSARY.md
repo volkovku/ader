@@ -1,10 +1,10 @@
 # Ader glossary
 
-Ader is a terminal book reader. It opens FB2 and EPUB books, searches local library catalogs, remembers reading positions, and reads books aloud.
+Ader is a terminal book reader. It opens FB2, EPUB, and MOBI books, searches local library catalogs, remembers reading positions, and reads books aloud.
 
 ## Book and reader
 
-**Logical book** — The imported content in reading order, with bibliographic information, semantic blocks, inline formatting, a table of contents, and embedded resources. FB2 and EPUB use the same model. See [book model](internal/book/book.go).
+**Logical book** — The imported content in reading order, with bibliographic information, semantic blocks, inline formatting, a table of contents, and embedded resources. FB2, EPUB, and MOBI use the same model. See [book model](internal/book/book.go).
 
 **Book metadata** — The title, authors in source order, series name, and series number used to list a book. File browsing and filesystem indexing can read these fields separately from the reading content.
 
@@ -12,7 +12,9 @@ Ader is a terminal book reader. It opens FB2 and EPUB books, searches local libr
 
 **Book location** — The file path and optional exact archive member name used to reopen a book. Locations returned by a library or read from history use an absolute file path. For a single-FB2 ZIP opened as an ordinary file, the ZIP itself is the location.
 
-**Table of contents** — The ordered hierarchy of labels and targets inside a logical book. EPUB targets come from publication navigation when it resolves, with headings as a fallback.
+**Table of contents** — The ordered hierarchy of labels and targets inside a logical book. EPUB targets come from publication navigation. MOBI targets come from the NCX index or the designated HTML contents list. Ader uses headings when no navigation target resolves.
+
+**MOBI file position** — A byte offset in the original uncompressed Mobipocket markup. The importer maps it to a book-wide target before converting the text to UTF-8. Ader saves the corresponding logical reading position.
 
 **Navigation** — The reader’s menu for Chapters, Bookmarks, Recent books, File System, Library, Themes, and Exit. It closes when a destination opens.
 

@@ -23,7 +23,7 @@ func main() {
 	piperPython := flag.String("piper-python", "", "use an existing Python interpreter with piper-tts installed")
 	wav := flag.String("tts-wav", "", "write the book's speech to a new WAV file")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: ader [-dir directory] [book.fb2 | book.fb2.zip | book.epub]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: ader [-dir directory] [book.fb2 | book.fb2.zip | book.epub | book.mobi]")
 		fmt.Fprintln(flag.CommandLine.Output(), "       ader -speech-plan [-stress-lexicon path] book")
 		fmt.Fprintln(flag.CommandLine.Output(), "       ader -tts-wav output.wav [-piper-model voice.onnx] book")
 		flag.PrintDefaults()

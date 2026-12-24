@@ -260,6 +260,9 @@ func open7zMember(ctx context.Context, in io.ReaderAt, size int64, location book
 	if member == nil {
 		return nil, memberNotFoundError(location)
 	}
+	if err := checkMemberSize(location, member.UncompressedSize); err != nil {
+		return nil, err
+	}
 
 	reader, err := member.Open()
 	if contextErr := ctx.Err(); contextErr != nil {

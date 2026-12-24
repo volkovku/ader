@@ -9,10 +9,36 @@ import (
 
 	"ader/internal/book"
 	"ader/internal/history"
+	"ader/internal/mobi/mobitest"
 	"ader/internal/tui/ui"
 
 	"github.com/mattn/go-runewidth"
 )
+
+func TestMOBIDirectoryEntries(t *testing.T) {
+	root := t.TempDir()
+	input := mobitest.Book{Title: "Novel", Authors: []string{"Ada", "Boris"}, Text: [][]byte{[]byte("body")}}
+	input.Write(t, root, "z.MoBi")
+	mobitest.Book{Text: input.Text}.Write(t, root, "a.mobi")
+	if err := os.WriteFile(filepath.Join(root, "b.mobi"), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files, err := DirectoryEntries(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := BookFilesPresenter{Files: files}
+	for i, want := range []string{"Ada, Boris · Novel", "a.mobi", "b.mobi"} {
+		line := d.FileLine(i+1, 32)
+		if !strings.HasPrefix(line, want) || !strings.HasSuffix(line, " MOBI") || runewidth.StringWidth(line) != 32 {
+			t.Fatalf("row %d = %q", i, line)
+		}
+	}
+	d.SetFileView(true)
+	if got := d.FileLabel(d.Files[1]); got != "a.mobi" {
+		t.Fatalf("first file = %q", got)
+	}
+}
 
 func TestDirectoryEntries(t *testing.T) {
 	root := t.TempDir()

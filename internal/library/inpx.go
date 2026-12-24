@@ -690,7 +690,7 @@ func parseINPXRow(line []byte, schema inpxSchema, volumePath string) (inpxEntry,
 	if strings.HasPrefix(extension, ".") {
 		extension = extension[1:]
 	}
-	if !strings.EqualFold(extension, "fb2") && !strings.EqualFold(extension, "epub") {
+	if !bookfile.SupportedMemberExtension("." + extension) {
 		return inpxEntry{}, false, false
 	}
 	fileClean, err := cleanINPXPath(fileRaw, false)

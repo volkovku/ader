@@ -18,11 +18,13 @@ import (
 	"ader/internal/book"
 	"ader/internal/epub"
 	"ader/internal/fb2"
+	"ader/internal/mobi"
 )
 
 var ErrInvalidLocation = errors.New("invalid book location")
 var ErrArchiveMemberNotFound = errors.New("book archive member not found")
 var ErrArchiveMemberAmbiguous = errors.New("ambiguous book archive member")
+var errUnsupportedFormat = errors.New("expected an .fb2, .zip, .epub or .mobi file")
 
 func ValidArchiveMember(name string) bool {
 	if name == "" || !utf8.ValidString(name) || strings.HasPrefix(name, "/") ||
@@ -47,8 +49,7 @@ func validateArchiveLocation(location book.Location) error {
 	if !ValidArchiveMember(location.Member) || (!strings.EqualFold(extension, ".zip") && !strings.EqualFold(extension, ".7z")) {
 		return fmt.Errorf("%w: %+v", ErrInvalidLocation, location)
 	}
-	memberExt := path.Ext(location.Member)
-	if !strings.EqualFold(memberExt, ".fb2") && !strings.EqualFold(memberExt, ".epub") {
+	if !SupportedMemberExtension(path.Ext(location.Member)) {
 		return fmt.Errorf("%w: unsupported archive member %q", ErrInvalidLocation, location.Member)
 	}
 	return nil
@@ -133,8 +134,8 @@ func openStandaloneFile(ctx context.Context, file *os.File, size int64, name str
 			return nil, contextErr
 		}
 		return opened, err
-	case ".epub":
-		opened, err := epub.OpenReader(file, size)
+	case ".epub", ".mobi":
+		opened, err := formatOf(name).openReader(file, size)
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, contextErr
 		}
@@ -179,7 +180,7 @@ func openStandaloneFile(ctx context.Context, file *os.File, size int64, name str
 		}
 		return opened, err
 	default:
-		return nil, fmt.Errorf("expected an .fb2, .zip or .epub file")
+		return nil, errUnsupportedFormat
 	}
 }
 
@@ -219,6 +220,9 @@ func openArchiveMember(ctx context.Context, file *os.File, size int64, location 
 	if member == nil {
 		return nil, memberNotFoundError(location)
 	}
+	if err := checkMemberSize(location, member.UncompressedSize64); err != nil {
+		return nil, err
+	}
 	reader, err := member.Open()
 	if contextErr := ctx.Err(); contextErr != nil {
 		if reader != nil {
@@ -246,15 +250,22 @@ func decodeArchiveMemberWith(ctx context.Context, reader io.ReadCloser, location
 	}
 	var opened *book.Book
 	var err error
-	if strings.EqualFold(path.Ext(location.Member), ".epub") {
-		data, readErr := io.ReadAll(contextReader{ctx: ctx, reader: reader})
+	if format := formatOf(location.Member); format.openReader != nil {
+		var input io.Reader = contextReader{ctx: ctx, reader: reader}
+		if format.maxMemberBytes > 0 {
+			input = io.LimitReader(input, int64(format.maxMemberBytes)+1)
+		}
+		data, readErr := io.ReadAll(input)
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, contextErr
 		}
 		if readErr != nil {
 			return nil, archiveError(readErr, location)
 		}
-		opened, err = epub.OpenReader(bytes.NewReader(data), int64(len(data)))
+		if err := checkMemberSize(location, uint64(len(data))); err != nil {
+			return nil, err
+		}
+		opened, err = format.openReader(bytes.NewReader(data), int64(len(data)))
 	} else {
 		opened, err = fb2.OpenReader(contextReader{ctx: ctx, reader: reader})
 	}
@@ -368,17 +379,38 @@ func (r contextReader) Read(p []byte) (int, error) {
 }
 
 type format struct {
-	label    string
-	open     func(string) (*book.Book, error)
-	metadata func(string) (book.Metadata, error)
+	label          string
+	open           func(string) (*book.Book, error)
+	metadata       func(string) (book.Metadata, error)
+	openReader     func(io.ReaderAt, int64) (*book.Book, error)
+	maxMemberBytes uint64
+}
+
+func checkMemberSize(location book.Location, size uint64) error {
+	limit := formatOf(location.Member).maxMemberBytes
+	if limit > 0 && size > limit {
+		return archiveError(fmt.Errorf("MOBI archive member exceeds %d MiB", limit>>20), location)
+	}
+	return nil
+}
+
+// SupportedMemberExtension reports whether an INPX member can be read directly.
+func SupportedMemberExtension(extension string) bool {
+	return !strings.EqualFold(extension, ".zip") && formatOfExtension(extension).label != ""
 }
 
 func formatOf(path string) format {
-	switch strings.ToLower(filepath.Ext(path)) {
+	return formatOfExtension(filepath.Ext(path))
+}
+
+func formatOfExtension(extension string) format {
+	switch strings.ToLower(extension) {
 	case ".fb2", ".zip":
-		return format{"FB2", fb2.Open, fb2.ReadMetadata}
+		return format{"FB2", fb2.Open, fb2.ReadMetadata, nil, 0}
 	case ".epub":
-		return format{"EPUB", epub.Open, epub.ReadMetadata}
+		return format{"EPUB", epub.Open, epub.ReadMetadata, epub.OpenReader, 0}
+	case ".mobi":
+		return format{"MOBI", mobi.Open, mobi.ReadMetadata, mobi.OpenReader, 128 << 20}
 	default:
 		return format{}
 	}
@@ -390,7 +422,7 @@ func Format(path string) string { return formatOf(path).label }
 func Open(path string) (*book.Book, error) {
 	open := formatOf(path).open
 	if open == nil {
-		return nil, fmt.Errorf("expected an .fb2, .zip or .epub file")
+		return nil, errUnsupportedFormat
 	}
 	return open(path)
 }
@@ -398,7 +430,7 @@ func Open(path string) (*book.Book, error) {
 func ReadMetadata(path string) (book.Metadata, error) {
 	read := formatOf(path).metadata
 	if read == nil {
-		return book.Metadata{}, fmt.Errorf("expected an .fb2, .zip or .epub file")
+		return book.Metadata{}, errUnsupportedFormat
 	}
 	return read(path)
 }

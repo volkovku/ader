@@ -405,12 +405,3 @@ func firstText(values []string) string {
 }
 
 func normalText(text string) string { return strings.Join(strings.Fields(text), " ") }
-
-func hasWord(text, word string) bool {
-	for _, part := range strings.Fields(text) {
-		if part == word {
-			return true
-		}
-	}
-	return false
-}
