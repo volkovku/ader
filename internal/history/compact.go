@@ -59,6 +59,7 @@ func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
 	opens := make(map[book.Location]orderedEvent)
 	positions := make(map[string]orderedEvent)
 	var theme, fileView orderedEvent
+	bookmarks := make(map[string]map[Bookmark]orderedEvent)
 	order := 0
 	remember := func(entry event) {
 		order++
@@ -70,6 +71,23 @@ func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
 			positions[entry.BookID] = current
 		case themeChanged:
 			theme = current
+		case bookmarkAdded, bookmarkDeleted:
+			latest := bookmarks[entry.BookID]
+			if latest == nil {
+				latest = make(map[Bookmark]orderedEvent)
+				bookmarks[entry.BookID] = latest
+			}
+			// A replacement permanently removes every active intersecting range.
+			// Preserve those removals even if the replacement is later deleted.
+			if entry.Type == bookmarkAdded {
+				for old, previous := range latest {
+					if previous.Type == bookmarkAdded && old.overlaps(*entry.Bookmark) {
+						previous.Type = bookmarkDeleted
+						latest[old] = previous
+					}
+				}
+			}
+			latest[*entry.Bookmark] = current
 		case fileViewChanged:
 			fileView = current
 		}
@@ -82,6 +100,11 @@ func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
 	}
 
 	kept := make([]orderedEvent, 0, len(opens)+len(positions)+2)
+	for _, latest := range bookmarks {
+		for _, entry := range latest {
+			kept = append(kept, entry)
+		}
+	}
 	for _, opened := range opens {
 		kept = append(kept, opened)
 		if position, ok := positions[opened.BookID]; ok {

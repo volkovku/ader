@@ -9,6 +9,7 @@ import (
 
 var entries = [...]ui.MenuItem{
 	Chapters:    {Label: "Chapters", Shortcut: 'c'},
+	Bookmarks:   {Label: "Bookmarks", Shortcut: 'B'},
 	RecentBooks: {Label: "Recent books", Shortcut: 'r'},
 	FileSystem:  {Label: "File System", Shortcut: 'f'},
 	Library:     {Label: "Library", Shortcut: 'L'},
@@ -26,20 +27,22 @@ func (v NavigationMenuView) Draw(g *gocui.Gui, theme ui.Theme) error {
 	if !Fits(w, h) {
 		return nil
 	}
-	width, height := min(w, 28), min(h, MinHeight+1)
-	view, err := ui.DialogPane(g, Pane, "", v.Presenter.message, (w-width)/2, (h-height)/2,
-		width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
+	width, height := min(w, 28), min(h, len(entries)+3)
+	menu := &v.Presenter.menu
+	viewport := menu.Fit(min(len(entries), height-2))
+	footer := viewport.Footer(v.Presenter.message, width-2)
+	view, err := ui.InsetDialogPane(g, Pane, "", footer, (w-width)/2, (h-height)/2,
+		width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor, 0, viewport.Scrollbar())
 	if err != nil {
 		return err
 	}
 	// Keep the full label and shortcut visible even in the narrowest menu.
 	layout := ui.MenuLayout{Left: min(1, width-MinWidth), DividerColor: theme.FocusColor}
 	layout.Right = min(1, width-MinWidth-layout.Left)
-	if height > MinHeight {
+	if height > len(entries)+2 {
 		layout.DividerAfter = int(Exit)
 	}
-	menu := &v.Presenter.menu
-	menu.Draw(view, layout, menu.Fit(len(entries)), theme.FocusColor)
+	menu.Draw(view, layout, viewport, theme.FocusColor)
 	return nil
 }
 

@@ -31,7 +31,7 @@ func TestNavigationBackdropRealGUI(t *testing.T) {
 		menu := paintedCells(t, gui)
 		for i, cell := range menu {
 			x, y := i%80, i/80
-			if x >= 26 && x < 54 && y >= 7 && y < 16 {
+			if x >= 26 && x < 54 && y >= 7 && y < 17 {
 				continue
 			}
 			original := before[i]
@@ -94,7 +94,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 				}
 				x0, y0, x1, y1, err := g.ViewPosition(navigationmenu.Pane + "-frame")
 				w, h := g.Size()
-				height := min(h, 9)
+				height := min(h, 10)
 				if x0+1 != (w-width)/2 || y0+1 != (h-height)/2 || x1-x0-1 != width || y1-y0-1 != height || err != nil {
 					return false
 				}
@@ -125,7 +125,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 		if !r.Loaded {
 			gui.send(t, chapterModalEsc, "open Navigation without a book")
 			checkWrap("Recent books")
-			gui.send(t, "c", "ignore the unavailable Chapters shortcut")
+			gui.send(t, "cB", "ignore unavailable Chapters and Bookmarks shortcuts")
 			checkSelection("unavailable Chapters cannot be selected", "Recent books", 28)
 			checkExit(strings.Repeat(chapterModalDown, 4) + chapterModalEnter)
 			return
@@ -135,7 +135,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 		waitRealGUI(t, gui.g, gui.loop, "selection retains focus", func() bool { return gui.g.Cursor && chapterCurrentViewName(gui.g) != navigationmenu.Pane })
 		gui.send(t, chapterModalEsc, "Escape ends selection")
 		waitRealGUI(t, gui.g, gui.loop, "reader owns focus after first Escape", func() bool { return !gui.g.Cursor && chapterCurrentViewName(gui.g) == readerRoute })
-		gui.send(t, chapterModalEsc+chapterModalDown+"jl", "Escape opens Navigation and queued input reaches it")
+		gui.send(t, chapterModalEsc+chapterModalDown+chapterModalDown+"jl", "Escape opens Navigation and queued input reaches it")
 		checkSelection("queued Down selects Recent books", "Recent books", 28)
 		paintedRows := realGUIUpdate(t, gui.g, gui.loop, "sample the painted Navigation rows", func() []string {
 			x0, y0, x1, _, err := gui.g.ViewPosition(navigationmenu.Pane)
@@ -146,7 +146,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			width, _ := termbox.Size()
 			cells := termbox.CellBuffer()
 			theme := r.activeTheme()
-			for i, key := range "crfLtq" {
+			for i, key := range "cBrfLtq" {
 				row := (y0 + 1 + i) * width
 				if key == 'q' {
 					row += width
@@ -172,7 +172,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			}
 			return rows
 		})
-		wantRows := []string{"Chapters               c", "Recent books           r", "File System            f", "Library                L", "Themes                 t", strings.Repeat("─", 26), "Exit                   q"}
+		wantRows := []string{"Chapters               c", "Bookmarks              B", "Recent books           r", "File System            f", "Library                L", "Themes                 t", strings.Repeat("─", 26), "Exit                   q"}
 		if !slices.Equal(paintedRows, wantRows) {
 			t.Fatalf("painted Navigation menu rows = %q, want %q", paintedRows, wantRows)
 		}
@@ -189,7 +189,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			return chapterCurrentViewName(gui.g) == ThemePickerPane && r.Themes().Open &&
 				!chapterViewPresent(gui.g, navigationmenu.Pane) && !chapterViewPresent(gui.g, navigationmenu.Pane+"-frame")
 		})
-		gui.send(t, chapterModalEsc+"o"+chapterModalDown, "close Themes and reopen Navigation")
+		gui.send(t, chapterModalEsc+"o"+chapterModalDown+chapterModalDown, "close Themes and reopen Navigation")
 		checkSelection("Recent books is selected", "Recent books", 28)
 		resizeChapterModalTerminal(t, gui, 16, 9, "Navigation at minimum width", navigationmenu.Pane)
 		checkSelection("minimum width preserves selection", "Recent books", 16)
@@ -199,7 +199,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			rows, _ := chapterPaneCellRows(gui.g, navigationmenu.Pane)
 			return rows
 		})
-		if !slices.Equal(compact, []string{"Chapters     c", "Recent books r", "File System  f", "Library      L", "Themes       t", "Exit         q"}) {
+		if !slices.Equal(compact, []string{"Chapters     c", "Bookmarks    B", "Recent books r", "File System  f", "Library      L", "Themes       t"}) {
 			t.Fatalf("minimum-width menu = %q", compact)
 		}
 		resizeChapterModalTerminal(t, gui, 16, 7, "undersized Navigation closes", readerRoute)

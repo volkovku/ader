@@ -288,6 +288,10 @@ func StyledLine(text string, row Line, color, foreground gocui.Attribute, highli
 }
 
 func StyledLineWithSelection(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int) string {
+	return styledLine(text, row, color, foreground, highlights, start, end, nil, 0)
+}
+
+func styledLine(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int, bookmarks []TextStyle, focus gocui.Attribute) string {
 	var styles []TextStyle
 	if row.Styles != nil {
 		styles = *row.Styles
@@ -295,7 +299,7 @@ func StyledLineWithSelection(text string, row Line, color, foreground gocui.Attr
 	if len(highlights) != 0 {
 		styles = MergeSpeechStyles(row.Text, styles, highlights)
 	}
-	if len(styles) == 0 && start == end {
+	if len(styles) == 0 && start == end && len(bookmarks) == 0 {
 		return ui.AnsiText(text, color)
 	}
 	styles = ProjectStyles(row.Text, text, styles)
@@ -305,18 +309,34 @@ func StyledLineWithSelection(text string, row Line, color, foreground gocui.Attr
 	if start != end {
 		styles = MergeSpeechStyles(text, styles, []TextStyle{{start, end, gocui.AttrReverse}})
 	}
+	bookmarks = projectBookmarks(row.Text, text, bookmarks)
 	var output strings.Builder
 	at := 0
+	write := func(end int, base, attrs gocui.Attribute) {
+		for len(bookmarks) > 0 && bookmarks[0].Start < end {
+			mark := bookmarks[0]
+			output.WriteString(ui.AnsiText(text[at:mark.Start], base|attrs))
+			at = min(mark.End, end)
+			format := base & (gocui.AttrBold | gocui.AttrItalic | gocui.AttrUnderline | gocui.AttrReverse)
+			output.WriteString(ui.AnsiText(text[mark.Start:at], focus|gocui.AttrItalic|attrs|format))
+			if at == mark.End {
+				bookmarks = bookmarks[1:]
+			} else {
+				bookmarks[0].Start = at
+			}
+		}
+		output.WriteString(ui.AnsiText(text[at:end], base|attrs))
+		at = end
+	}
 	for _, style := range styles {
-		output.WriteString(ui.AnsiText(text[at:style.Start], color))
+		write(style.Start, color, 0)
 		base := color
 		if base == gocui.ColorDefault {
 			base = foreground
 		}
-		output.WriteString(ui.AnsiText(text[style.Start:style.End], base|style.Attributes))
-		at = style.End
+		write(style.End, base, style.Attributes)
 	}
-	output.WriteString(ui.AnsiText(text[at:], color))
+	write(len(text), color, 0)
 	return output.String()
 }
 
@@ -383,4 +403,32 @@ func (row SourceLine) NarrationText(start, end int) string {
 		}
 	}
 	return text.String()
+}
+
+// Alignment can prepend a margin or expand a single source space into a
+// justified gap. Keep the margin outside the range and the whole gap inside.
+func projectBookmarks(raw, text string, marks []TextStyle) []TextStyle {
+	if len(marks) == 0 || raw == text {
+		return marks
+	}
+	padding := leadingSpaces(text) - leadingSpaces(raw)
+	if strings.HasSuffix(text, raw) {
+		padding = len(text) - len(raw)
+	}
+	padding = max(0, padding)
+	var result []TextStyle
+	position := 0
+	for i := padding; i < len(text) && position < len(raw) && len(marks) > 0; i++ {
+		for len(marks) > 0 && marks[0].End <= position {
+			marks = marks[1:]
+		}
+		if len(marks) > 0 && marks[0].Start <= position {
+			result = AppendStyle(result, i, i+1, gocui.AttrItalic)
+		}
+		if raw[position] == ' ' && text[i] == ' ' && i+1 < len(text) && text[i+1] == ' ' && position+1 < len(raw) && raw[position+1] != ' ' {
+			continue
+		}
+		position++
+	}
+	return result
 }

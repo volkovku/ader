@@ -18,6 +18,9 @@ func (r *AppPresenter) togglePlaybackPause(enqueue func(func())) error {
 	if r.libraryScreen != nil || r.opener.LibraryAdd != nil {
 		return r.libraryInput(EditLibraryText, ' ', enqueue)
 	}
+	if r.bookmarkModal != nil {
+		return nil
+	}
 	if r.chapterModal != nil {
 		if !r.HelpOpen && !r.narration.Modal() {
 			return r.Chapter(EditChapterQuery, ' ')
@@ -34,7 +37,7 @@ func (r *AppPresenter) togglePlaybackPause(enqueue func(func())) error {
 }
 
 func (r *AppPresenter) narrationPreviewEligible() bool {
-	return r.navigationMenu() == nil && r.chapterModal == nil && !r.opener.Active && r.opener.LibraryAdd == nil &&
+	return r.navigationMenu() == nil && r.bookmarkModal == nil && r.chapterModal == nil && !r.opener.Active && r.opener.LibraryAdd == nil &&
 		r.libraryScreen == nil && r.themePicker == nil && r.translationModal == nil && !r.HelpOpen && !r.narration.Modal()
 }
 

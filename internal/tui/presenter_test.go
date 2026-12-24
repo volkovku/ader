@@ -860,3 +860,55 @@ func TestPendingSortRetainsSelectionAcrossLibraryTabSwitch(t *testing.T) {
 		t.Fatalf("sort after returning selected %+v, want %q by Title", state, selected)
 	}
 }
+
+func TestBookmarkBookSwitch(t *testing.T) {
+	dir := filepath.Join(presenterHome(t), "books")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	first := filepath.Join(dir, "first.fb2")
+	for path, body := range map[string]string{
+		first:                            "<FictionBook><body><p>same text</p></body></FictionBook>",
+		filepath.Join(dir, "broken.fb2"): "<FictionBook>",
+		filepath.Join(dir, "second.fb2"): "<FictionBook><body><p>same text</p></body></FictionBook>",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := tui.NewAppPresenter(tui.StartupOptions{Path: first, WorkingDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	r.Resize(80, 24)
+	r.SelectionInput(tui.StartSelection, false)
+	r.SelectionInput(tui.SelectionLineEnd, true)
+	if !r.BookmarkSelection() {
+		t.Fatal("save first mark")
+	}
+	if !r.Selection().Active || r.Selection().Text != "" {
+		t.Fatal("bookmark did not leave the reader ready to select again")
+	}
+	r.SelectionInput(tui.EndSelection, false)
+	input := func(actions ...tui.BookDialogAction) {
+		t.Helper()
+		for _, action := range actions {
+			if err := r.BookDialog(action); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	input(tui.ShowFileSystem, tui.NextBook, tui.SelectBook)
+	if !r.Books().Open || r.Books().Message == "" || len(r.BookmarkPassages()) != 1 {
+		t.Fatal("failed open lost bookmark")
+	}
+	input(tui.NextBook, tui.NextBook, tui.SelectBook)
+	if r.Books().Open || len(r.BookmarkPassages()) != 0 {
+		t.Fatal("second book inherited first bookmark")
+	}
+	input(tui.ShowRecentBooks, tui.NextBook, tui.SelectBook)
+	if got := r.BookmarkPassages(); len(got) != 1 || got[0].Text != "same text" {
+		t.Fatalf("restored bookmarks = %v", got)
+	}
+}

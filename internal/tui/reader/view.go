@@ -149,12 +149,11 @@ func (v *ReaderView) PageText(r *ReaderPresenter, page, width int, presentation 
 			}
 			highlights = line.SpeechStyles(presentation.Speech, style)
 		}
+		start, end := 0, 0
 		if r.Selecting() {
-			start, end := r.SelectionSpan(first + i)
-			text = StyledLineWithSelection(text, line, color, r.PageTheme.PageText, highlights, start, end)
-		} else {
-			text = StyledLine(text, line, color, r.PageTheme.PageText, highlights)
+			start, end = r.SelectionSpan(first + i)
 		}
+		text = styledLine(text, line, color, r.PageTheme.PageText, highlights, start, end, r.bookmarkStyles(line, r.bookmarks), r.PageTheme.FocusColor)
 		rows = append(rows, ui.PaneCells(text))
 	}
 	return strings.Join(rows, "\n")

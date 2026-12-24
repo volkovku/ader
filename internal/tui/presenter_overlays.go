@@ -7,7 +7,7 @@ func (r *AppPresenter) ThemePicker(action ThemeAction) {
 	}
 	list := r.themePicker
 	if action == ShowThemes {
-		if list == nil && !r.opener.Active && r.chapterModal == nil && r.libraryScreen == nil &&
+		if list == nil && !r.opener.Active && r.bookmarkModal == nil && r.chapterModal == nil && r.libraryScreen == nil &&
 			r.Width >= ThemePickerMinWidth && r.Height >= ThemePickerMinHeight {
 			r.themePicker = &themePicker{OpenList: OpenList{Selected: r.themeIndex}}
 			r.pushRoute(ThemePickerPane, r.themePicker)
@@ -74,7 +74,7 @@ func (r *AppPresenter) SelectionInput(action SelectionAction, extend bool) {
 	if r.HelpOpen && action != EndSelection {
 		return
 	}
-	if action == StartSelection && (r.navigationMenu() != nil || r.opener.Active || r.libraryScreen != nil || r.chapterModal != nil ||
+	if action == StartSelection && (r.navigationMenu() != nil || r.opener.Active || r.libraryScreen != nil || r.bookmarkModal != nil || r.chapterModal != nil ||
 		r.themePicker != nil || r.translationModal != nil || r.narration.Modal()) {
 		return
 	}

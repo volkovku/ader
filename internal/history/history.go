@@ -26,20 +26,23 @@ const (
 	pageChanged     = "page_changed"
 	themeChanged    = "theme_changed"
 	fileViewChanged = "file_view_changed"
+	bookmarkAdded   = "bookmark_added"
+	bookmarkDeleted = "bookmark_deleted"
 )
 
 type event struct {
-	Type            string   `json:"type"`
-	BookID          string   `json:"book_id,omitempty"`
-	Path            string   `json:"path,omitempty"`
-	Member          string   `json:"member,omitempty"`
-	Author          *string  `json:"author,omitempty"`
-	Title           *string  `json:"title,omitempty"`
-	Position        *int     `json:"position,omitempty"`
-	PositionRow     int      `json:"position_row,omitempty"`
-	ProgressPercent *float64 `json:"progress_percent,omitempty"`
-	ThemeID         string   `json:"theme_id,omitempty"`
-	ShowFilename    *bool    `json:"show_filename,omitempty"`
+	Type            string    `json:"type"`
+	BookID          string    `json:"book_id,omitempty"`
+	Path            string    `json:"path,omitempty"`
+	Member          string    `json:"member,omitempty"`
+	Author          *string   `json:"author,omitempty"`
+	Title           *string   `json:"title,omitempty"`
+	Position        *int      `json:"position,omitempty"`
+	PositionRow     int       `json:"position_row,omitempty"`
+	ProgressPercent *float64  `json:"progress_percent,omitempty"`
+	ThemeID         string    `json:"theme_id,omitempty"`
+	ShowFilename    *bool     `json:"show_filename,omitempty"`
+	Bookmark        *Bookmark `json:"bookmark,omitempty"`
 }
 
 // Position identifies a logical byte offset and a rendered row within that offset.
@@ -339,6 +342,8 @@ func (e event) valid() bool {
 			(percent == nil || (*percent >= 0 && *percent <= 100))
 	case themeChanged:
 		return strings.TrimSpace(e.ThemeID) != ""
+	case bookmarkAdded, bookmarkDeleted:
+		return strings.TrimSpace(e.BookID) != "" && e.Bookmark != nil && e.Bookmark.valid()
 	case fileViewChanged:
 		return e.ShowFilename != nil
 	}
@@ -396,6 +401,11 @@ func writeEvent(file *os.File, entry event) error {
 	if info.Size()+int64(len(data))+1 > journalSizeLimit {
 		return compactJournal(file, info.Size(), entry)
 	}
-	_, err = file.Write(append(data, '\n'))
+	written, err := file.Write(append(data, '\n'))
+	if err != nil && written > 0 {
+		// A complete JSON object without the final newline is still readable.
+		// Restore the original boundary while holding the journal lock.
+		return errors.Join(err, file.Truncate(info.Size()))
+	}
 	return err
 }

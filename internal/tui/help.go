@@ -1,12 +1,13 @@
 package tui
 
 import (
+	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/help"
 	"github.com/jroimartin/gocui"
 )
 
 func (r *AppPresenter) helpFitsFor(width, height int) bool {
-	if r.chapterModal != nil {
+	if r.chapterModal != nil || r.bookmarkModal != nil {
 		return width >= ChapterDialogMinWidth && height >= 4
 	}
 	return HelpFits(width, height)
@@ -38,6 +39,8 @@ func (r *terminalView) clearHelp(g *gocui.Gui) error {
 	switch {
 	case r.themePicker != nil:
 		view = ThemePickerPane
+	case r.bookmarkModal != nil:
+		view = bookmarks.Pane
 	case r.chapterModal != nil:
 		view = ChapterPane
 	case r.opener.Active:
@@ -85,6 +88,7 @@ var WrapHelpKey = help.WrapHelpKey
 func (r *AppPresenter) helpContext() help.Context {
 	return help.Context{
 		Themes: r.themePicker != nil, Chapters: r.chapterModal != nil,
+		Bookmarks: r.bookmarkModal != nil, BookmarkSearch: r.bookmarkModal != nil && r.bookmarkModal.Searching,
 		ChapterSearch: r.chapterModal != nil && r.chapterModal.Searching,
 		Books:         r.opener.Active, Destination: r.opener.Destination,
 		Loaded: r.Loaded, Narration: r.narration.Engine.Available(), Selecting: r.Selecting(),

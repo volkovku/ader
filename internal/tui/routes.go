@@ -2,6 +2,7 @@ package tui
 
 import (
 	"ader/internal/tui/bookdialog"
+	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
@@ -77,7 +78,7 @@ func (v screenView) Deactivate() {
 
 func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 	helpRoutes := []string{readerRoute, bookdialog.RecentsRoute, bookdialog.FilesRoute, bookdialog.LibrariesRoute,
-		ChapterPane, ThemePickerPane, HelpPane}
+		bookmarks.Pane, ChapterPane, ThemePickerPane, HelpPane}
 	for _, route := range helpRoutes {
 		if err := (help.HelpView{}).BindToggle(r.routeBinder(g, route), r.toggleHelp); err != nil {
 			return err
@@ -161,6 +162,8 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 	switch name {
 	case navigationmenu.Pane:
 		return r.stack.Top().View.(navigationmenu.NavigationMenuView).Focus(g, theme)
+	case bookmarks.Pane:
+		return r.drawBookmarks(g, theme)
 	case ChapterPane:
 		return r.drawChapterDialog(g, theme)
 	case translation.TranslationPane:

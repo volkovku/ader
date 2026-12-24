@@ -51,6 +51,14 @@ func (r *terminalView) drawTextCaret(g *gocui.Gui) error {
 }
 
 func (r *terminalView) bindTextSelection(g *gocui.Gui) error {
+	if err := r.routeBinder(g, readerRoute)("", 'b', gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+		if r.BookmarkSelection() {
+			return r.drawTextCaret(g)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	return r.readerView.BindSelection(
 		r.routeBinder(g, readerRoute),
 		r.startOrToggleTextSelection,

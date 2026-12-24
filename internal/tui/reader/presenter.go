@@ -10,6 +10,8 @@ import (
 type ReaderPresenter struct {
 	active                      bool
 	selection                   *TextSelection
+	bookmarks                   []history.Bookmark
+	bookmarkSource              []bookmarkRow
 	Loaded                      bool
 	SourceLines                 []SourceLine
 	Images                      BookImages
@@ -44,6 +46,7 @@ type State struct {
 
 // SetBook replaces the logical book and restores a saved position.
 func (r *ReaderPresenter) SetBook(b *book.Book, position history.Position) {
+	r.bookmarks, r.bookmarkSource = nil, nil
 	r.selection = nil
 	r.Position = position
 	r.Loaded = true
@@ -126,9 +129,13 @@ func (r *ReaderPresenter) setReadingPage(page int, position history.Position) er
 			return err
 		}
 	}
+	r.showPage(page, position)
+	return nil
+}
+
+func (r *ReaderPresenter) showPage(page int, position history.Position) {
 	r.Position, r.CurrentPage = position, page
 	r.ImageRevision++
-	return nil
 }
 
 func (r *ReaderPresenter) Enter() { r.active = true }

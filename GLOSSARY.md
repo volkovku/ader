@@ -14,7 +14,7 @@ Ader is a terminal book reader. It opens FB2 and EPUB books, searches local libr
 
 **Table of contents** — The ordered hierarchy of labels and targets inside a logical book. EPUB targets come from publication navigation when it resolves, with headings as a fallback.
 
-**Navigation** — The reader’s menu for Chapters, Recent books, File System, Library, Themes, and Exit. It closes when a destination opens.
+**Navigation** — The reader’s menu for Chapters, Bookmarks, Recent books, File System, Library, Themes, and Exit. It closes when a destination opens.
 
 **Recent books** — The dialog that lists each previously opened book once, most recently opened first, with its saved reading progress.
 
@@ -23,6 +23,8 @@ Ader is a terminal book reader. It opens FB2 and EPUB books, searches local libr
 **Library** — The dialog that lists registered libraries. Opening one shows its catalog.
 
 **Chapters** — The standalone chapter modal for the current book. It shows a chapter list with start pages from the current pagination and a preview of the selected chapter. Its search is a case-insensitive regular expression over chapter titles.
+
+**Bookmarks** — The current book’s saved passages, in reading order. The dialog shows the page at each passage’s start and previews the selected text. Search matches the full passage.
 
 **Page** — A unit of rendered book content in the current terminal layout. A **spread** shows up to two consecutive pages side by side, with the left page serving as the current page.
 
@@ -35,9 +37,11 @@ _Avoid using “page number” for the saved position._
 
 **Reading progress** — The percentage derived from the reading position and logical text length. The reader reports 100% once the last page is visible, including when it is on the right of a spread.
 
-**Reading journal** — The per-user JSON Lines event log for book openings, position changes, confirmed themes, and file browser display preferences. The **history book ID** identifies one location in the journal. Distinct members of the same volume have separate histories. See [history](internal/history/history.go).
+**Reading journal** — The per-user JSON Lines event log for book openings, position changes, bookmarks, confirmed themes, and file browser display preferences. The **history book ID** identifies one location in the journal. Distinct members of the same volume have separate histories. See [history](internal/history/history.go).
 
 **Text selection** — A temporary range between a fixed anchor and a movable caret in book order. Caret stops fall on grapheme boundaries. The viewport highlights the visible part of the range.
+
+**Bookmark** — A half-open UTF-8 byte range in the book’s source text. The range uses the same text as copying a selection, including preserved whitespace and excluding inserted decorations. The journal stores the range under the history book ID. A new bookmark replaces every intersecting range. Adjacent ranges stay separate. The reader derives its text and page from the current book and layout.
 
 ## Library and catalog
 

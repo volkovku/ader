@@ -134,6 +134,10 @@ func (r *ReaderPresenter) selectionCopyPoint(p SelectionPoint, theme ui.Theme) c
 	row, rendered, _ := r.selectionRowForStop(p.Row, p.Stop, theme)
 	line := &r.Lines[p.Row]
 	offset := unalignedCopyOffset(line.Text, rendered, row.Stops[p.Stop].Offset)
+	return line.copyPoint(offset)
+}
+
+func (line Line) copyPoint(offset int) copyPoint {
 	if line.preformatted != nil {
 		return copyPoint{offset: line.Offset, origin: line.preformatted, byteInLine: offset}
 	}

@@ -33,7 +33,7 @@ func (r *AppPresenter) NarrationInput(action NarrationAction) error {
 	}
 	switch action {
 	case ToggleNarration:
-		if r.narration.Available() && !r.opener.Active && r.chapterModal == nil &&
+		if r.narration.Available() && !r.opener.Active && r.bookmarkModal == nil && r.chapterModal == nil &&
 			r.libraryScreen == nil && r.themePicker == nil && !r.HelpOpen && !r.narration.Modal() {
 			r.narration.Toggle()
 		}
@@ -67,7 +67,7 @@ func (r *AppPresenter) advanceNarrationPreview() {
 }
 
 func (r *AppPresenter) moveNarrationPhrase(step int) error {
-	if r.libraryScreen != nil || r.opener.Active || r.chapterModal != nil || r.HelpOpen || r.themePicker != nil {
+	if r.libraryScreen != nil || r.opener.Active || r.bookmarkModal != nil || r.chapterModal != nil || r.HelpOpen || r.themePicker != nil {
 		return nil
 	}
 	return r.narration.MovePhrase(step)

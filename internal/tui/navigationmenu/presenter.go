@@ -5,13 +5,14 @@ import "ader/internal/tui/ui"
 const (
 	Pane      = "navigation-menu"
 	MinWidth  = 16
-	MinHeight = len(entries) + 2
+	MinHeight = 8
 )
 
 type Destination uint8
 
 const (
 	Chapters Destination = iota
+	Bookmarks
 	RecentBooks
 	FileSystem
 	Library
@@ -36,6 +37,7 @@ type NavigationMenuPresenter struct {
 func New(hasBook bool) *NavigationMenuPresenter {
 	items := append([]ui.MenuItem(nil), entries[:]...)
 	items[Chapters].Disabled = !hasBook
+	items[Bookmarks].Disabled = !hasBook
 	p := &NavigationMenuPresenter{menu: ui.Menu{Items: items}}
 	if !hasBook {
 		p.menu.Move(1)

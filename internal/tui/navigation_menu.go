@@ -51,7 +51,7 @@ func (r *AppPresenter) openDestination(destination navigationmenu.Destination, w
 	}
 	minWidth, minHeight := BookDialogMinWidth, BookDialogMinHeight
 	switch destination {
-	case navigationmenu.Chapters:
+	case navigationmenu.Chapters, navigationmenu.Bookmarks:
 		if !r.Loaded {
 			return
 		}
@@ -73,6 +73,8 @@ func (r *AppPresenter) openDestination(destination navigationmenu.Destination, w
 	switch destination {
 	case navigationmenu.Chapters:
 		r.beginChapters()
+	case navigationmenu.Bookmarks:
+		r.OpenBookmarks()
 	case navigationmenu.Themes:
 		r.Width, r.Height = width, height
 		r.ThemePicker(ShowThemes)

@@ -13,7 +13,7 @@ go build -o ader ./cmd/ader
 ./ader path/to/book.epub
 ```
 
-Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Recent books**, **File System**, **Library**, **Themes**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
+Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Bookmarks**, **Recent books**, **File System**, **Library**, **Themes**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
 
 ## Add and search a library
 
@@ -33,6 +33,7 @@ Book results show the title, author, and series and number when available. Match
 - **Pages:** Read one page at a time or in a two-page spread. Text reflows when you resize the terminal, and Ader keeps your place. It saves your place for each book, including books opened from library archives.
 - **Images:** Covers and illustrations in PNG, JPEG, and GIF display through Kitty Graphics in supported terminals such as Kitty, Ghostty, and WezTerm. In other terminals, including inside tmux, Ader draws them with colored half-blocks.
 - **Chapters:** Press `c` to open the table of contents with a text preview. Press `/` in the chapter window to search with a regular expression. The reading progress bar marks where chapters start.
+- **Bookmarks:** Press `v`, extend the selection, and press `b` to save a passage. Ader highlights it in italics using the theme’s focus color and remembers it across restarts. A new bookmark replaces every bookmark it overlaps. The caret stays at the end of the passage and Shift lock turns off. Select another passage or leave selection with `Esc` or `q`, then press `B` to browse bookmarks in reading order. Use `/` to search the full text with a case-insensitive regular expression, then `n` or `N` to repeat the search. Press `Enter` to jump to the start or `Esc` to close the list. Outside search, press `d` or Delete to remove the selected bookmark.
 - **Copy text:** Press `v` to start selecting with Shift off. Press `v` again to toggle Shift on or off. With Shift on, arrows, Ctrl+arrows, Home, End, `[` and `]` extend or shorten the selection from its anchor. Holding Shift also extends the selection. Turning Shift off keeps the range selected. Press `c` to copy it to your system clipboard and return to reading. Copy uses the book's text, not the screen's line wrapping or decoration. If copying fails, press `c` to retry. Press `q` or `Esc` to cancel. Linux requires `wl-copy` (from `wl-clipboard`) on Wayland or `xclip` on X11. macOS and Windows use the system clipboard without extra tools. Clipboard access requires a local desktop session.
 - To **translate selected text**, select up to 5,000 Unicode code points and press `t` or `е` on the standard Russian keyboard layout. This sends the selection to Google Translate over HTTPS. Google detects the source language, and Ader chooses the first supported language from your configured keyboard layouts that differs from it. Translation requires a Linux KDE Plasma session with `busctl`, `curl`, and the XKB layout registry. Use the arrow keys or Page Up and Page Down to scroll, `Enter` to retry after an error, and `Esc` to close the translation or cancel a pending request.
 - To **translate in your default browser**, press `Shift+T` (or `Е` on the standard Russian layout) while selecting text. Ader uses the same language rules and selection limit, opens Google Translate via `xdg-open`, and keeps your selection and reading position. Press `Shift+T` again after an error. Press `q` or `Esc` to leave selection mode and cancel a pending request.
@@ -45,6 +46,8 @@ Book results show the title, author, and series and number when available. Match
 | `l` | Switch between one page and a two-page spread |
 | `o`, `Esc` | Open the navigation menu |
 | `c` | Open Chapters |
+| `B` | Open Bookmarks |
+| `b` while selecting | Save a bookmark and continue selecting |
 | `r` | Open Recent books |
 | `f` | Open File System |
 | `L` | Open Library |

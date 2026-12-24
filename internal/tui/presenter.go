@@ -16,6 +16,7 @@ import (
 	translationservice "ader/internal/translation"
 	"ader/internal/tts"
 	"ader/internal/tui/bookdialog"
+	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/navigationmenu"
 	"ader/internal/tui/reader"
@@ -39,6 +40,7 @@ type AppPresenter struct {
 	libraryDirectories map[string]*library.Directory
 	chapters           []chapterEntry
 	chapterModal       *chapterDialog
+	bookmarkModal      *bookmarks.BookmarkPresenter
 	bookRevision       uint64
 	viewportKnown      bool
 	events             presenterEvents
@@ -141,7 +143,11 @@ func (r *AppPresenter) Resize(width, height int) {
 	r.viewportKnown = true
 	r.dismissUndersizedDialogs(width, height)
 	r.advanceNarrationPreview()
+	revision := r.ImageRevision
 	r.Reader.Reflow(r.activeTheme())
+	if r.bookmarkModal != nil && revision != r.ImageRevision {
+		r.bookmarkModal.Entries = r.BookmarkPassages()
+	}
 	if !r.Selecting() {
 		r.cancelBrowserTranslation()
 	}
@@ -159,6 +165,9 @@ func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
 	}
 	if r.opener.Active && (width < BookDialogMinWidth || height < BookDialogMinHeight) {
 		r.dismissBookDialog()
+	}
+	if r.bookmarkModal != nil && (width < ChapterDialogMinWidth || height < ChapterDialogMinHeight) {
+		r.dismissBookmarks()
 	}
 	if r.chapterModal != nil && (width < ChapterDialogMinWidth || height < ChapterDialogMinHeight) {
 		r.dismissChapters()
@@ -178,7 +187,7 @@ func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
 // TurnPage moves by one page or spread in the requested direction.
 func (r *AppPresenter) TurnPage(direction int) error {
 	if r.Selecting() || r.navigationMenu() != nil || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil || r.translationModal != nil ||
-		r.HelpOpen || r.chapterModal != nil || r.narration.Modal() || r.CurrentPage == 0 {
+		r.HelpOpen || r.bookmarkModal != nil || r.chapterModal != nil || r.narration.Modal() || r.CurrentPage == 0 {
 		return nil
 	}
 	moved, err := r.Reader.TurnPage(direction)
@@ -190,7 +199,7 @@ func (r *AppPresenter) TurnPage(direction int) error {
 
 // ToggleSpread switches between single-page and spread layout.
 func (r *AppPresenter) ToggleSpread() {
-	if r.navigationMenu() != nil {
+	if r.navigationMenu() != nil || r.bookmarkModal != nil {
 		return
 	}
 	r.narration.Stop()
@@ -227,7 +236,7 @@ func (r *AppPresenter) BookDialog(action BookDialogAction) error {
 
 func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(func()), rows int) error {
 	d := &r.opener
-	if r.navigationMenu() != nil || r.libraryScreen != nil || d.LibraryAdd != nil || r.chapterModal != nil ||
+	if r.navigationMenu() != nil || r.libraryScreen != nil || d.LibraryAdd != nil || r.bookmarkModal != nil || r.chapterModal != nil ||
 		r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.Selecting() || r.narration.Modal() {
 		return nil
 	}
@@ -262,7 +271,7 @@ func (r *AppPresenter) Chapter(action ChapterAction, character rune) error {
 	}
 	switch action {
 	case ShowChapters:
-		if r.Loaded && r.navigationMenu() == nil && r.chapterModal == nil && !r.opener.Active && r.libraryScreen == nil &&
+		if r.Loaded && r.navigationMenu() == nil && r.bookmarkModal == nil && r.chapterModal == nil && !r.opener.Active && r.libraryScreen == nil &&
 			r.themePicker == nil && r.translationModal == nil && !r.narration.Modal() &&
 			r.Width >= ChapterDialogMinWidth && r.Height >= ChapterDialogMinHeight {
 			r.beginChapters()
@@ -320,6 +329,11 @@ func (r *AppPresenter) useBook(location book.Location, b *book.Book) error {
 	if err != nil {
 		return err
 	}
+	marks, err := session.Bookmarks()
+	if err != nil {
+		session.Close()
+		return err
+	}
 	if r.session != nil {
 		r.session.Close()
 	}
@@ -332,6 +346,7 @@ func (r *AppPresenter) useBook(location book.Location, b *book.Book) error {
 	r.bookLabel = bookStatusLabel(author, b.Title, LocationFallbackTitle(location))
 	r.cancelBrowserTranslation()
 	r.SetBook(b, position)
+	r.SetBookmarks(marks)
 	r.bookRevision++
 	r.chapters = TocChapters(r.SourceLines, b.TOC)
 	if r.viewportKnown {

@@ -17,6 +17,7 @@ type HelpView struct {
 }
 
 type Context struct {
+	Bookmarks, BookmarkSearch              bool
 	Themes, Chapters, ChapterSearch, Books bool
 	Destination                            bookdialog.BookDialogKind
 	Loaded, Narration, Selecting           bool
@@ -67,6 +68,10 @@ func ChapterHelpLayout(searching bool, width int) HelpContentLayout {
 			"Esc Close",
 		}
 	}
+	return fitPassageHelp(layout, compactKeys, width)
+}
+
+func fitPassageHelp(layout HelpContentLayout, compactKeys []string, width int) HelpContentLayout {
 	interior := max(1, width-2)
 	fullInner := max(1, interior-1)
 	fits := true
@@ -89,6 +94,9 @@ func ChapterHelpLayout(searching bool, width int) HelpContentLayout {
 func (c Context) Layout(width int) HelpContentLayout {
 	if c.Themes {
 		return HelpContentLayout{Title: "Themes", Keys: []string{"↑ / ↓      Preview theme", "Enter      Apply theme", "Esc        Cancel preview"}, Inner: width - 4}
+	}
+	if c.Bookmarks {
+		return bookmarkHelpLayout(c.BookmarkSearch, width)
 	}
 	if c.Chapters {
 		return ChapterHelpLayout(c.ChapterSearch, width)
@@ -114,6 +122,7 @@ func (c Context) Layout(width int) HelpContentLayout {
 			"Shift + move    Extend selection",
 			"v               Toggle Shift",
 			"c               Copy selected text",
+			"b               Bookmark selection",
 			"t               Translate selected text",
 			"Shift+T         Open Google Translate",
 			"q / Esc         Leave selection",
@@ -132,6 +141,7 @@ func (c Context) Layout(width int) HelpContentLayout {
 			"k / ← / PgUp    Previous page or spread",
 			"c               Open Chapters",
 			"v               Select text / Toggle Shift",
+			"B               Open Bookmarks",
 			"q / Esc         Leave selection",
 			"t in selection  Translate selected text",
 			"Shift+T in selection  Open Google Translate",
@@ -222,4 +232,23 @@ func (v HelpView) Bind(bind ui.Bind, input func(*gocui.Gui, HelpAction) error) e
 
 func (v HelpView) BindToggle(bind ui.Bind, toggle func(*gocui.Gui, *gocui.View) error) error {
 	return bind("", '?', gocui.ModNone, toggle)
+}
+
+func bookmarkHelpLayout(searching bool, width int) HelpContentLayout {
+	layout := HelpContentLayout{Title: "Bookmarks", Keys: []string{
+		"↑ / ↓        Select bookmark",
+		"PgUp / PgDn  Move by a page",
+		"Enter        Jump to passage",
+		"d / Delete   Remove bookmark",
+		"/            Search passages",
+		"n / N        Next / previous match",
+		"Esc          Close bookmarks",
+	}}
+	compact := []string{"↑↓ Sel", "PgUp ↑", "PgDn ↓", "↵ Jump", "d Del", "Delete", "/ Find", "n Next", "N Prev", "Esc Close"}
+	if searching {
+		layout.Title = "Bookmark search"
+		layout.Keys = []string{"Enter        Search pattern", "Backspace    Delete character", "Esc          Close bookmarks"}
+		compact = []string{"↵ Find", "⌫ Del", "Esc Close"}
+	}
+	return fitPassageHelp(layout, compact, width)
 }

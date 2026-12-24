@@ -23,6 +23,7 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | [`navigationmenu`](internal/tui/navigationmenu) | The reader’s Navigation modal and destination selection |
 | [`libraryui`](internal/tui/libraryui) | The All, Title, Authors, and Series search tabs, groups, registration, sorting, and book actions |
 | [`chapters`](internal/tui/chapters) | Chapter list, search, preview, and selection |
+| [`bookmarks`](internal/tui/bookmarks) | Saved passage list, search, preview, and selection |
 | [`themepicker`](internal/tui/themepicker) | Theme preview and confirmation |
 | [`help`](internal/tui/help) | Context-sensitive shortcut help |
 | [`narration`](internal/tui/narration) | Playback, phrase navigation, and synthesis or download prompts |
@@ -49,21 +50,29 @@ One [navigation stack](internal/tui/navigation/stack.go) owns the active route. 
 
 An active View installs its bindings and takes focus. Deactivation removes its bindings. The handoff happens within the transition, so the next key in the same terminal event batch reaches the newly active route.
 
-The reader opens the navigation menu with `o` or `Esc`. The reader and menu share the destination shortcuts `c`, `r`, `f`, `L`, and `t`. The application presenter stops narration when the menu or a direct book destination opens and removes the menu before opening the selected destination. Chapters, Recent books, File System, Library, and Themes are separate child routes of the reader.
+The reader opens the navigation menu with `o` or `Esc`. The reader and menu share the destination shortcuts `c`, `B`, `r`, `f`, `L`, and `t`. The application presenter stops narration when the menu or a direct book destination opens and removes the menu before opening the selected destination. Chapters, Bookmarks, Recent books, File System, Library, and Themes are separate child routes of the reader.
 
 `Esc` restores the parent route’s interaction state and focus. From Library, a catalog opens as a child route, and the catalog can open an author or series group. Closing the group restores the catalog query, selection, vertical scroll, and focus. Closing the catalog restores the selected library and list scroll. Switching catalog tabs preserves each tab’s state at the same stack level.
 
 ## Scrollable dialog lists
 
-Chapters, Recent books, File System, and the registered Library list share the viewport rules in [OpenList](internal/tui/ui/dialog.go). The active View measures the current terminal and reserves space for the frame, padding, and any prompt, diagnostic, or preview. Measure again for each page key so consecutive inputs use the current layout even before the next redraw.
+Chapters, Bookmarks, Recent books, File System, and the registered Library list share the viewport rules in [OpenList](internal/tui/ui/dialog.go). The active View measures the current terminal and reserves space for the frame, padding, and any prompt, diagnostic, or preview. Measure again for each page key so consecutive inputs use the current layout even before the next redraw.
 
 The Presenter owns the selection and the first visible index, `Top`. Up and Down move one item. PgUp and PgDn shift both indices by the visible list height. Clamp the selection to the available items and `Top` to the range from zero to the item count minus the visible rows, with zero as the floor. Adjust `Top` to keep the selection visible. Fit the viewport before painting and use the same `Top` for the rows and scrollbar. When a catalog covers the Library list, fit a copy for the background so the saved position survives until the list resumes.
 
-Use `ui.InsetDialogPane` with `ui.VerticalScrollbar` to place the track on the right border beside the list rows. Leave the border plain when all items fit. The frame uses the same colors and single-cell fallback as Translation. Library catalog results use the same right border for books, names and groups. Keep the one-cell right margin inside the frame and calculate the scrollbar from the displayed results and their fitted `Top`. The book dialogs reserve one cell of padding on each side and one list row for a diagnostic when present. Chapters fits the theme padding around the list, reserves a prompt row, and shows the preview when space permits. While editing the search pattern, paging leaves the selection and query intact.
+Use `ui.InsetDialogPane` with `ui.VerticalScrollbar` to place the track on the right border beside the list rows. Leave the border plain when all items fit. The frame uses the same colors and single-cell fallback as Translation. Library catalog results use the same right border for books, names and groups. Keep the one-cell right margin inside the frame and calculate the scrollbar from the displayed results and their fitted `Top`. The book dialogs reserve one cell of padding on each side and one list row for a diagnostic when present. Chapters and Bookmarks fit the theme padding around the list, reserve a prompt row, and show the preview when space permits. While editing the search pattern, paging leaves the selection and query intact.
 
-Use `ui.VerticalViewport` for direction indicators on every vertically scrollable dialog. Show ↓ when there are rows below, ↑ when there are rows above, and ↑↓ when both directions are available. Hide the indicators when all rows fit. Use the actual viewport bounds, since the thumb can fill a one-row track. Reserve the right end of the bottom border for the indicators. Chapters uses the right end of its search and message row. Use ^ and v when the terminal counts arrows as wide. Recalculate after scrolling and resizing.
+Use `ui.VerticalViewport` for direction indicators on every vertically scrollable dialog. Show ↓ when there are rows below, ↑ when there are rows above, and ↑↓ when both directions are available. Hide the indicators when all rows fit. Use the actual viewport bounds, since the thumb can fill a one-row track. Reserve the right end of the bottom border for the indicators. Chapters and Bookmarks use the right end of their search and message row. Use ^ and v when the terminal counts arrows as wide. Recalculate after scrolling and resizing.
 
-Check the frame and page movement in a pseudo-terminal at 80×24 and 8×7. With default padding the book lists have 14 and 3 rows respectively. Chapters has 3 rows with the preview at 80×24 and 1 row with extra space above the prompt at 8×7. Verify that the thumb stays beside the rows after a resize and that an ambiguous-width glyph uses its ASCII fallback in East Asian width mode.
+Check the frame and page movement in a pseudo-terminal at 80×24 and 8×7. With default padding the book lists have 14 and 3 rows respectively. Chapters and Bookmarks have 3 rows with the preview at 80×24 and 1 row with extra space above the prompt at 8×7. Verify that the thumb stays beside the rows after a resize and that an ambiguous-width glyph uses its ASCII fallback in East Asian width mode.
+
+## Bookmarks
+
+The reader maps the same source boundaries used for clipboard text to UTF-8 byte ranges. It indexes source rows on demand, retaining the original spaces and tabs that can share a logical reading offset. Wrapped rows project the ranges through the same display mappings as selection. Reflow recalculates the start page and preserves the selected passage.
+
+The history session records one add or delete event per operation. An add replaces all intersecting ranges for that book. Compaction retains each range’s latest operation, including removals caused by replacement. On open, the reader checks both endpoints against the current source text and skips unusable ranges.
+
+The Bookmarks presenter owns list selection and query state. Its view shares list geometry and drawing with Chapters. The application presenter connects the current session to the reader’s normal jump path. Help suspends the list and restores its focus on return.
 
 ## State, background work, and errors
 

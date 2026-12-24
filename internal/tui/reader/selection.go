@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"ader/internal/history"
 	"ader/internal/tui/ui"
 
 	"github.com/rivo/uniseg"
@@ -319,6 +320,10 @@ type SelectionState struct {
 
 // SelectionInput applies a text selection action and reports whether the range changed.
 func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, theme ui.Theme) bool {
+	return r.selectionInput(action, extend, theme, nil)
+}
+
+func (r *ReaderPresenter) selectionInput(action SelectionAction, extend bool, theme ui.Theme, saved *history.Bookmark) bool {
 	switch action {
 	case StartSelection:
 		previous := r.selection
@@ -341,6 +346,9 @@ func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, th
 		extend = extend || next.shiftLocked
 		point, collapsing := next.collapse(action, extend)
 		if collapsing {
+			if saved != nil {
+				point = r.bookmarkEnd(*saved, point, theme)
+			}
 			next.Anchor, next.Caret = point, point
 		} else {
 			switch action {
@@ -360,8 +368,14 @@ func (r *ReaderPresenter) SelectionInput(action SelectionAction, extend bool, th
 			next.GoalColumn = row.Stops[next.Caret.Stop].Column
 		}
 		if page != r.CurrentPage {
-			if err := r.setReadingPage(page, r.PagePosition(page)); err != nil {
-				return false
+			position := r.PagePosition(page)
+			if err := r.setReadingPage(page, position); err != nil {
+				if saved == nil {
+					return false
+				}
+				// The bookmark is already durable. Keep its endpoint visible even
+				// when the separate reading-position write fails.
+				r.showPage(page, position)
 			}
 		}
 		next.Page = r.CurrentPage

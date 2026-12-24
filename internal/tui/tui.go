@@ -8,6 +8,7 @@ import (
 	"ader/internal/piper"
 	"ader/internal/tts"
 	"ader/internal/tui/bookdialog"
+	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/chapters"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
@@ -88,6 +89,11 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			screen.clear = func() error { return menu.Clear(g) }
 			menu.View = screen
 			return menu
+		case route.Name == bookmarks.Pane:
+			view := &bookmarks.BookmarkView{View: screen}
+			screen.clear = func() error { return view.Clear(g) }
+			view.View = screen
+			return view
 		case route.Name == ChapterPane:
 			return chapters.ChapterView{View: screen}
 		case route.Name == translation.TranslationPane:
@@ -123,6 +129,9 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		return err
 	}
 	if err := r.bindNavigation(g); err != nil {
+		return err
+	}
+	if err := r.bindBookmarks(g); err != nil {
 		return err
 	}
 	if err := r.bindChapterDialog(g); err != nil {
@@ -226,6 +235,11 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 			return err
 		}
 	}
+	if r.bookmarkModal != nil {
+		if err := r.drawBookmarks(g, theme); err != nil {
+			return err
+		}
+	}
 	if err := r.drawChapterDialog(g, theme); err != nil {
 		return err
 	}
@@ -260,7 +274,7 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 				r.bookRevision = r.AppPresenter.bookRevision
 				graphics.Clear()
 			}
-			if r.navigationMenu() != nil || r.opener.Active || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.narration.Modal() {
+			if r.navigationMenu() != nil || r.opener.Active || r.bookmarkModal != nil || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.narration.Modal() {
 				placements = nil
 			} else if !notice.Empty() {
 				placements = slices.DeleteFunc(placements, func(p reader.ImagePlacement) bool {
@@ -288,6 +302,7 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
 	hadLibrary, hadBookDialog := r.libraryScreen != nil, r.opener.Active
 	hadChapters, hadThemePicker := r.chapterModal != nil, r.themePicker != nil
+	hadBookmarks := r.bookmarkModal != nil
 	hadHelp, hadSelection := r.HelpOpen, r.Selecting()
 	hadTranslation := r.translationModal != nil
 	r.Resize(width, height)
@@ -304,6 +319,11 @@ func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
 	}
 	if hadBookDialog && !r.opener.Active {
 		if err := clearBookDialog(g); err != nil {
+			return err
+		}
+	}
+	if hadBookmarks && r.bookmarkModal == nil {
+		if err := (bookmarks.BookmarkView{}).Clear(g); err != nil {
 			return err
 		}
 	}

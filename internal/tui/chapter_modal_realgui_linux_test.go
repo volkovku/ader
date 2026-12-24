@@ -41,7 +41,7 @@ const (
 	chapterModalBackspace  = "\x08"
 	chapterModalBackspace2 = "\x7f"
 	openChaptersKeys       = "o" + chapterModalEnter
-	openFilesWithBookKeys  = "o" + chapterModalDown + chapterModalDown + chapterModalEnter
+	openFilesWithBookKeys  = "o" + chapterModalDown + chapterModalDown + chapterModalDown + chapterModalEnter
 
 	chapterModalPreviewWait = 1500 * time.Millisecond
 )
