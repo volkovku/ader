@@ -35,13 +35,20 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 	}{
 		{'o', actions.OpenNavigation},
 		{'l', actions.ToggleLayout},
-		{'q', actions.Quit},
 	} {
 		if err := ordinary("", shortcut.key, gocui.ModNone, shortcut.handler); err != nil {
 			return err
 		}
 	}
 	if err := bind("", gocui.KeyEsc, gocui.ModNone, actions.OpenNavigation); err != nil {
+		return err
+	}
+	if err := bind("", 'q', gocui.ModNone, func(g *gocui.Gui, view *gocui.View) error {
+		if actions.Selecting() {
+			return actions.OpenNavigation(g, view)
+		}
+		return actions.Quit(g, view)
+	}); err != nil {
 		return err
 	}
 	if err := bind("", 't', gocui.ModNone, func(g *gocui.Gui, view *gocui.View) error {

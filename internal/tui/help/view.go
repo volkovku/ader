@@ -107,8 +107,15 @@ func (c Context) Layout(width int) HelpContentLayout {
 	}
 	var keys []string
 	if c.Loaded {
-		keys = append(keys, "j / → / PgDn    Next page or spread", "k / ← / PgUp    Previous page or spread", "c               Open Chapters", "v               Select text / Toggle Shift", "t in selection  Translate selected text")
-		keys = append(keys, "Shift+T in selection  Open Google Translate")
+		keys = append(keys,
+			"j / → / PgDn    Next page or spread",
+			"k / ← / PgUp    Previous page or spread",
+			"c               Open Chapters",
+			"v               Select text / Toggle Shift",
+			"q / Esc         Leave selection",
+			"t in selection  Translate selected text",
+			"Shift+T in selection  Open Google Translate",
+		)
 		if c.Narration {
 			keys = append(keys, "s               Read aloud / stop", "Space           Pause / resume speech", "Tab / Shift+Tab Next / previous phrase")
 		}

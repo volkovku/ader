@@ -233,7 +233,7 @@ func TestBrowserTranslationCancelsOnReaderChanges(t *testing.T) {
 	fifth := nextBrowserTranslationAttempt(t, detections, "a")
 	fifth.reply <- browserTranslationReply{address: "https://translate.google.com/?text=fresh"}
 	open := nextBrowserTranslationAttempt(t, openers, "https://translate.google.com/?text=fresh")
-	gui.send(t, chapterModalEsc, "cancel a pending browser handoff with Escape")
+	gui.send(t, "q", "cancel a pending browser handoff with q")
 	checkBrowserTranslationCanceled(t, open)
 	open.reply <- late
 	wait("the canceled handoff leaves reading mode active", func() bool {

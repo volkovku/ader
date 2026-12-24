@@ -295,7 +295,7 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
 	wait("initial reader focus", func() bool { return chapterCurrentViewName(gui.g) == "status" })
 
-	gui.send(t, "v\x1b[1;2Cq\x03? s\t"+chapterModalPgDn+"jcol", "reader shortcuts during selection")
+	gui.send(t, "v\x1b[1;2C\x03? s\t"+chapterModalPgDn+"jcol", "reader shortcuts during selection")
 	wait("selection owns reader input", func() bool {
 		state := r.Selection()
 		return textSelectionCaretAt(gui.g, "left", 1, 0) && state.Text == "a" &&
@@ -306,14 +306,30 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 		t.Fatalf("plain c should attempt one clipboard write while Ctrl+C does not: got %d attempts", got)
 	}
 
-	gui.send(t, chapterModalEsc+"?", "quit selection and open Help in one batch")
+	gui.send(t, "q?", "quit selection and open Help in one batch")
 	wait("help takes focus after selection exits", func() bool {
 		return chapterCurrentViewName(gui.g) == HelpPane && !r.Selecting() && !gui.g.Cursor
 	})
+	help := realGUIUpdate(t, gui.g, gui.loop, "read the Reader shortcuts", func() string {
+		return realGUIFrameText(gui.g, HelpPane)
+	})
+	if !strings.Contains(help, "q / Esc         Leave selection") || !strings.Contains(help, "q / Ctrl+C      Quit") {
+		t.Fatalf("Reader help should show selection exit and ordinary quit: %q", help)
+	}
 	gui.send(t, chapterModalEsc+chapterModalRight, "close Help and turn the page in one batch")
 	wait("reader restores ordinary page turns", func() bool {
 		return chapterCurrentViewName(gui.g) == "status" && r.CurrentPage == 3 && len(saves.snapshot()) == 1
 	})
+
+	writeRealGUIInput(t, gui.master, "vqq", "leave empty selection and quit in one event batch")
+	select {
+	case <-gui.loop.done:
+		if !errors.Is(gui.loop.err, gocui.ErrQuit) {
+			t.Fatalf("quit returned %v", gui.loop.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second q did not quit after leaving selection")
+	}
 }
 
 func TestTextSelectionClipboardRealTerminal(t *testing.T) {
@@ -420,8 +436,22 @@ func TestTextSelectionClipboardRealTerminal(t *testing.T) {
 	wait("plain movement collapses the range", func() bool {
 		return r.Selection().Text == "" && textSelectionCaretAt(gui.g, "left", edge, 0)
 	})
-	gui.send(t, chapterModalEsc, "cancel after write failure")
+	gui.send(t, "q", "cancel after write failure")
 	wait("cancelling clears selection and the clipboard diagnostic", func() bool { return reading() && !diagnostic() })
+	gui.send(t, "vv"+chapterModalRight, "extend a new range with Shift toggled on")
+	wait("the grapheme is highlighted", func() bool {
+		return selected() && textSelectionReverseCells(gui.g, "left", 0, 0) != ""
+	})
+	gui.send(t, "q", "leave the extended range")
+	wait("q clears the highlight and restores reading focus", func() bool {
+		return reading() && r.Selection().Text == "" && textSelectionReverseCells(gui.g, "left", 0, 0) == ""
+	})
+	gui.send(t, "v"+chapterModalRight, "move after restarting selection")
+	wait("Shift is off in the new selection", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 2, 0) && r.Selection().Text == ""
+	})
+	gui.send(t, "q", "leave empty selection")
+	wait("reading focus restored", reading)
 	assertClipboard(5, grapheme)
 	assertPosition()
 	writeRealGUIInput(t, gui.master, "\x03", "ordinary Ctrl+C quits")
