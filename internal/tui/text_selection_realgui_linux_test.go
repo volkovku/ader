@@ -145,7 +145,7 @@ func TestTC03_TextSelectionRealTerminal(t *testing.T) {
 	leftRows := realGUIUpdate(t, gui.g, gui.loop, "measure left page", func() int { return r.PageStarts[1] })
 	gui.send(t, strings.Repeat(chapterModalDown, leftRows), "move to right page")
 	wait("caret on right page", func() bool { return textSelectionCaretAt(gui.g, "right", 0, 0) })
-	gui.send(t, chapterModalRight+chapterModalPgDn+"j?ctol", "ordinary shortcuts in selection")
+	gui.send(t, chapterModalRight+chapterModalPgDn+"j??ctol", "toggle help and try ordinary shortcuts in selection")
 	wait("right-page caret without turning or opening dialogs", func() bool {
 		return textSelectionCaretAt(gui.g, "right", 1, 0) && r.CurrentPage == 1 && len(saves.snapshot()) == 0
 	})
@@ -295,7 +295,7 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 	wait := func(label string, ready func() bool) { waitTextSelectionGUI(t, gui, label, ready) }
 	wait("initial reader focus", func() bool { return chapterCurrentViewName(gui.g) == "status" })
 
-	gui.send(t, "v\x1b[1;2C\x03? s\t"+chapterModalPgDn+"jcol", "reader shortcuts during selection")
+	gui.send(t, "v\x1b[1;2C\x03 s\t"+chapterModalPgDn+"jcol", "reader shortcuts during selection")
 	wait("selection owns reader input", func() bool {
 		state := r.Selection()
 		return textSelectionCaretAt(gui.g, "left", 1, 0) && state.Text == "a" &&
@@ -305,6 +305,25 @@ func TestTextSelectionShieldsReaderShortcutsInSameEventBatch(t *testing.T) {
 	if got := strings.Count(clipboardFixtureFile(t, dir, "calls"), "\n"); got != 1 {
 		t.Fatalf("plain c should attempt one clipboard write while Ctrl+C does not: got %d attempts", got)
 	}
+
+	gui.send(t, "?", "open selection help")
+	wait("selection shortcuts take focus", func() bool {
+		keys := realGUIFrameText(gui.g, HelpPane)
+		return chapterCurrentViewName(gui.g) == HelpPane && !gui.g.Cursor && r.Selection().Text == "a" &&
+			strings.Contains(keys, "Extend selection") && strings.Contains(keys, "Copy selected text") &&
+			!strings.Contains(keys, "Next page")
+	})
+	gui.send(t, "?\x1b[1;2C", "close help and extend selection in one batch")
+	wait("selection resumes at the same caret", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 2, 0) && r.Selection().Text == "ab" &&
+			textSelectionReverseCells(gui.g, "left", 0, 0) == "ab"
+	})
+	gui.send(t, "?", "reopen selection help")
+	wait("selection help reopens", func() bool { return chapterCurrentViewName(gui.g) == HelpPane })
+	gui.send(t, chapterModalEsc, "dismiss selection help")
+	wait("Esc restores the selection", func() bool {
+		return textSelectionCaretAt(gui.g, "left", 2, 0) && r.Selection().Text == "ab"
+	})
 
 	gui.send(t, "q?", "quit selection and open Help in one batch")
 	wait("help takes focus after selection exits", func() bool {

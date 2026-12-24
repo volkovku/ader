@@ -79,7 +79,7 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 	helpRoutes := []string{readerRoute, bookdialog.RecentsRoute, bookdialog.FilesRoute, bookdialog.LibrariesRoute,
 		ChapterPane, ThemePickerPane, HelpPane}
 	for _, route := range helpRoutes {
-		if err := (help.HelpView{}).BindToggle(r.ordinaryRouteBinder(g, route), r.toggleHelp); err != nil {
+		if err := (help.HelpView{}).BindToggle(r.routeBinder(g, route), r.toggleHelp); err != nil {
 			return err
 		}
 	}

@@ -31,6 +31,9 @@ func (r *terminalView) closeHelp(g *gocui.Gui, _ *gocui.View) error {
 }
 
 func (r *terminalView) clearHelp(g *gocui.Gui) error {
+	if r.Selecting() {
+		return DeleteDialogPane(g, HelpPane)
+	}
 	view := "status"
 	switch {
 	case r.themePicker != nil:
@@ -84,7 +87,7 @@ func (r *AppPresenter) helpContext() help.Context {
 		Themes: r.themePicker != nil, Chapters: r.chapterModal != nil,
 		ChapterSearch: r.chapterModal != nil && r.chapterModal.Searching,
 		Books:         r.opener.Active, Destination: r.opener.Destination,
-		Loaded: r.Loaded, Narration: r.narration.Engine.Available(),
+		Loaded: r.Loaded, Narration: r.narration.Engine.Available(), Selecting: r.Selecting(),
 	}
 }
 

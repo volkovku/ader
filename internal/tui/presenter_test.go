@@ -395,6 +395,16 @@ func TestPresenterThemeHelpAndVisibleSelection(t *testing.T) {
 	if state := p.Selection(); state.Text != "é界" || state.Column != before.Column+4 {
 		t.Fatalf("selection over a wide grapheme = %+v", state)
 	}
+	selected := p.Selection()
+	p.HelpInput(tui.ToggleHelp)
+	p.SelectionInput(tui.SelectionRight, true)
+	if p.Help() != "Selection" || p.Selection() != selected {
+		t.Fatalf("selection help = %q, selection = %+v", p.Help(), p.Selection())
+	}
+	p.HelpInput(tui.DismissHelp)
+	if p.Help() != "" || p.Selection() != selected {
+		t.Fatalf("after dismissing help = %q, selection = %+v", p.Help(), p.Selection())
+	}
 	p.Resize(70, 19)
 	if p.Selection().Active {
 		t.Fatal("selection remained after reflow")

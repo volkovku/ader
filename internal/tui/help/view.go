@@ -19,7 +19,7 @@ type HelpView struct {
 type Context struct {
 	Themes, Chapters, ChapterSearch, Books bool
 	Destination                            bookdialog.BookDialogKind
-	Loaded, Narration                      bool
+	Loaded, Narration, Selecting           bool
 }
 
 const HelpPane = "help"
@@ -105,6 +105,26 @@ func (c Context) Layout(width int) HelpContentLayout {
 		}
 		return HelpContentLayout{Title: c.Destination.Title(), Keys: append(keys, "PgUp / PgDn  Move by a page", "Esc          Close"), Inner: width - 4}
 	}
+	if c.Selecting {
+		keys := []string{
+			"← / → / ↑ / ↓   Move caret",
+			"Ctrl+← / →      Move by word",
+			"Home / End      Start / end of line",
+			"[ / ]           Start / end of paragraph",
+			"Shift + move    Extend selection",
+			"v               Toggle Shift",
+			"c               Copy selected text",
+			"t               Translate selected text",
+			"Shift+T         Open Google Translate",
+			"q / Esc         Leave selection",
+		}
+		for _, key := range keys {
+			if runewidth.StringWidth(key) > width-4 {
+				return HelpContentLayout{Title: "Selection", Keys: keys, Compact: true, Inner: width - 2}
+			}
+		}
+		return HelpContentLayout{Title: "Selection", Keys: keys, Inner: width - 4}
+	}
 	var keys []string
 	if c.Loaded {
 		keys = append(keys,
@@ -153,6 +173,7 @@ func (v HelpView) Draw(g *gocui.Gui, theme ui.Theme, r *HelpPresenter, context C
 	if !r.HelpOpen {
 		return nil
 	}
+	g.Cursor = false
 	w, h := g.Size()
 	width := min(48, w)
 	layout := context.Layout(width)
