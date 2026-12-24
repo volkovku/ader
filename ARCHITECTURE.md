@@ -119,3 +119,19 @@ For rows with fixed columns, check the rendered terminal and inspect the painted
 For a dialog that wraps and scrolls text, exercise the minimum supported geometry in a pseudo-terminal. Cover a word exactly as wide as the content area, a word wider than the area, and East Asian width mode when the frame uses ambiguous-width glyphs. Check the painted frame, padding, and scrollbar as applicable, and verify that scrolling reaches the final row. Follow the [Translation pseudo-terminal tests](internal/tui/translation_realgui_linux_test.go) for examples.
 
 For cancelable desktop handoffs, exercise the launcher and its child process through the pseudo-terminal. Verify that cancellation before handoff prevents the external action and that the desktop owns the launched application after handoff. When selection changes cancel pending work, also verify that an input which leaves the anchor and caret in place preserves the request. See the [desktop launcher tests](internal/tui/browser_opener_realgui_linux_test.go) and [browser translation tests](internal/tui/browser_translation_realgui_linux_test.go).
+
+### Editable terminal forms
+
+Exercise each changed form in a pseudo-terminal before handing it off for review. Use the [library export tests](internal/tui/export_realgui_linux_test.go) as examples.
+
+- **Layout and errors.** Resize from 80×24 to the form's minimum size and to the same width with one extra row. For library export these sizes are 12×7 and 12×8. Trigger a validation error at both sizes. Check the painted diagnostic, focus and field values, then correct the input and retry.
+- **Caret and editing.** Type a wide character and a combining sequence such as `漢e\u0301`. Move the caret, delete a grapheme and scroll a long value horizontally. Repeat with `RUNEWIDTH_EASTASIAN=1` set before starting the test process. Check the edited text and the caret's terminal cell against the visible field bounds, including the space used by the ellipsis.
+- **Focus after dismissal.** Wait for the child dialog to appear. Send its dismissal key and a printable character in the same input batch. Check that the restored field receives the character exactly once. In the export replacement prompt, `nx` declines replacement and inserts `x` into the previously focused field. The existing file must stay unchanged.
+- **Automatic suffixes.** Type through a complete suffix into a longer stem, one character at a time. In the FB2 form, appending `.zipper` to `Story` must produce `Story.zipper.fb2`. Also check a complete trailing suffix such as `.fb2.zip` and letters bound to shortcuts in other dialogs. Verify that only the selected extension is appended and the editable stem remains intact.
+
+Run the focused export examples on Linux from the Ader root.
+
+```bash
+export TMPDIR=/var/tmp GOTMPDIR=/var/tmp
+go test ./internal/tui -count=1 -run '^TestExport(Editor|CompactErrors|EastAsianCaret|Filename|ReplaceBatch|Esc)RealGUI$'
+```
