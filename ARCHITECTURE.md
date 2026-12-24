@@ -19,7 +19,8 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | Package | Responsibility |
 | --- | --- |
 | [`reader`](internal/tui/reader) | Reading position, pagination and reflow, page rendering, and book-wide text selection |
-| [`bookdialog`](internal/tui/bookdialog) | Opening a book from the Recents, File System, or Libraries tab |
+| [`bookdialog`](internal/tui/bookdialog) | The Recent books, File System, and Library dialogs and their shared list rendering |
+| [`navigationmenu`](internal/tui/navigationmenu) | The reader’s Navigation modal and destination selection |
 | [`libraryui`](internal/tui/libraryui) | The All, Title, Authors, and Series search tabs, groups, registration, sorting, and book actions |
 | [`chapters`](internal/tui/chapters) | Chapter list, search, preview, and selection |
 | [`themepicker`](internal/tui/themepicker) | Theme preview and confirmation |
@@ -42,7 +43,9 @@ One [navigation stack](internal/tui/navigation/stack.go) owns the active route. 
 
 An active View installs its bindings and takes focus. Deactivation removes its bindings. The handoff happens within the transition, so the next key in the same terminal event batch reaches the newly active route.
 
-Opening a child goes forward. `Esc` backs out one screen level and restores the parent's interaction state and focus. Sibling tab switches preserve each tab's state without adding stack levels. For example, the reader can open the Libraries tab, then a catalog, then an author group. Closing the group restores the originating catalog query, selection, vertical scroll, and focus. Switching catalog tabs preserves each tab's own state.
+The reader opens the navigation menu with `o` or `Esc`. The reader and menu share the destination shortcuts `c`, `r`, `f`, and `L`. The application presenter stops narration when the menu or a direct destination opens and removes the menu before opening the selected destination. Chapters, Recent books, File System, and Library are separate child routes of the reader.
+
+`Esc` restores the parent route’s interaction state and focus. From Library, a catalog opens as a child route, and the catalog can open an author or series group. Closing the group restores the catalog query, selection, vertical scroll, and focus. Closing the catalog restores the selected library and list scroll. Switching catalog tabs preserves each tab’s state at the same stack level.
 
 ## State, background work, and errors
 

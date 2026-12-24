@@ -449,9 +449,8 @@ func TestTC10_LibraryLoadingProgressMailboxAndReopen(t *testing.T) {
 
 		libraryScreen: oldScreen,
 		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position},
-			Active: true,
-			Tab:    LibrariesTab,
-			Tabs:   []BookTab{FilesTab, LibrariesTab},
+			Active:      true,
+			Destination: LibraryDialog,
 		},
 	}
 	if err := terminalForTest(&r).escapeLibraryScreen(g); err != nil {

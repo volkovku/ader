@@ -14,8 +14,13 @@ Ader is a terminal book reader. It opens FB2 and EPUB books, searches local libr
 
 **Table of contents** — The ordered hierarchy of labels and targets inside a logical book. EPUB targets come from publication navigation when it resolves, with headings as a fallback.
 
-**Book dialog** — The reader's book-opening dialog. **Recents** lists each previously opened book once, most recently opened first. **File System** browses folders and supported files. **Libraries** lists registered directories.
-_Avoid using “chapter picker” for the book dialog._
+**Navigation** — The reader’s menu for Chapters, Recent books, File System, Library, and Exit. It closes when a destination opens.
+
+**Recent books** — The dialog that lists each previously opened book once, most recently opened first, with its saved reading progress.
+
+**File System** — The dialog for browsing folders and supported files. It also registers the current folder as a library.
+
+**Library** — The dialog that lists registered libraries. Opening one shows its catalog.
 
 **Chapters** — The standalone chapter modal for the current book. It shows a chapter list with start pages from the current pagination and a preview of the selected chapter. Its search is a case-insensitive regular expression over chapter titles.
 
@@ -94,7 +99,7 @@ _Avoid using “General” for the All tab._
 - One book location opens one logical book and identifies one reading history. Pagination can produce different page numbers from the same saved position.
 - One directory library publishes one active snapshot at a time. A snapshot can contain many entries and share them across its book, author, and series indexes.
 - An entry can belong to several author groups and one series group. Filtering a group applies the book query to that group's membership before counting or limiting results.
-- An INPX entry can retain its nominal ZIP key while opening a 7z volume. History records the actual volume and member, so Recents can reopen it directly.
+- An INPX entry can retain its nominal ZIP key while opening a 7z volume. History records the actual volume and member, so Recent books can reopen it directly.
 - A speech plan follows the logical book. Narration projects the current phrase onto the rendered pages.
 
 ## Example dialogue

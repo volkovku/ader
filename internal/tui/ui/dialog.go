@@ -27,8 +27,8 @@ func InsetDialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, f
 	frame.Frame = false
 	frame.FgColor, frame.BgColor = focus, bg
 	frame.Clear()
-	label := runewidth.Truncate(title, w-2, "")
-	top := "╭" + PaneCells(label) + strings.Repeat("─", w-2-runewidth.StringWidth(label)) + "╮\n"
+	label := TruncatePaneText(title, w-2, "")
+	top := "╭" + PaneCells(label) + strings.Repeat("─", w-2-PaneTextWidth(label)) + "╮\n"
 	backdrop := "│" + strings.Repeat(" ", w-2)
 	var middle strings.Builder
 	for row := 0; row < h-2; row++ {

@@ -83,7 +83,7 @@ func (r *AppPresenter) helpContext() help.Context {
 	return help.Context{
 		Themes: r.themePicker != nil, Chapters: r.chapterModal != nil,
 		ChapterSearch: r.chapterModal != nil && r.chapterModal.Searching,
-		Books:         r.opener.Active, BookTab: r.opener.Tab, MultipleBookTabs: len(r.opener.Tabs) > 1,
+		Books:         r.opener.Active, Destination: r.opener.Destination,
 		Loaded: r.Loaded, Narration: r.narration.Engine.Available(),
 	}
 }

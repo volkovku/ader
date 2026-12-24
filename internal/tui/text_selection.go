@@ -53,7 +53,6 @@ func (r *terminalView) bindTextSelection(g *gocui.Gui) error {
 	return r.readerView.BindSelection(
 		r.routeBinder(g, readerRoute),
 		r.startTextSelection,
-		r.stopTextSelection,
 		r.SelectionInput,
 	)
 }

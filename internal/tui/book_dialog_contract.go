@@ -6,15 +6,15 @@ import (
 )
 
 type bookDialog = bookdialog.BookDialogPresenter
-type BookTab = bookdialog.BookTab
+type BookDialogKind = bookdialog.BookDialogKind
 type OpenList = ui.OpenList
 
 const OpenView = bookdialog.OpenView
 const BookDialogMinWidth = bookdialog.BookDialogMinWidth
 const BookDialogMinHeight = bookdialog.BookDialogMinHeight
-const RecentsTab = bookdialog.RecentsTab
-const FilesTab = bookdialog.FilesTab
-const LibrariesTab = bookdialog.LibrariesTab
+const RecentBooksDialog = bookdialog.RecentBooksDialog
+const FileSystemDialog = bookdialog.FileSystemDialog
+const LibraryDialog = bookdialog.LibraryDialog
 
 var LocationFallbackTitle = bookdialog.LocationFallbackTitle
 var DeleteDialogPane = ui.DeleteDialogPane

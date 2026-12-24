@@ -1020,8 +1020,8 @@ func TestTC05_LibrarySortGroupsCancelAndReopen(t *testing.T) {
 				Name: "Lib",
 				Path: t.TempDir(),
 			}}, LibrariesList: OpenList{Selected: 0}},
-				Active: true,
-				Tab:    LibrariesTab,
+				Active:      true,
+				Destination: LibraryDialog,
 			},
 		}
 		if err := terminalForTest(&r).closeLibraryScreen(nil); err != nil {
@@ -1058,8 +1058,8 @@ func TestTC06_LibrarySortDefaultsAuthorAndKeepsActiveOrder(t *testing.T) {
 	writeLibrarySortFixture(t, root)
 	entry := library.RegistryEntry{Name: "Fixture", Path: root}
 	r := AppPresenter{opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{entry}, LibrariesList: OpenList{}},
-		Active: true,
-		Tab:    LibrariesTab,
+		Active:      true,
+		Destination: LibraryDialog,
 	}}
 	if err := terminalForTest(&r).openLibraryScreen(nil); err != nil {
 		t.Fatalf("openLibraryScreen: %v", err)

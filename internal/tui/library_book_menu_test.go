@@ -658,9 +658,8 @@ func TestTC03_LibraryBookMenuOpenAndRetry(t *testing.T) {
 		bookLabel: "Previous Book",
 
 		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: OpenList{Selected: 0, Top: 0}},
-			Active: true,
-			Tab:    LibrariesTab,
-			Tabs:   []BookTab{FilesTab, LibrariesTab},
+			Active:      true,
+			Destination: LibraryDialog,
 		},
 		libraryScreen: screen,
 	}
@@ -706,7 +705,7 @@ func TestTC03_LibraryBookMenuOpenAndRetry(t *testing.T) {
 	}
 	if r.libraryScreen != screen || r.Loaded != true || r.bookPath != previousPath ||
 		r.bookLabel != "Previous Book" || r.session != nil || !r.opener.Active ||
-		r.opener.Tab != LibrariesTab || !slices.Equal(r.opener.Libraries, libraries) {
+		r.opener.Destination != LibraryDialog || !slices.Equal(r.opener.Libraries, libraries) {
 		t.Fatalf("failed open changed reader: screen=%+v loaded=%t path=%q label=%q session=%v opener=%+v",
 			r.libraryScreen, r.Loaded, r.bookPath, r.bookLabel, r.session, r.opener)
 	}

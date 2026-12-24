@@ -349,10 +349,12 @@ func TestTextSelectionClipboardRealTerminal(t *testing.T) {
 		return strings.Contains(realGUIFrameText(gui.g, "book-status"), "Clipboard")
 	}
 
-	gui.send(t, "c", "plain c outside selection")
-	wait("Chapters opens without copying", func() bool { return focus(ChapterPane) && !copyNoticeTextVisible() })
+	gui.send(t, "c", "open Chapters outside selection")
+	wait("plain c opens Chapters without copying", func() bool { return focus(ChapterPane) && !copyNoticeTextVisible() })
+	gui.send(t, chapterModalEsc, "close Chapters")
+	wait("back to reading", reading)
 	assertClipboard(0, "")
-	gui.send(t, chapterModalEsc+"vc", "leave Chapters, start and try an empty selection")
+	gui.send(t, "vc", "start and try an empty selection")
 	wait("empty copy leaves the caret focused", func() bool {
 		return textSelectionCaretAt(gui.g, "left", 0, 0) && r.Selection().Text == "" && !diagnostic() && !copyNoticeTextVisible()
 	})
@@ -387,8 +389,8 @@ func TestTextSelectionClipboardRealTerminal(t *testing.T) {
 	wait("new empty selection dismisses the notice", func() bool {
 		return textSelectionCaretAt(gui.g, "left", 0, 0) && !copyNoticeTextVisible()
 	})
-	gui.send(t, chapterModalEsc+"v"+chapterModalRight+extend+"cc", "select a different grapheme, copy, then open Chapters in the same event batch")
-	wait("Chapters is focused on the second c", func() bool {
+	gui.send(t, chapterModalEsc+"v"+chapterModalRight+extend+"c"+openChaptersKeys, "select a different grapheme, copy, then open Chapters in the same event batch")
+	wait("Chapters is focused after copying", func() bool {
 		return focus(ChapterPane) && !r.Selecting() && !gui.g.Cursor && !copyNoticeTextVisible()
 	})
 	assertClipboard(3, "l")

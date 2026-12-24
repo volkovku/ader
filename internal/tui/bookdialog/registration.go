@@ -53,7 +53,7 @@ func (d *BookDialogPresenter) SortLibraries() {
 }
 
 func (d *BookDialogPresenter) BeginLibraryAdd() {
-	if d.Tab != FilesTab || d.LibraryAdd != nil {
+	if d.Destination != FileSystemDialog || d.LibraryAdd != nil {
 		return
 	}
 	if d.Dir == "" {
@@ -104,9 +104,6 @@ func (d *BookDialogPresenter) SaveLibraryAdd() bool {
 			d.LibrariesList.Top = max(0, min(selected, d.LibrariesList.Top+selected-previous))
 			d.LibrariesList.Selected = selected
 		}
-	}
-	if !slices.Contains(d.Tabs, LibrariesTab) {
-		d.Tabs = append(d.Tabs, LibrariesTab)
 	}
 	d.CancelLibraryAdd()
 	return true

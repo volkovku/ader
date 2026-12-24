@@ -8,11 +8,11 @@ import (
 
 // Actions connects reader shortcuts to reader actions and other routes.
 type Actions struct {
-	OpenBook, OpenChapters, OpenThemes, ToggleLayout, Quit, Copy, Translate func(*gocui.Gui, *gocui.View) error
-	TranslateInBrowser                                                      func()
-	TurnPage                                                                func(int) error
-	Selecting                                                               func() bool
-	Select                                                                  func(SelectionAction, bool)
+	OpenNavigation, OpenThemes, ToggleLayout, Quit, Translate func(*gocui.Gui, *gocui.View) error
+	TranslateInBrowser                                        func()
+	TurnPage                                                  func(int) error
+	Selecting                                                 func() bool
+	Select                                                    func(SelectionAction, bool)
 }
 
 // OrdinaryBindings limits reader shortcuts to normal reading.
@@ -33,7 +33,7 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 		key     rune
 		handler func(*gocui.Gui, *gocui.View) error
 	}{
-		{'o', actions.OpenBook},
+		{'o', actions.OpenNavigation},
 		{'l', actions.ToggleLayout},
 		{'q', actions.Quit},
 	} {
@@ -41,12 +41,7 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 			return err
 		}
 	}
-	if err := bind("", 'c', gocui.ModNone, func(g *gocui.Gui, view *gocui.View) error {
-		if actions.Selecting() {
-			return actions.Copy(g, view)
-		}
-		return actions.OpenChapters(g, view)
-	}); err != nil {
+	if err := bind("", gocui.KeyEsc, gocui.ModNone, actions.OpenNavigation); err != nil {
 		return err
 	}
 	if err := bind("", 't', gocui.ModNone, func(g *gocui.Gui, view *gocui.View) error {

@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"path/filepath"
+
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/navigation"
+
 	"github.com/jroimartin/gocui"
-	"path/filepath"
 )
 
 func (r *terminalView) bindBookDialog(g *gocui.Gui) error {
@@ -31,28 +33,15 @@ func (r *terminalView) bindBookDialog(g *gocui.Gui) error {
 		return r.drawLibraryAdd(g, r.activeTheme())
 	}
 	if r.bindings == nil {
-		return (bookdialog.BookDialogView{Tab: FilesTab}).Bind(g.SetKeybinding, input, register)
+		return (bookdialog.BookDialogView{Destination: FileSystemDialog}).Bind(g.SetKeybinding, input, register)
 	}
-	for _, tab := range []BookTab{RecentsTab, FilesTab, LibrariesTab} {
-		view := bookdialog.BookDialogView{Tab: tab}
+	for _, destination := range []BookDialogKind{RecentBooksDialog, FileSystemDialog, LibraryDialog} {
+		view := bookdialog.BookDialogView{Destination: destination}
 		bind := func(pane string, key any, mod gocui.Modifier, handler func(*gocui.Gui, *gocui.View) error) error {
-			return r.bindRoute(tab.RouteName(), pane, key, mod, handler)
+			return r.bindRoute(destination.RouteName(), pane, key, mod, handler)
 		}
 		if err := view.Bind(bind, input, register); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-func (r *terminalView) showBookDialog(g *gocui.Gui, _ *gocui.View) error {
-	if err := r.BookDialog(ShowBookDialog); err != nil || !r.opener.Active {
-		return err
-	}
-	if g != nil {
-		w, h := g.Size()
-		if w >= BookDialogMinWidth && h >= BookDialogMinHeight {
-			return r.drawBookDialog(g, r.activeTheme())
 		}
 	}
 	return nil
@@ -77,7 +66,7 @@ func (r *AppPresenter) dismissBookDialog() {
 	r.opener.StopFileScroll()
 	r.opener.CancelLibraryAdd()
 	r.stack.PopWhile(func(route *navigation.Route) bool {
-		return bookdialog.IsTabRoute(route.Name) || route.Name == libraryAddView
+		return bookdialog.IsDialogRoute(route.Name) || route.Name == libraryAddView
 	})
 }
 
@@ -112,7 +101,7 @@ func clearBookDialog(g *gocui.Gui) error {
 
 func (r *terminalView) selectBook(g *gocui.Gui) error {
 	d := &r.opener
-	if d.Tab == LibrariesTab {
+	if d.Destination == LibraryDialog {
 		return r.openLibraryScreen(g)
 	}
 	if err := r.BookDialog(SelectBook); err != nil {
@@ -124,21 +113,20 @@ func (r *terminalView) selectBook(g *gocui.Gui) error {
 	return nil
 }
 
-func (r *AppPresenter) beginBookDialog() {
-	r.dismissBookDialog()
-	r.opener.Open(r.initialBrowseDir())
-	name := r.opener.Tab.RouteName()
-	r.pushRoute(name, r.opener.TabPresenter(name))
+func (r *AppPresenter) beginBookDialog(destination BookDialogKind) {
+	r.opener.Open(destination, r.initialBrowseDir())
+	name := destination.RouteName()
+	r.pushRoute(name, r.opener.PresenterForRoute(name))
 }
 
 func (r *terminalView) drawBookDialog(g *gocui.Gui, theme Theme) error {
 	if !r.opener.Active {
 		return nil
 	}
-	tab := r.stack.Find(func(route *navigation.Route) bool { return bookdialog.IsTabRoute(route.Name) })
-	view := bookdialog.NewView(&r.opener, r.opener.Tab.RouteName(), nil)
-	if tab != nil && tab.View != nil {
-		view = tab.View.(bookdialog.BookDialogView)
+	route := r.stack.Find(func(route *navigation.Route) bool { return bookdialog.IsDialogRoute(route.Name) })
+	view := bookdialog.NewView(&r.opener, r.opener.Destination.RouteName(), nil)
+	if route != nil && route.View != nil {
+		view = route.View.(bookdialog.BookDialogView)
 	}
 	if err := view.Draw(g, &r.opener, theme, r.libraryScreen != nil); err != nil {
 		return err

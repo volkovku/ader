@@ -16,11 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"ader/internal/book"
 	"ader/internal/history"
-	"ader/internal/library"
 	"ader/internal/piper"
-	"ader/internal/tui/bookdialog"
 
 	"github.com/jroimartin/gocui"
 	"github.com/nsf/termbox-go"
@@ -43,6 +40,8 @@ const (
 	chapterModalEsc        = "\x1b"
 	chapterModalBackspace  = "\x08"
 	chapterModalBackspace2 = "\x7f"
+	openChaptersKeys       = "o" + chapterModalEnter
+	openFilesWithBookKeys  = "o" + chapterModalDown + chapterModalDown + chapterModalEnter
 
 	chapterModalPreviewWait = 1500 * time.Millisecond
 )
@@ -856,7 +855,7 @@ func testChapterModalOpeningPreviewCancel(t *testing.T) {
 	}
 	wantPosition, wantPage := initial.position, initial.currentPage
 
-	gui.send(t, "c", "open chapters")
+	gui.send(t, openChaptersKeys, "open chapters")
 	open := gui.waitOpen(t, r, saves, "open chapters", "marker-1")
 	requireChapterModalLayout(t, "open", open)
 	requireChapterListPageRows(t, "open", open.chapterBuffer, titles, open.chapterPages)
@@ -894,7 +893,7 @@ func testChapterModalOpeningPreviewCancel(t *testing.T) {
 	requireChapterModalClosed(t, "cancel chapters", closed)
 	requireChapterReaderUnchanged(t, "cancel chapters", closed, wantPosition, wantPage, 0)
 
-	gui.send(t, "c", "reopen chapters")
+	gui.send(t, openChaptersKeys, "reopen chapters")
 	reopened := gui.waitOpen(t, r, saves, "reopen chapters", "marker-1")
 	requireChapterModalLayout(t, "reopen", reopened)
 	requireChapterPreviewUnchanged(t, "reopen", reopened, titles[1], "marker-1", wantPosition, wantPage, 0)
@@ -903,7 +902,7 @@ func testChapterModalOpeningPreviewCancel(t *testing.T) {
 	gui.send(t, chapterModalEsc, "close reopened chapters")
 	gui.waitClosed(t, saves, r, "close reopened chapters")
 
-	gui.send(t, "c"+chapterModalDown, "queued open and down")
+	gui.send(t, openChaptersKeys+chapterModalDown, "queued open and down")
 	queued := gui.waitSnapshot(t, r, saves, "queued keys reach chapters", func(s chapterModalSnapshot) bool {
 		return s.currentView == ChapterPane && strings.Contains(s.previewBuffer, "marker-2")
 	})
@@ -930,13 +929,14 @@ func testChapterModalSearchAndJump(t *testing.T) {
 		"Epilogue",
 	}
 	r, saves := newChapterModalReader(t, titles, true, 0)
-	narration := installChapterModalNarration(t, r, 0)
-	t.Cleanup(narration.cancel)
+	startupNarration := installChapterModalNarration(t, r, 0)
+	t.Cleanup(startupNarration.cancel)
 	gui := startChapterModalGUI(t, r)
 	waitChapterModalInitialLayout(t, gui, r, "search initial layout")
 	initial := gui.snapshot(t, r, saves, "search initial snapshot")
 	wantPosition, wantPage := initial.position, initial.currentPage
-	gui.send(t, "c", "open chapters for search")
+	gui.send(t, openChaptersKeys, "open chapters for search")
+	requireChapterNarrationSilent(t, "narration canceled by Navigation", gui.snapshot(t, r, saves, "after navigation"))
 	opened := gui.waitOpen(t, r, saves, "open chapters for search", "marker-0")
 	requireChapterModalOpen(t, "search open", opened)
 	requireChapterPreview(t, "search open", opened, titles[0], "marker-0")
@@ -988,7 +988,12 @@ func testChapterModalSearchAndJump(t *testing.T) {
 	closedNarrow := gui.waitClosed(t, saves, r, "close narrowed search")
 	requireChapterModalClosed(t, "close narrowed search", closedNarrow)
 	requireChapterReaderUnchanged(t, "close narrowed search", closedNarrow, wantPosition, wantPage, 0)
-	gui.send(t, "c", "reopen after narrow search")
+	narration := newChapterModalNarration(t)
+	t.Cleanup(narration.cancel)
+	realGUIUpdate(t, gui.g, gui.loop, "open Chapters with an active job for search isolation", func() error {
+		narration.install(r, 0)
+		return r.Chapter(ShowChapters, 0)
+	})
 	reopenedSearch := gui.waitOpen(t, r, saves, "reopen after narrow search", "marker-0")
 	requireChapterModalLayout(t, "reopen after narrow search", reopenedSearch)
 	requireChapterPreviewUnchanged(t, "reopen after narrow search", reopenedSearch, titles[0], "marker-0", wantPosition, wantPage, 0)
@@ -1084,7 +1089,7 @@ func testChapterModalSearchAndJump(t *testing.T) {
 		return s.narrationJobPresent && s.narrationPreviewStyle != 0 && !s.narrationModal
 	})
 	requireChapterPreviewPending(t, "pending preview before jump", pending)
-	gui.send(t, "c", "open chapters during pending preview")
+	gui.send(t, openChaptersKeys, "open chapters during pending preview")
 	reopened := gui.waitOpen(t, r, saves, "reopen chapters during pending preview", "marker-3")
 	requireChapterModalOpen(t, "reopen during pending preview", reopened)
 	requireChapterPreview(t, "reopen during pending preview", reopened, titles[3], "marker-3")
@@ -1115,7 +1120,7 @@ func testChapterModalSearchAndJump(t *testing.T) {
 		t.Fatalf("jump canceling pending preview synthesized %d times, want none", got)
 	}
 
-	gui.send(t, "c", "reopen for write error")
+	gui.send(t, openChaptersKeys, "reopen for write error")
 	beforeError := gui.waitOpen(t, r, saves, "reopen write error snapshot", "marker-2")
 	requireChapterModalOpen(t, "reopen write error", beforeError)
 	gui.send(t, chapterModalDown, "select different chapter for write error")
@@ -1196,7 +1201,7 @@ func testChapterModalEmptyStates(t *testing.T) {
 		if len(r.chapters) != 0 {
 			t.Fatalf("empty fixture chapters = %+v, want none", r.chapters)
 		}
-		gui.send(t, "c", "open empty chapters")
+		gui.send(t, openChaptersKeys, "open empty chapters")
 		opened := gui.waitSnapshot(t, r, saves, "empty open snapshot", func(s chapterModalSnapshot) bool {
 			return s.currentView == ChapterPane && s.chapterModalPresent && strings.Contains(s.chapterBuffer, "No chapters")
 		})
@@ -1299,7 +1304,9 @@ func testChapterModalHelpAndModality(t *testing.T) {
 	}
 	wantPosition, wantPage := initial.position, initial.currentPage
 
-	gui.send(t, "c", "modality open chapters")
+	realGUIUpdate(t, gui.g, gui.loop, "open Chapters with an active job for key isolation", func() error {
+		return r.Chapter(ShowChapters, 0)
+	})
 	opened := gui.waitOpen(t, r, saves, "modality open chapters", "marker-1")
 	requireChapterModalOpen(t, "modality open", opened)
 	requireChapterPreview(t, "modality open", opened, titles[1], "marker-1")
@@ -1439,8 +1446,8 @@ func testChapterModalHelpAndModality(t *testing.T) {
 	requireChapterReaderUnchanged(t, "cancel active search", canceled, wantPosition, wantPage, 0)
 
 	readerHelp := openChapterHelp(t, gui, r, saves, "reader help")
-	if !helpBufferAdvertises(readerHelp.helpBuffer, "c", "chapter") {
-		t.Fatalf("reader help = %q, want c shortcut for chapters", readerHelp.helpBuffer)
+	if !helpBufferAdvertises(readerHelp.helpBuffer, "o", "navigation") {
+		t.Fatalf("reader help = %q, want o shortcut for Navigation", readerHelp.helpBuffer)
 	}
 	gui.send(t, chapterModalEsc, "close reader help")
 	readerHelpClosed := gui.snapshot(t, r, saves, "reader help closed snapshot")
@@ -1521,7 +1528,9 @@ func startChapterModalBookHandoff(t *testing.T, gui *chapterModalGUI, r *AppPres
 		return s.narrationJobPresent && s.narrationPreviewStyle != 0 && !s.narrationModal
 	})
 	requireChapterPreviewPending(t, label+" pending preview", pending)
-	gui.send(t, "c", label+" open chapters")
+	realGUIUpdate(t, gui.g, gui.loop, label+" open Chapters with a pending preview", func() error {
+		return r.Chapter(ShowChapters, 0)
+	})
 	opened := gui.waitOpen(t, r, saves, label+" chapters open", "marker-1")
 	requireChapterModalOpen(t, label+" chapters open", opened)
 	deferred := gui.waitSnapshot(t, r, saves, label+" preview deferred", func(s chapterModalSnapshot) bool {
@@ -1542,20 +1551,13 @@ func startChapterModalBookHandoff(t *testing.T, gui *chapterModalGUI, r *AppPres
 func verifyChapterModalBookHandoff(t *testing.T, gui *chapterModalGUI, r *AppPresenter, saves *chapterModalSaves, fixture *chapterModalNarration, wantPosition history.Position, label string) {
 	t.Helper()
 	book := gui.bookWaitSnapshot(t, label+" Book dialog rendered", func(s chapterBookDialogSnapshot) bool {
-		return s.openViewOK && s.openFrameOK && strings.Contains(s.openFrameBuffer, "[Open Book]") && s.tabRunsOK
+		return s.openViewOK && s.openFrameOK && strings.Contains(s.openFrameBuffer, "[File System]")
 	})
 	requireBookDialogOpen(t, label+" Book dialog", book)
-	blocked := gui.waitSnapshot(t, r, saves, label+" preview waits for Book dialog", func(s chapterModalSnapshot) bool {
-		return s.narrationPreviewDeferred || fixture.invocations() > 0
-	})
+	blocked := gui.snapshot(t, r, saves, label+" preview canceled when Navigation opened")
+	requireChapterNarrationSilent(t, label+" Book dialog", blocked)
 	if got := fixture.invocations(); got != 0 {
 		t.Fatalf("%s: synthesized %d times while Book dialog open", label, got)
-	}
-	if blocked.narrationModal || blocked.narrationDialogPresent {
-		t.Fatalf("%s: opened speech dialog while Book dialog open (modal=%t dialog=%t)", label, blocked.narrationModal, blocked.narrationDialogPresent)
-	}
-	if !blocked.narrationPreviewDeferred {
-		t.Fatalf("%s: deferred=%t, want preview pending until Book dialog closes", label, blocked.narrationPreviewDeferred)
 	}
 	if !blocked.openerActive || !blocked.openViewPresent || !blocked.openFramePresent ||
 		blocked.chapterModalPresent || blocked.chapterViewOK || blocked.chapterFrameOK ||
@@ -1576,12 +1578,10 @@ func verifyChapterModalBookHandoff(t *testing.T, gui *chapterModalGUI, r *AppPre
 		t.Fatalf("%s: closing Book dialog left chapter modal = %+v", label, dialogClosed)
 	}
 	requireChapterPosition(t, label+" Book dialog closed", dialogClosed, wantPosition, 0)
-	waitChapterModalPiperInvocations(t, gui, fixture, label+" resumes after Book dialog closes", 1)
-	settled := gui.waitSnapshot(t, r, saves, label+" settled", func(s chapterModalSnapshot) bool {
-		return !s.narrationJobPresent && !s.chapterModalPresent && !s.openerActive && s.currentView == "status"
-	})
-	requireChapterModalClosed(t, label+" settled", settled)
-	requireChapterPosition(t, label+" settled", settled, wantPosition, 0)
+	requireChapterNarrationSilent(t, label+" Book dialog closed", dialogClosed)
+	if !fixture.cancelled.Load() || fixture.invocations() != 0 {
+		t.Fatalf("%s: pending narration must be canceled without synthesis", label)
+	}
 }
 
 func testChapterModalPendingPreview(t *testing.T) {
@@ -1608,7 +1608,9 @@ func testChapterModalPendingPreview(t *testing.T) {
 			t.Fatalf("%s: Piper invoked %d times before opening chapters", name, got)
 		}
 
-		gui.send(t, "c", name+" open chapters during preview")
+		realGUIUpdate(t, gui.g, gui.loop, name+" open Chapters with a pending preview", func() error {
+			return r.Chapter(ShowChapters, 0)
+		})
 		opened := gui.waitOpen(t, r, saves, name+" chapters open", "marker-1")
 		requireChapterModalOpen(t, name+" chapters open", opened)
 		if withHelp {
@@ -1686,9 +1688,9 @@ func testChapterModalPendingPreview(t *testing.T) {
 			if got := fixture.invocations(); got != 0 {
 				t.Fatalf("%s: synthesized %d times during completed reader redraw before Book", label, got)
 			}
-			gui.send(t, "o", label+" open Book after reader redraw")
+			gui.send(t, openFilesWithBookKeys, label+" open Book after reader redraw")
 		} else {
-			gui.send(t, chapterModalEsc+"o", label+" Esc+o")
+			gui.send(t, chapterModalEsc+openFilesWithBookKeys, label+" Esc and queued Navigation keys")
 		}
 		verifyChapterModalBookHandoff(t, gui, r, saves, fixture, wantPosition, label)
 	}
@@ -1718,7 +1720,7 @@ func testChapterModalResize(t *testing.T) {
 	}
 	requireChapterPosition(t, "resize initial", initial, wantPosition, 0)
 
-	gui.send(t, "c", "resize open chapters")
+	gui.send(t, openChaptersKeys, "resize open chapters")
 	opened := gui.waitOpen(t, r, saves, "resize open chapters", marker)
 	requireChapterModalLayout(t, "resize open", opened)
 	requireChapterListPageRows(t, "resize open", opened.chapterBuffer, titles, opened.chapterPages)
@@ -1774,7 +1776,7 @@ func testChapterModalResize(t *testing.T) {
 	}
 	requireChapterReaderUnchanged(t, "resize restored", restored, wantPosition, initialPage, 0)
 
-	gui.send(t, "c", "reopen for resize help")
+	gui.send(t, openChaptersKeys, "reopen for resize help")
 	reopened := gui.waitOpen(t, r, saves, "reopen resize chapters", marker)
 	requireChapterModalOpen(t, "reopen resize", reopened)
 	openChapterHelp(t, gui, r, saves, "help before under-min resize")
@@ -1799,9 +1801,6 @@ type chapterBookDialogSnapshot struct {
 	openViewOK, openFrameOK   bool
 	openBuffer                string
 	openFrameBuffer           string
-	tabBuffer                 string
-	tabRuns                   []string
-	tabRunsOK                 bool
 	chapterView, chapterFrame bool
 	previewView, previewFrame bool
 }
@@ -1815,10 +1814,6 @@ func snapshotChapterBookDialog(g *gocui.Gui) chapterBookDialogSnapshot {
 	}
 	_, snap.openViewOK = realGUIViewPosition(g, OpenView)
 	_, snap.openFrameOK = realGUIViewPosition(g, OpenView+"-frame")
-	if lines := strings.Split(snap.openBuffer, "\n"); len(lines) > 0 {
-		snap.tabBuffer = lines[0]
-	}
-	_, snap.tabRuns, snap.tabRunsOK = sampleChapterBookTabs(g)
 	return snap
 }
 
@@ -1832,18 +1827,6 @@ func (gui *chapterModalGUI) bookWaitSnapshot(t *testing.T, label string, ready f
 	return snap
 }
 
-func sampleChapterBookTabs(g *gocui.Gui) (string, []string, bool) {
-	row := sampleRealGUIRow(g, OpenView, 0)
-	if !row.ok {
-		return "", nil, false
-	}
-	return realGUICellsText(row.cells), realGUIRowReverseRuns(row.cells), true
-}
-
-func chapterTabRunsContain(runs []string, label string) bool {
-	return slices.ContainsFunc(runs, func(run string) bool { return strings.Contains(run, label) })
-}
-
 func requireBookDialogOpen(t *testing.T, label string, snap chapterBookDialogSnapshot) {
 	t.Helper()
 	if snap.currentView != OpenView || !snap.openViewOK || !snap.openFrameOK ||
@@ -1852,162 +1835,11 @@ func requireBookDialogOpen(t *testing.T, label string, snap chapterBookDialogSna
 			label, snap.currentView, snap.openViewOK, snap.openFrameOK,
 			snap.chapterView, snap.chapterFrame, snap.previewView, snap.previewFrame)
 	}
-	for _, text := range []string{snap.tabBuffer, snap.openBuffer, snap.openFrameBuffer} {
+	for _, text := range []string{snap.openBuffer, snap.openFrameBuffer} {
 		if strings.Contains(text, "[Chapters]") {
 			t.Fatalf("%s: book dialog advertised removed Chapters tab in %q", label, text)
 		}
 	}
-}
-
-func requireBookTabSelected(t *testing.T, label string, snap chapterBookDialogSnapshot, want string) {
-	t.Helper()
-	if !snap.tabRunsOK || !chapterTabRunsContain(snap.tabRuns, want) {
-		t.Fatalf("%s: focused tab runs = %q, want %q selected", label, snap.tabRuns, want)
-	}
-}
-
-func TestTC06_BookDialogSeparationRealGUI(t *testing.T) {
-	runChapterModalCases(t, "TestTC06_BookDialogSeparationRealGUI", testChapterBookDialogSeparation,
-		"no-history-no-libraries", "history-only", "libraries-only",
-		"loaded-with-history-and-libraries", "queued-oc-recents")
-}
-
-func (gui *chapterModalGUI) waitBookTab(t *testing.T, label, want string) chapterBookDialogSnapshot {
-	t.Helper()
-	return gui.bookWaitSnapshot(t, label, func(s chapterBookDialogSnapshot) bool { return s.tabRunsOK && chapterTabRunsContain(s.tabRuns, want) })
-}
-
-func testChapterBookDialogSeparation(t *testing.T) {
-	caseName := os.Getenv(chapterModalCaseEnv)
-	var hasHistory, hasLibraries, loaded, queuedOC bool
-	switch caseName {
-	case "no-history-no-libraries":
-	case "history-only":
-		hasHistory = true
-	case "libraries-only":
-		hasLibraries = true
-	case "loaded-with-history-and-libraries":
-		hasHistory, hasLibraries, loaded = true, true, true
-	case "queued-oc-recents":
-		hasHistory, loaded, queuedOC = true, true, true
-	default:
-		t.Fatalf("unknown book dialog case %q", caseName)
-	}
-
-	configDir, stateDir, homeDir := t.TempDir(), t.TempDir(), t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", configDir)
-	t.Setenv("XDG_STATE_HOME", stateDir)
-	t.Setenv("HOME", homeDir)
-	t.Setenv("LOCALAPPDATA", homeDir)
-	t.Setenv("USERPROFILE", homeDir)
-
-	launchDir := filepath.Join(t.TempDir(), "launch")
-	startDir := filepath.Join(t.TempDir(), "configured")
-	for _, dir := range []string{filepath.Join(launchDir, "launch-marker"), filepath.Join(startDir, "start-marker")} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if hasHistory {
-		session, _, err := history.OpenBook(book.Location{Path: filepath.Join(launchDir, "recent.fb2")}, "Recent Author", "Recent Book")
-		if err != nil {
-			t.Fatalf("record history: %v", err)
-		}
-		if err := session.Close(); err != nil {
-			t.Fatalf("close history session: %v", err)
-		}
-	}
-	if hasLibraries {
-		registry, err := library.NewRegistry()
-		if err != nil {
-			t.Fatalf("new registry: %v", err)
-		}
-		if err := registry.Add(context.Background(), t.TempDir(), "Registered Library"); err != nil {
-			t.Fatalf("add library: %v", err)
-		}
-	}
-
-	r := &AppPresenter{workingDir: launchDir, startDir: startDir, themeIndex: ThemeIndexForID(DefaultThemeID)}
-	saves := &chapterModalSaves{}
-	if loaded {
-		rows := chapterModalRows([]string{"Alpha", "Beta"}, false)
-		r.Loaded, r.bookPath = true, filepath.Join(launchDir, "current.fb2")
-		r.SourceLines, r.chapters = rows, ChapterEntries(rows)
-		for _, row := range rows {
-			r.TextLength += row.Span()
-		}
-		r.TextLength = max(0, r.TextLength-1)
-		r.SavePosition = saves.record
-	}
-	expected := []string{"[Recents]", "[File System", "[Libraries]"}
-	if !hasHistory {
-		expected = expected[1:]
-	}
-	if !hasLibraries {
-		expected = expected[:len(expected)-1]
-	}
-
-	gui := startChapterModalGUI(t, r)
-	requireLaunch := func(label string, snap chapterBookDialogSnapshot) {
-		t.Helper()
-		requireBookDialogOpen(t, label, snap)
-		requireBookTabSelected(t, label, snap, "[File System")
-		if !strings.Contains(snap.openBuffer, "launch-marker") || strings.Contains(snap.openBuffer, "start-marker") {
-			t.Fatalf("%s: browsed %q, want launch directory marker only", label, snap.openBuffer)
-		}
-	}
-	if queuedOC {
-		waitRealGUI(t, gui.g, gui.loop, "queued oc reader layout", func() bool {
-			return chapterViewPresent(gui.g, "status") && r.TotalPages > 0
-		})
-		gui.send(t, "oc", "queued open book and launch directory")
-		queued := gui.bookWaitSnapshot(t, "queued oc renders File System selection", func(s chapterBookDialogSnapshot) bool {
-			return s.currentView == OpenView && s.openViewOK && s.openFrameOK &&
-				strings.Contains(s.openFrameBuffer, "[Open Book]") &&
-				s.tabRunsOK && chapterTabRunsContain(s.tabRuns, "[File System") &&
-				strings.Contains(s.openBuffer, "launch-marker")
-		})
-		requireLaunch("queued oc", queued)
-		recents, files := strings.Index(queued.tabBuffer, "[Recents]"), strings.Index(queued.tabBuffer, "[File System")
-		if recents < 0 || files < 0 || recents > files {
-			t.Fatalf("queued oc tab row = %q, want Recents available before File System", queued.tabBuffer)
-		}
-		if len(saves.snapshot()) != 0 {
-			t.Fatalf("queued oc wrote progress %v", saves.snapshot())
-		}
-		return
-	}
-
-	gui.send(t, "o", "open book dialog")
-	opened := gui.bookWaitSnapshot(t, "book dialog rendered", func(s chapterBookDialogSnapshot) bool {
-		return s.currentView == OpenView && s.openViewOK && s.openFrameOK &&
-			strings.Contains(s.openFrameBuffer, "[Open Book]") &&
-			strings.Contains(s.openBuffer, "[File System") && chapterTabRunsContain(s.tabRuns, expected[0])
-	})
-	requireBookDialogOpen(t, "book dialog", opened)
-	requireBookTabSelected(t, "book dialog", opened, expected[0])
-	previousIndex := -1
-	for _, label := range expected {
-		index := strings.Index(opened.tabBuffer, label)
-		if index < 0 || index <= previousIndex {
-			t.Fatalf("tab row = %q, want %q in order", opened.tabBuffer, expected)
-		}
-		previousIndex = index
-	}
-
-	for i := 1; i < len(expected); i++ {
-		gui.send(t, chapterModalTab, fmt.Sprintf("cycle tab %d", i))
-		gui.waitBookTab(t, fmt.Sprintf("tab %d focused", i), expected[i])
-	}
-	gui.send(t, chapterModalTab, "wrap tabs")
-	gui.waitBookTab(t, "wrapped first tab focused", expected[0])
-
-	gui.send(t, "c", "open book launch directory")
-	files := gui.bookWaitSnapshot(t, "book dialog launch directory", func(s chapterBookDialogSnapshot) bool {
-		return s.currentView == OpenView && s.openViewOK && s.openFrameOK &&
-			chapterTabRunsContain(s.tabRuns, "[File System") && strings.Contains(s.openBuffer, "launch-marker")
-	})
-	requireLaunch("launch directory", files)
 }
 
 func TestHelpTakesFocusInSameEventBatch(t *testing.T) {
@@ -2028,49 +1860,31 @@ func TestHelpTakesFocusInSameEventBatch(t *testing.T) {
 	})
 }
 
-func TestBookTabBindingHandoffInSameEventBatch(t *testing.T) {
-	runChapterModalCases(t, "TestBookTabBindingHandoffInSameEventBatch", func(t *testing.T) {
+func TestFileSystemBindingHandoffInSameEventBatch(t *testing.T) {
+	runChapterModalCases(t, "TestFileSystemBindingHandoffInSameEventBatch", func(t *testing.T) {
 		state, files := t.TempDir(), t.TempDir()
 		for _, key := range []string{"XDG_STATE_HOME", "XDG_CONFIG_HOME", "HOME", "LOCALAPPDATA", "USERPROFILE"} {
 			t.Setenv(key, state)
 		}
-		session, _, err := history.OpenBook(book.Location{Path: filepath.Join(files, "recent.fb2")}, "Author", "Recent")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := session.Close(); err != nil {
-			t.Fatal(err)
-		}
 		r, _ := newChapterModalReader(t, []string{"Chapter Alpha"}, false, 0)
 		r.startDir, r.workingDir = files, files
-		sequence := "o" + chapterModalTab
+		sequence := openFilesWithBookKeys
 		if os.Getenv(chapterModalCaseEnv) == "preentered" {
-			for _, action := range []BookDialogAction{ShowBookDialog, NextBookTab} {
-				if err := r.BookDialog(action); err != nil {
-					t.Fatal(err)
-				}
+			if err := r.BookDialog(ShowFileSystem); err != nil {
+				t.Fatal(err)
 			}
 			sequence = ""
 		}
 		gui := startChapterModalGUI(t, r)
 		waitChapterModalInitialLayout(t, gui, r, "initial reader layout")
-		gui.send(t, sequence+"m"+chapterModalTab+"m"+chapterModalTab, "switch book tabs and toggle filename")
-		snapshot := gui.bookWaitSnapshot(t, "File System selected at end of batch", func(s chapterBookDialogSnapshot) bool {
-			return s.currentView == OpenView && s.tabRunsOK && chapterTabRunsContain(s.tabRuns, "[File System")
+		gui.send(t, sequence+"m"+chapterModalTab+chapterModalLeft+chapterModalRight, "toggle filenames and ignore unrelated navigation keys")
+		snapshot := gui.bookWaitSnapshot(t, "File System keeps focus", func(s chapterBookDialogSnapshot) bool {
+			return s.currentView == OpenView && strings.Contains(s.openFrameBuffer, "[File System]")
 		})
-		requireBookDialogOpen(t, "batched tab handoff", snapshot)
-		realGUIUpdate(t, gui.g, gui.loop, "check filename preference", func() bool {
-			route := r.stack.Sibling(bookdialog.RecentsRoute)
-			if route == nil {
-				t.Error("the Recents route was not retained")
-			} else if view, ok := route.View.(bookdialog.BookDialogView); !ok || view.Tab != bookdialog.RecentsTab {
-				t.Errorf("Recents has view %+v, want the Recents view", route.View)
-			}
-			if !r.opener.ShowFilename {
-				t.Error("expected m to toggle filenames on File System only")
-			}
-			return true
-		})
+		requireBookDialogOpen(t, "batched File System handoff", snapshot)
+		if !realGUIUpdate(t, gui.g, gui.loop, "filename preference", func() bool { return r.opener.ShowFilename }) {
+			t.Fatal("m did not toggle filenames on File System")
+		}
 	}, "keyboard", "preentered")
 }
 

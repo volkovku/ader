@@ -29,20 +29,10 @@ var ChapterEntries = chapters.ChapterEntries
 var TocChapters = chapters.TocChapters
 var ChapterListLine = chapters.ChapterListLine
 
-func (r *terminalView) openChapterDialog(g *gocui.Gui, _ *gocui.View) error {
-	if g == nil {
-		return nil
-	}
-	r.Width, r.Height = g.Size()
-	if err := r.Chapter(ShowChapters, 0); err != nil || r.chapterModal == nil {
-		return err
-	}
-	if err := r.drawChapterDialog(g, r.activeTheme()); err != nil {
-		r.dismissChapters()
-		return err
-	}
-	_, err := g.SetCurrentView(ChapterPane)
-	return err
+func (r *AppPresenter) beginChapters() {
+	d := r.initialChapterDialog()
+	r.chapterModal = &d
+	r.pushRoute(ChapterPane, r.chapterModal)
 }
 
 func (r *terminalView) closeChapterDialog(g *gocui.Gui) error {

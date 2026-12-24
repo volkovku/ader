@@ -5,6 +5,7 @@ import (
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
+	"ader/internal/tui/navigationmenu"
 	"ader/internal/tui/translation"
 	"ader/internal/tui/ui"
 
@@ -31,6 +32,7 @@ type routeKey struct {
 type screenView struct {
 	bindings *routeBindings
 	route    *navigation.Route
+	clear    func() error
 }
 
 func (v screenView) Activate() {
@@ -52,7 +54,9 @@ func (v screenView) Activate() {
 			return
 		}
 	}
-	b.err = b.terminal.focusRoute(b.gui, v.route.Name)
+	if err := b.terminal.focusRoute(b.gui, v.route.Name); err != nil {
+		b.err = err
+	}
 }
 
 func (v screenView) Deactivate() {
@@ -63,6 +67,11 @@ func (v screenView) Deactivate() {
 	b.active = nil
 	for _, key := range b.keys[v.route.Name] {
 		_ = b.gui.DeleteKeybinding(key.view, key.key, key.mod)
+	}
+	if v.clear != nil {
+		if err := v.clear(); err != nil {
+			b.err = err
+		}
 	}
 }
 
@@ -75,7 +84,7 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
-	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, translation.TranslationPane)
+	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, translation.TranslationPane, navigationmenu.Pane)
 	for _, route := range quitRoutes {
 		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
 			return err
@@ -133,7 +142,10 @@ func (r *AppPresenter) newRoute(name string, presenter navigation.Presenter) *na
 }
 
 func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
-	if bookdialog.IsTabRoute(name) {
+	if bookdialog.IsDialogRoute(name) {
+		if _, err := g.View(OpenView); err == gocui.ErrUnknownView {
+			return r.drawBookDialog(g, r.activeTheme())
+		}
 		return (bookdialog.BookDialogView{}).Focus(g)
 	}
 	if libraryui.IsSearchTab(name) || libraryui.IsGroup(name) {
@@ -147,6 +159,10 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 	}
 	theme := r.activeTheme()
 	switch name {
+	case navigationmenu.Pane:
+		return r.stack.Top().View.(navigationmenu.NavigationMenuView).Focus(g, theme)
+	case ChapterPane:
+		return r.drawChapterDialog(g, theme)
 	case translation.TranslationPane:
 		return r.drawTranslation(g, theme)
 	case ThemePickerPane:

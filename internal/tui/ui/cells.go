@@ -6,9 +6,10 @@ import (
 
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 )
 
-// paneTextWidth measures text with the same cell layout as paneCells.
+// PaneTextWidth measures text with the same cell layout as PaneCells.
 func PaneTextWidth(text string) int {
 	width := 0
 	for _, ch := range text {
@@ -18,6 +19,30 @@ func PaneTextWidth(text string) int {
 		}
 	}
 	return width
+}
+
+// TruncatePaneText clips text at a grapheme boundary using the cell layout of PaneCells.
+func TruncatePaneText(text string, width int, tail string) string {
+	if width <= 0 {
+		return ""
+	}
+	if PaneTextWidth(text) <= width {
+		return text
+	}
+	if tailWidth := PaneTextWidth(tail); tailWidth <= width {
+		width -= tailWidth
+	} else {
+		tail = ""
+	}
+	clusters := uniseg.NewGraphemes(text)
+	for clusters.Next() {
+		width -= PaneTextWidth(clusters.Str())
+		if width < 0 {
+			start, _ := clusters.Positions()
+			return text[:start] + tail
+		}
+	}
+	return text
 }
 
 // gocui advances one cell per rune. Leave the extra cell that termbox skips

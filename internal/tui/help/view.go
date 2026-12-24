@@ -18,8 +18,8 @@ type HelpView struct {
 
 type Context struct {
 	Themes, Chapters, ChapterSearch, Books bool
-	BookTab                                bookdialog.BookTab
-	MultipleBookTabs, Loaded, Narration    bool
+	Destination                            bookdialog.BookDialogKind
+	Loaded, Narration                      bool
 }
 
 const HelpPane = "help"
@@ -91,33 +91,26 @@ func (c Context) Layout(width int) HelpContentLayout {
 		return ChapterHelpLayout(c.ChapterSearch, width)
 	}
 	if c.Books {
-		var title string
 		var keys []string
-		switch c.BookTab {
-		case bookdialog.RecentsTab:
-			title = "Recents"
-			keys = []string{"↑ / ↓        Select book", "Enter        Open book", "c            Browse from launch directory"}
-		case bookdialog.FilesTab:
-			title = "File System"
+		switch c.Destination {
+		case bookdialog.RecentBooksDialog:
+			keys = []string{"↑ / ↓        Select book", "Enter        Open book"}
+		case bookdialog.FileSystemDialog:
 			keys = []string{"↑ / ↓        Select entry", "Enter        Open entry", "a            Add directory as library", "Backspace    Parent directory", "c            Launch directory", "h            Home directory", "m            Toggle file labels"}
-		case bookdialog.LibrariesTab:
-			title = "Libraries"
-			keys = []string{"↑ / ↓        Select library", "c            Browse from launch directory"}
+		case bookdialog.LibraryDialog:
+			keys = []string{"↑ / ↓        Select library", "Enter        Open catalog"}
 		}
-		if c.MultipleBookTabs {
-			keys = append(keys, "Tab / ← / →  Switch tab")
-		}
-		return HelpContentLayout{Title: title, Keys: append(keys, "Esc          Close book dialog"), Inner: width - 4}
+		return HelpContentLayout{Title: c.Destination.Title(), Keys: append(keys, "Esc          Close"), Inner: width - 4}
 	}
 	var keys []string
 	if c.Loaded {
-		keys = append(keys, "j / → / PgDn    Next page or spread", "k / ← / PgUp    Previous page or spread", "c               Open chapters", "v               Select visible text", "t in selection  Translate selected text")
+		keys = append(keys, "j / → / PgDn    Next page or spread", "k / ← / PgUp    Previous page or spread", "c               Open Chapters", "v               Select visible text", "t in selection  Translate selected text")
 		keys = append(keys, "Shift+T in selection  Open Google Translate")
 		if c.Narration {
 			keys = append(keys, "s               Read aloud / stop", "Space           Pause / resume speech", "Tab / Shift+Tab Next / previous phrase")
 		}
 	}
-	return HelpContentLayout{Title: "Reader", Keys: append(keys, "o               Open book dialog", "l               Toggle page layout", "t               Choose theme", "q / Ctrl+C      Quit"), Inner: width - 4}
+	return HelpContentLayout{Title: "Reader", Keys: append(keys, "o / Esc         Open navigation menu", "r               Open Recent books", "f               Open File System", "L               Open Library", "l               Toggle page layout", "t               Choose theme", "q / Ctrl+C      Quit"), Inner: width - 4}
 }
 
 func WrapHelpKey(key string, width int) []string {

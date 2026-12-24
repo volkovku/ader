@@ -15,6 +15,7 @@ import (
 	"ader/internal/piper"
 	"ader/internal/tts"
 	"ader/internal/tui"
+	"ader/internal/tui/navigationmenu"
 )
 
 func presenterHome(t *testing.T) string {
@@ -80,6 +81,61 @@ func TestPresenterRestoresAndTurnsPagesAcrossResize(t *testing.T) {
 	}
 }
 
+func TestNavigationMenuPresenterGuardsReaderActions(t *testing.T) {
+	root := presenterHome(t)
+	path := filepath.Join(root, "navigation.fb2")
+	content := "<FictionBook><body><section>" + strings.Repeat("<p>A paragraph for the reader.</p>", 80) + "</section></body></FictionBook>"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		act     func(*tui.AppPresenter) error
+		changed func(*tui.AppPresenter) bool
+	}{
+		{"layout", func(p *tui.AppPresenter) error {
+			p.ToggleSpread()
+			return nil
+		}, func(p *tui.AppPresenter) bool { return p.Reading().Visible == 1 }},
+		{"books", func(p *tui.AppPresenter) error { return p.BookDialog(tui.ShowRecentBooks) }, func(p *tui.AppPresenter) bool { return p.Books().Open }},
+		{"selection", func(p *tui.AppPresenter) error {
+			p.SelectionInput(tui.StartSelection, false)
+			return nil
+		}, func(p *tui.AppPresenter) bool { return p.Selection().Active }},
+		{"themes", func(p *tui.AppPresenter) error {
+			p.ThemePicker(tui.ShowThemes)
+			return nil
+		}, func(p *tui.AppPresenter) bool { return p.Themes().Open }},
+		{"help", func(p *tui.AppPresenter) error {
+			p.HelpInput(tui.ToggleHelp)
+			return nil
+		}, func(p *tui.AppPresenter) bool { return p.Help() != "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := tui.NewAppPresenter(tui.StartupOptions{Path: path, WorkingDir: root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			p.Resize(80, 24)
+			p.OpenNavigation(80, 24)
+			if err := tc.act(p); err != nil {
+				t.Fatal(err)
+			}
+			if tc.changed(p) {
+				t.Fatal("reader action changed state while Navigation was active")
+			}
+			p.NavigationInput(navigationmenu.Dismiss, 80, 24)
+			if err := tc.act(p); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.changed(p) {
+				t.Fatal("reader action did not work after closing Navigation")
+			}
+		})
+	}
+}
+
 func TestPresenterBookDialogAndChapters(t *testing.T) {
 	root := presenterHome(t)
 	path := filepath.Join(root, "chapters.fb2")
@@ -115,10 +171,10 @@ func TestPresenterBookDialogAndChapters(t *testing.T) {
 	if p.Chapters().Open || p.Reading().Position.Offset <= 0 {
 		t.Fatalf("chapter did not navigate and close: %+v, %+v", p.Chapters(), p.Reading())
 	}
-	if err := p.BookDialog(tui.ShowBookDialog); err != nil {
+	if err := p.BookDialog(tui.ShowRecentBooks); err != nil {
 		t.Fatal(err)
 	}
-	if state := p.Books(); !state.Open || state.Tab != "Recents" {
+	if state := p.Books(); !state.Open || state.Title != "Recent books" {
 		t.Fatalf("book dialog state = %+v", state)
 	}
 	if err := os.Remove(path); err != nil {
@@ -200,22 +256,23 @@ func TestPresenterLibraryRegistrationSearchAndGroupReturn(t *testing.T) {
 		t.Fatalf("library did not reach expected state: %+v", p.Library())
 	}
 
-	bookInput(tui.ShowBookDialog)
+	bookInput(tui.ShowFileSystem)
 	input(tui.RegisterLibrary, 0)
 	if !p.Library().Registering {
 		t.Fatal("registration did not open")
 	}
 	bookInput(tui.DismissBookDialog)
-	bookInput(tui.NextBookTab)
-	if state := p.Books(); !state.Open || state.Tab != "File System" || !p.Library().Registering {
+	bookInput(tui.ShowLibrary)
+	if state := p.Books(); !state.Open || state.Title != "File System" || !p.Library().Registering {
 		t.Fatalf("book dialog acted behind the registration form: %+v", state)
 	}
 	for _, ch := range "Reading room" {
 		input(tui.EditLibraryText, ch)
 	}
 	input(tui.ConfirmLibraryRegistration, 0)
-	bookInput(tui.NextBookTab)
-	if state := p.Books(); state.Tab != "Libraries" || state.Selected != "Reading room" {
+	bookInput(tui.DismissBookDialog)
+	bookInput(tui.ShowLibrary)
+	if state := p.Books(); state.Title != "Library" || state.Selected != "Reading room" {
 		t.Fatalf("registered library = %+v", state)
 	}
 	bookInput(tui.SelectBook)
@@ -228,9 +285,9 @@ func TestPresenterLibraryRegistrationSearchAndGroupReturn(t *testing.T) {
 		t.Fatalf("repeated book selection replaced the pending library: %+v", state)
 	}
 	bookInput(tui.DismissBookDialog)
-	bookInput(tui.ShowBookDialog)
-	bookInput(tui.PreviousBookTab)
-	if state := p.Books(); !state.Open || state.Tab != "Libraries" || state.Selected != "Reading room" {
+	bookInput(tui.ShowFileSystem)
+	bookInput(tui.ShowRecentBooks)
+	if state := p.Books(); !state.Open || state.Title != "Library" || state.Selected != "Reading room" {
 		t.Fatalf("book dialog acted behind the library screen: %+v", state)
 	}
 	input(tui.DismissLibrary, 0)
@@ -238,7 +295,7 @@ func TestPresenterLibraryRegistrationSearchAndGroupReturn(t *testing.T) {
 	if p.Library().Open {
 		t.Fatal("dismissed library was restored by a worker")
 	}
-	if state := p.Books(); !state.Open || state.Tab != "Libraries" || state.Selected != "Reading room" {
+	if state := p.Books(); !state.Open || state.Title != "Library" || state.Selected != "Reading room" {
 		t.Fatalf("closing the library did not restore its parent selection: %+v", state)
 	}
 	bookInput(tui.SelectBook)
@@ -643,7 +700,7 @@ func TestPresenterNarrationResumesDeferredSeekAfterTinyResize(t *testing.T) {
 	}
 }
 
-func TestBookDialogPreservesFileTabSelectionAndError(t *testing.T) {
+func TestIndependentFileSystemPreservesContextOnOpenError(t *testing.T) {
 	root := presenterHome(t)
 	dir := filepath.Join(root, "books")
 	if err := os.Mkdir(dir, 0700); err != nil {
@@ -671,25 +728,20 @@ func TestBookDialogPreservesFileTabSelectionAndError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	act(tui.ShowBookDialog)
-	act(tui.NextBookTab)
+	act(tui.ShowFileSystem)
 	act(tui.NextBook)
 	act(tui.SelectBook)
 	files := p.Books()
-	if files.Tab != "File System" || files.Message == "" || !strings.Contains(files.Selected, "broken") {
+	if files.Title != "File System" || files.Message == "" || !strings.Contains(files.Selected, "broken") {
 		t.Fatalf("opening the malformed file produced %+v", files)
 	}
-	act(tui.NextBookTab)
-	if recents := p.Books(); recents.Tab != "Recents" || recents.Message != "" {
-		t.Fatalf("switched to %+v, want Recents with no file error", recents)
-	}
-	act(tui.NextBookTab)
-	if restored := p.Books(); restored != files {
-		t.Fatalf("restored file tab = %+v, want %+v", restored, files)
+	act(tui.ShowRecentBooks)
+	if active := p.Books(); active != files {
+		t.Fatalf("direct Recent books action displaced File System: %+v, want %+v", active, files)
 	}
 	act(tui.DismissBookDialog)
 	if p.Books().Open {
-		t.Fatal("Escape should leave the entire book dialog")
+		t.Fatal("dismissing File System should return to the reader")
 	}
 }
 
@@ -720,7 +772,7 @@ func libraryTabFixture(t *testing.T) (*tui.AppPresenter, func(tui.LibraryAction,
 	}
 	t.Cleanup(p.Close)
 	p.Resize(80, 20)
-	for _, action := range []tui.BookDialogAction{tui.ShowBookDialog, tui.NextBookTab, tui.SelectBook} {
+	for _, action := range []tui.BookDialogAction{tui.ShowLibrary, tui.SelectBook} {
 		if err := p.BookDialog(action); err != nil {
 			t.Fatal(err)
 		}

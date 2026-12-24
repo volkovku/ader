@@ -485,17 +485,14 @@ func testLibrarySortRealGUIEventLoop(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("bind repeated navigation key: %v", err)
 	}
-	if err := terminalForTest(&r).showBookDialog(g, nil); err != nil {
-		t.Fatalf("showBookDialog: %v", err)
+	if err := r.BookDialog(ShowLibrary); err != nil {
+		t.Fatalf("show Library: %v", err)
 	}
 	if !r.opener.Active {
 		t.Fatal("book dialog did not open for the registered INPX fixture")
 	}
-	for tab := 0; r.opener.Tab != LibrariesTab && tab < len(r.opener.Tabs); tab++ {
-		_ = r.BookDialog(NextBookTab)
-	}
-	if r.opener.Tab != LibrariesTab || len(r.opener.Libraries) != 1 {
-		t.Fatalf("libraries tab state: tab=%v libraries=%+v", r.opener.Tab, r.opener.Libraries)
+	if r.opener.Destination != LibraryDialog || len(r.opener.Libraries) != 1 {
+		t.Fatalf("Library state: tab=%v libraries=%+v", r.opener.Destination, r.opener.Libraries)
 	}
 	if err := terminalForTest(&r).selectBook(g); err != nil {
 		t.Fatalf("selectBook: %v", err)

@@ -12,7 +12,6 @@ import (
 
 	"ader/internal/history"
 	"ader/internal/library"
-	"ader/internal/tui/bookdialog"
 
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
@@ -82,9 +81,8 @@ func TestTC02_SaveCapturesCurrentDirectoryAndAddsSortedEntry(t *testing.T) {
 		}
 		return nil
 	}}}, BookFilesPresenter: BookFilesPresenter{Dir: dir, Files: []FileEntry{{Name: ".."}, {Name: "subfolder", Path: subfolder, Directory: true}}, FilesList: list},
-		Active: true,
-		Tab:    FilesTab,
-		Tabs:   []BookTab{FilesTab, LibrariesTab},
+		Active:      true,
+		Destination: FileSystemDialog,
 	}
 	d.BeginLibraryAdd()
 	m := d.LibraryAdd
@@ -106,8 +104,8 @@ func TestTC02_SaveCapturesCurrentDirectoryAndAddsSortedEntry(t *testing.T) {
 	if got := d.Libraries; !slices.Equal(got, []library.RegistryEntry{want, old}) {
 		t.Fatalf("registry entries = %+v, want %+v followed by %+v", got, want, old)
 	}
-	if d.Tab != FilesTab || d.Dir != dir || d.FilesList != list {
-		t.Fatalf("File System changed to tab %v, directory %q, list %+v", d.Tab, d.Dir, d.FilesList)
+	if d.Destination != FileSystemDialog || d.Dir != dir || d.FilesList != list {
+		t.Fatalf("File System changed to dialog %v, directory %q, list %+v", d.Destination, d.Dir, d.FilesList)
 	}
 }
 
@@ -118,16 +116,15 @@ func TestTC03_SaveUnnamedAndCancelDraft(t *testing.T) {
 		added = append(added, library.RegistryEntry{Name: name, Path: path})
 		return nil
 	}}}, BookFilesPresenter: BookFilesPresenter{Dir: dir},
-		Active: true,
-		Tab:    FilesTab,
-		Tabs:   []BookTab{FilesTab},
+		Active:      true,
+		Destination: FileSystemDialog,
 	}
 	d.BeginLibraryAdd()
 	if !d.SaveLibraryAdd() || d.LibraryAdd != nil {
 		t.Fatal("saving the empty name did not close the modal")
 	}
-	if !slices.Equal(d.Tabs, []BookTab{FilesTab, LibrariesTab}) || d.Tab != FilesTab {
-		t.Fatalf("tabs after first write = %v, selected %v", d.Tabs, d.Tab)
+	if d.Destination != FileSystemDialog {
+		t.Fatalf("registration changed the File System route to %v", d.Destination)
 	}
 	want := []library.RegistryEntry{{Path: dir}}
 	if !slices.Equal(d.Libraries, want) {
@@ -173,9 +170,8 @@ func TestTC04_FailedWriteCanRetryAndFailedLoadClearsOldEntries(t *testing.T) {
 			return adds[1:], nil
 		},
 	}}, BookFilesPresenter: BookFilesPresenter{Dir: dir},
-		Active: true,
-		Tab:    FilesTab,
-		Tabs:   []BookTab{FilesTab},
+		Active:      true,
+		Destination: FileSystemDialog,
 	}
 	d.BeginLibraryAdd()
 	m := d.LibraryAdd
@@ -186,8 +182,8 @@ func TestTC04_FailedWriteCanRetryAndFailedLoadClearsOldEntries(t *testing.T) {
 	if d.SaveLibraryAdd() || d.LibraryAdd != m || m.Name != "界" || m.Path != dir || m.Message != writeErr.Error() {
 		t.Fatalf("failed write left modal %+v, want captured directory, original name and %q", d.LibraryAdd, writeErr)
 	}
-	if len(d.Libraries) != 0 || !slices.Equal(d.Tabs, []BookTab{FilesTab}) {
-		t.Fatalf("failed write changed libraries %v or tabs %v", d.Libraries, d.Tabs)
+	if len(d.Libraries) != 0 || d.Destination != FileSystemDialog {
+		t.Fatalf("failed write changed libraries %v or dialog %v", d.Libraries, d.Destination)
 	}
 	m.Edit(0, 'x')
 	if m.Message != "" {
@@ -209,38 +205,36 @@ func TestTC04_FailedWriteCanRetryAndFailedLoadClearsOldEntries(t *testing.T) {
 	}
 
 	r := AppPresenter{workingDir: dir, opener: d}
-	r.opener.Dir = dir
-	if err := terminalForTest(&r).showBookDialog(nil, nil); err != nil {
-		t.Fatal(err)
+	act := func(action BookDialogAction) {
+		t.Helper()
+		if err := r.BookDialog(action); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if !r.opener.Active || r.opener.Message() != readErr.Error() || !slices.Equal(r.opener.Tabs, []BookTab{FilesTab}) {
-		t.Fatalf("opening with unreadable registry left dialog activity %t, message %q and tabs %v",
-			r.opener.Active, r.opener.Message(), r.opener.Tabs)
+	act(DismissBookDialog)
+	act(ShowLibrary)
+	if got := r.Books(); !got.Open || got.Title != "Library" || got.Message != readErr.Error() {
+		t.Fatalf("opening Library with an unreadable registry produced %+v", got)
 	}
-	r.opener.Dir = filepath.Join(dir, "missing")
-	if err := terminalForTest(&r).showBookDialog(nil, nil); err != nil {
-		t.Fatal(err)
+	act(DismissBookDialog)
+	r.startDir = filepath.Join(dir, "missing")
+	act(ShowFileSystem)
+	if got := r.Books(); !got.Open || got.Title != "File System" || !strings.Contains(got.Message, r.startDir) {
+		t.Fatalf("opening File System with a missing directory produced %+v", got)
 	}
-	if !strings.Contains(r.opener.Message(), r.opener.Dir) {
-		t.Fatalf("directory error was not shown in message %q", r.opener.Message())
-	}
-	r.opener.Dir = dir
+	act(DismissBookDialog)
 	r.opener.LibrariesList = OpenList{Selected: 2, Top: 1}
 	listErr = nil
-	if err := terminalForTest(&r).showBookDialog(nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(r.opener.Libraries, want[1:]) || r.opener.LibrariesList != (OpenList{}) ||
-		!slices.Equal(r.opener.Tabs, []BookTab{FilesTab, LibrariesTab}) || r.opener.Message() != "" {
-		t.Fatalf("reopened dialog has entries %v, position %+v, tabs %v and message %q",
-			r.opener.Libraries, r.opener.LibrariesList, r.opener.Tabs, r.opener.Message())
+	act(ShowLibrary)
+	if !slices.Equal(r.opener.Libraries, want[1:]) || r.opener.LibrariesList != (OpenList{}) || r.opener.Message() != "" {
+		t.Fatalf("reopened Library has entries %v, position %+v and message %q", r.opener.Libraries, r.opener.LibrariesList, r.opener.Message())
 	}
 }
 
 func TestTC05_IndependentLibraryNavigation(t *testing.T) {
 	r := AppPresenter{}
 	d := &r.opener
-	d.Active, d.Tab = true, FilesTab
+	d.Active, d.Destination = true, FileSystemDialog
 	d.BeginLibraryAdd()
 	if d.LibraryAdd != nil || d.Message() != "No current directory" {
 		t.Fatalf("missing directory left modal %+v and message %q", d.LibraryAdd, d.Message())
@@ -254,15 +248,15 @@ func TestTC05_IndependentLibraryNavigation(t *testing.T) {
 	}
 	d.Dir = t.TempDir()
 	d.SetMessage("")
-	for _, tab := range []BookTab{RecentsTab, LibrariesTab} {
-		d.Tab = tab
+	for _, tab := range []BookDialogKind{RecentBooksDialog, LibraryDialog} {
+		d.Destination = tab
 		d.BeginLibraryAdd()
-		if d.LibraryAdd != nil || d.Message() != "" || d.Tab != tab {
-			t.Fatalf("add action on tab %v left modal %+v, message %q and tab %v", tab, d.LibraryAdd, d.Message(), d.Tab)
+		if d.LibraryAdd != nil || d.Message() != "" || d.Destination != tab {
+			t.Fatalf("add action on tab %v left modal %+v, message %q and tab %v", tab, d.LibraryAdd, d.Message(), d.Destination)
 		}
 	}
 
-	d.Tab = LibrariesTab
+	d.Destination = LibraryDialog
 	d.Move(1)
 	if d.LibrariesList.Selected != 1 || d.FilesList.Selected != 0 || d.RecentsList.Selected != 0 {
 		t.Fatalf("moving in Libraries left selections: libraries %+v, files %+v, recents %+v", d.LibrariesList, d.FilesList, d.RecentsList)
@@ -285,7 +279,7 @@ func TestTC05_IndependentLibraryNavigation(t *testing.T) {
 
 func TestTC07_ModalEditorConsumesPrintableShortcuts(t *testing.T) {
 	m := &LibraryAddDialog{}
-	r := AppPresenter{opener: bookDialog{Active: true, Tab: FilesTab, LibraryAdd: m}}
+	r := AppPresenter{opener: bookDialog{Active: true, Destination: FileSystemDialog, LibraryAdd: m}}
 	const readerShortcuts = "oqltsjk"
 	for _, ch := range readerShortcuts {
 		handler := terminalForTest(&r).readerKey(ch, func(*gocui.Gui, *gocui.View) error {
@@ -457,47 +451,26 @@ func libraryFormRow(view *gocui.View, row int) string {
 	return rows[row]
 }
 
-func TestRegisteringLibraryPreservesSelectionOnInactiveTab(t *testing.T) {
+func TestRegisteringLibraryPreservesFileSystemContext(t *testing.T) {
 	dir := t.TempDir()
-	delta := library.RegistryEntry{Name: "Delta", Path: filepath.Join(dir, "delta")}
-	beta := library.RegistryEntry{Name: "Beta", Path: filepath.Join(dir, "beta")}
 	alpha := filepath.Join(dir, "alpha")
 	if err := os.Mkdir(alpha, 0700); err != nil {
 		t.Fatal(err)
 	}
+	var entries []library.RegistryEntry
 	dialog := bookDialog{
-		Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
-		BookFilesPresenter: BookFilesPresenter{Dir: alpha},
 		BookLibrariesPresenter: LibrariesPresenter{
-			Libraries: []library.RegistryEntry{beta, delta},
-			Registry: libraryRegistryStub{add: func(_ context.Context, path, name string) error {
-				if path != alpha || name != "Alpha" {
-					t.Fatalf("registered %q as %q, want %q as Alpha", path, name, alpha)
-				}
-				return nil
-			}},
+			Registry: libraryRegistryStub{
+				add: func(_ context.Context, path, name string) error {
+					entries = append(entries, library.RegistryEntry{Path: path, Name: name})
+					return nil
+				},
+				list: func(context.Context) ([]library.RegistryEntry, error) { return entries, nil },
+			},
 		},
 	}
-	var opened library.RegistryEntry
-	actions := bookdialog.Actions{
-		InitialDirectory: alpha,
-		SwitchTab:        func(BookTab) {},
-		OpenLibrary: func(entry library.RegistryEntry) error {
-			opened = entry
-			return nil
-		},
-	}
-	input := func(action BookDialogAction) {
-		t.Helper()
-		if err := dialog.Input(action, actions); err != nil {
-			t.Fatal(err)
-		}
-	}
-	input(NextBook)
-	if got := dialog.Books().Selected; got != delta.Name {
-		t.Fatalf("initial selected library = %q, want Delta", got)
-	}
-	input(NextBookTab)
+	dialog.Open(FileSystemDialog, alpha)
+	before := dialog.Books()
 	dialog.BeginLibraryAdd()
 	for _, ch := range "Alpha" {
 		dialog.LibraryAdd.EditText(ch, false)
@@ -505,12 +478,11 @@ func TestRegisteringLibraryPreservesSelectionOnInactiveTab(t *testing.T) {
 	if !dialog.SaveLibraryAdd() {
 		t.Fatal("Alpha was not registered")
 	}
-	input(PreviousBookTab)
-	if got := dialog.Books().Selected; got != delta.Name {
-		t.Errorf("selected library after returning = %q, want Delta", got)
+	if got := dialog.Books(); got != before || dialog.Dir != alpha {
+		t.Fatalf("registration changed File System from %+v to %+v in %q", before, got, dialog.Dir)
 	}
-	input(SelectBook)
-	if opened.Path != delta.Path {
-		t.Errorf("opened library path = %q, want %q", opened.Path, delta.Path)
+	dialog.Open(LibraryDialog, dir)
+	if got := dialog.Books(); got.Title != "Library" || got.Selected != "Alpha" || !slices.Equal(dialog.Libraries, []library.RegistryEntry{{Name: "Alpha", Path: alpha}}) {
+		t.Fatalf("reopened Library = %+v, entries = %+v", got, dialog.Libraries)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"ader/internal/tts"
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/navigation"
+	"ader/internal/tui/navigationmenu"
 	"ader/internal/tui/reader"
 	"ader/internal/tui/translation"
 )
@@ -150,6 +151,9 @@ func (r *AppPresenter) Resize(width, height int) {
 }
 
 func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
+	if !navigationmenu.Fits(width, height) {
+		r.popRoute(navigationmenu.Pane)
+	}
 	if r.libraryScreen != nil && (width < LibraryScreenMinWidth || height < LibraryScreenMinHeight) {
 		r.dismissLibraryScreen()
 	}
@@ -173,7 +177,7 @@ func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
 
 // TurnPage moves by one page or spread in the requested direction.
 func (r *AppPresenter) TurnPage(direction int) error {
-	if r.Selecting() || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil || r.translationModal != nil ||
+	if r.Selecting() || r.navigationMenu() != nil || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil || r.translationModal != nil ||
 		r.HelpOpen || r.chapterModal != nil || r.narration.Modal() || r.CurrentPage == 0 {
 		return nil
 	}
@@ -186,6 +190,9 @@ func (r *AppPresenter) TurnPage(direction int) error {
 
 // ToggleSpread switches between single-page and spread layout.
 func (r *AppPresenter) ToggleSpread() {
+	if r.navigationMenu() != nil {
+		return
+	}
 	r.narration.Stop()
 	r.Spread = !r.Spread
 	r.Resize(r.Width, r.Height)
@@ -195,10 +202,7 @@ type BookDialogAction = bookdialog.Action
 type BookDialogState = bookdialog.State
 
 const (
-	ShowBookDialog         = bookdialog.ShowBookDialog
 	DismissBookDialog      = bookdialog.DismissBookDialog
-	NextBookTab            = bookdialog.NextBookTab
-	PreviousBookTab        = bookdialog.PreviousBookTab
 	NextBook               = bookdialog.NextBook
 	PreviousBook           = bookdialog.PreviousBook
 	SelectBook             = bookdialog.SelectBook
@@ -206,36 +210,42 @@ const (
 	BrowseHomeDirectory    = bookdialog.BrowseHomeDirectory
 	BrowseParentDirectory  = bookdialog.BrowseParentDirectory
 	ToggleFileNames        = bookdialog.ToggleFileNames
+	ShowRecentBooks        = bookdialog.ShowRecentBooks
+	ShowFileSystem         = bookdialog.ShowFileSystem
+	ShowLibrary            = bookdialog.ShowLibrary
 )
 
 func (r *AppPresenter) Books() BookDialogState {
 	return r.opener.Books()
 }
 
-// BookDialog applies an action to Recents, File System, or Libraries.
+// BookDialog opens or interacts with Recent books, File System, or Library.
 func (r *AppPresenter) BookDialog(action BookDialogAction) error {
 	return r.bookDialogInput(action, r.post)
 }
 
 func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(func())) error {
 	d := &r.opener
-	if r.libraryScreen != nil || d.LibraryAdd != nil || r.chapterModal != nil ||
+	if r.navigationMenu() != nil || r.libraryScreen != nil || d.LibraryAdd != nil || r.chapterModal != nil ||
 		r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.Selecting() || r.narration.Modal() {
 		return nil
 	}
-	if action == ShowBookDialog {
-		r.beginBookDialog()
+	switch action {
+	case ShowRecentBooks, ShowFileSystem, ShowLibrary:
+		if !d.Active && (!r.viewportKnown || r.Width >= BookDialogMinWidth && r.Height >= BookDialogMinHeight) {
+			destinations := [...]BookDialogKind{RecentBooksDialog, FileSystemDialog, LibraryDialog}
+			r.beginBookDialog(destinations[action-ShowRecentBooks])
+		}
 		return nil
 	}
 	if !d.Active {
 		return nil
 	}
 	return d.Input(action, bookdialog.Actions{
-		InitialDirectory: r.initialBrowseDir(), WorkingDirectory: r.workingDir,
-		SwitchTab:   func(tab bookdialog.BookTab) { r.switchRoute(tab.RouteName(), d.TabPresenter(tab.RouteName())) },
-		Close:       r.dismissBookDialog,
-		OpenBook:    r.loadBook,
-		OpenLibrary: func(entry library.RegistryEntry) error { return r.beginLibraryScreen(entry, enqueue) },
+		WorkingDirectory: r.workingDir,
+		Close:            r.dismissBookDialog,
+		OpenBook:         r.loadBook,
+		OpenLibrary:      func(entry library.RegistryEntry) error { return r.beginLibraryScreen(entry, enqueue) },
 	})
 }
 
@@ -250,12 +260,10 @@ func (r *AppPresenter) Chapter(action ChapterAction, character rune) error {
 	}
 	switch action {
 	case ShowChapters:
-		if r.Loaded && r.chapterModal == nil && !r.opener.Active && r.libraryScreen == nil &&
+		if r.Loaded && r.navigationMenu() == nil && r.chapterModal == nil && !r.opener.Active && r.libraryScreen == nil &&
 			r.themePicker == nil && r.translationModal == nil && !r.narration.Modal() &&
 			r.Width >= ChapterDialogMinWidth && r.Height >= ChapterDialogMinHeight {
-			d := r.initialChapterDialog()
-			r.chapterModal = &d
-			r.pushRoute(ChapterPane, r.chapterModal)
+			r.beginChapters()
 		}
 	case DismissChapters:
 		r.dismissChapters()

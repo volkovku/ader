@@ -839,9 +839,8 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 
 		libraryScreen: screen,
 		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position},
-			Active: true,
-			Tab:    LibrariesTab,
-			Tabs:   []BookTab{FilesTab, LibrariesTab},
+			Active:      true,
+			Destination: LibraryDialog,
 		},
 	}
 	if err := terminalForTest(&closeReader).escapeLibraryScreen(g); err != nil {
@@ -850,7 +849,7 @@ func TestTC04_LibraryLoadingErrorPersistsUntilFreshScreen(t *testing.T) {
 	if closeReader.libraryScreen != nil {
 		t.Fatalf("Esc left library screen active: %+v", closeReader.libraryScreen)
 	}
-	if !closeReader.opener.Active || closeReader.opener.Tab != LibrariesTab ||
+	if !closeReader.opener.Active || closeReader.opener.Destination != LibraryDialog ||
 		!reflect.DeepEqual(closeReader.opener.Libraries, libraries) ||
 		closeReader.opener.LibrariesList != position ||
 		closeReader.bookPath != "origin.fb2" || closeReader.bookLabel != "Origin Book" || !closeReader.Loaded {
@@ -958,9 +957,8 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 
 				libraryScreen: oldScreen,
 				opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position},
-					Active: true,
-					Tab:    LibrariesTab,
-					Tabs:   []BookTab{FilesTab, LibrariesTab},
+					Active:      true,
+					Destination: LibraryDialog,
 				},
 			}
 			g := newLibraryScreenGUI(t)
@@ -977,7 +975,7 @@ func TestTC05_LibraryLoadingStaleCallbacksAfterEscapeAndReopen(t *testing.T) {
 				t.Fatalf("Esc left old screen loading=%+v pending=%t timer=%v cancel=%v",
 					oldScreen.Loading, oldScreen.Pending, oldScreen.Timer, oldScreen.Cancel)
 			}
-			if !r.opener.Active || r.opener.Tab != LibrariesTab ||
+			if !r.opener.Active || r.opener.Destination != LibraryDialog ||
 				!reflect.DeepEqual(r.opener.Libraries, libraries) ||
 				r.opener.LibrariesList != position ||
 				r.bookPath != "current.fb2" || r.bookLabel != "Current Book" || !r.Loaded {

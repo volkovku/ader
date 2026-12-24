@@ -11,17 +11,20 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 type BookDialogView struct {
-	Tab       BookTab
-	presenter tabPresenter
+	Destination BookDialogKind
+	presenter   listPresenter
 	navigation.View
 }
 
 const (
 	BookDialogMinWidth  = 8
-	BookDialogMinHeight = 7 // Frame, tabs, two margins, and two rows for chapter content.
+	BookDialogMinHeight = 7 // Frame, two margins, and three list rows.
 )
 
 func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Theme, libraryOpen bool) error {
@@ -31,12 +34,28 @@ func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Them
 	w, h := g.Size()
 	width, height := min(w, 88), min(h, max(8, h*3/4))
 	x, y := (w-width)/2, (h-height)/2
-	tab := v.presenter
-	if tab == nil {
-		tab = d.tab(v.Tab)
+	presenter := v.presenter
+	if presenter == nil {
+		presenter = d.presenter(v.Destination)
 	}
-	footer := tab.footer(width)
-	view, err := ui.DialogPane(g, OpenView, "[Open Book]", footer,
+	title := "[" + v.Destination.Title() + "]"
+	rows := height - 4 // Frame and vertical padding.
+	empty := "No books or folders"
+	switch v.Destination {
+	case RecentBooksDialog:
+		empty = "No recent books"
+	case FileSystemDialog:
+		if room := width - 2 - ui.PaneTextWidth(title) - 1; d.Dir != "" && room > 0 {
+			dir := directoryTitle(d.Dir)
+			if ui.PaneTextWidth(dir) > room {
+				dir = "…" + string(filepath.Separator) + directoryTitle(filepath.Base(d.Dir))
+			}
+			title += " " + ui.TruncatePaneText(dir, room, "…")
+		}
+	case LibraryDialog:
+		empty = "No libraries"
+	}
+	view, err := ui.DialogPane(g, OpenView, title, presenter.footer(width),
 		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
 		return err
@@ -44,65 +63,47 @@ func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Them
 	if _, err := g.SetCurrentView(OpenView); err != nil {
 		return err
 	}
-	d.drawTabs(view, v.Tab)
-	contentRows := height - 3 // Frame and tabs.
 	fmt.Fprintln(view, " ")
 	libraryTop := d.LibrariesList.Top
-	drawBookList(tab, g, view, contentRows-2, theme.PageBorder)
+	drawBookList(presenter, g, view, rows, theme.PageBorder, empty)
 	if libraryOpen {
 		d.LibrariesList.Top = libraryTop
 	}
 	return nil
 }
 
-func (d *BookDialogPresenter) drawTabs(v *gocui.View, selected BookTab) {
-	w, _ := v.Size()
-	width := w - 2
-	labels := [...]string{"[Recents]", "[File System]", "[Libraries]"}
-	tabs := d.Tabs
-	namesWidth := len(tabs) - 1
-	for _, tab := range tabs {
-		namesWidth += len(labels[tab])
-	}
-	if namesWidth > width {
-		tabs = []BookTab{selected}
-		namesWidth = len(labels[selected])
-	}
-	if pathWidth := width - namesWidth - len(": "); d.Dir != "" && pathWidth > 0 {
-		dir := DisplayOpenText(d.Dir)
-		if runewidth.StringWidth(dir) > pathWidth {
-			dir = "…" + string(filepath.Separator) + DisplayOpenText(filepath.Base(d.Dir))
+// A zero-advance rune occupies a gocui cell but can shift the terminal frame.
+// Compose accents for display and make any remaining marks or controls visible.
+func directoryTitle(path string) string {
+	var label strings.Builder
+	for _, ch := range norm.NFC.String(DisplayOpenText(path)) {
+		if unicode.IsMark(ch) || unicode.Is(unicode.Cf, ch) || runewidth.RuneWidth(ch) == 0 {
+			fmt.Fprintf(&label, "<%U>", ch)
+		} else {
+			label.WriteRune(ch)
 		}
-		labels[FilesTab] = "[File System: " + runewidth.Truncate(dir, pathWidth, "…") + "]"
 	}
-	for _, tab := range tabs {
-		label := ui.PaneCells(runewidth.Truncate(labels[tab], width, ""))
-		if tab == selected {
-			label = HighlightOpenRow(label, v.FgColor)
-		}
-		fmt.Fprint(v, " "+label)
-	}
-	fmt.Fprintln(v)
+	return label.String()
 }
 
 func NewView(dialog *BookDialogPresenter, route string, navigationView navigation.View) BookDialogView {
-	tab := TabForRoute(route)
-	return BookDialogView{Tab: tab, presenter: dialog.tab(tab), View: navigationView}
+	destination := DialogForRoute(route)
+	return BookDialogView{Destination: destination, presenter: dialog.presenter(destination), View: navigationView}
 }
 
 func (d *BookDialogPresenter) DrawBookList(g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute) {
-	drawBookList(d.tab(d.Tab), g, v, rows, leaderColor)
+	drawBookList(d.presenter(d.Destination), g, v, rows, leaderColor, "No books or folders")
 }
 
-func drawBookList(tab tabPresenter, g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute) {
+func drawBookList(presenter listPresenter, g *gocui.Gui, v *gocui.View, rows int, leaderColor gocui.Attribute, empty string) {
 	w, _ := v.Size()
 	width := w - 2
-	message := tab.state().message
+	message := presenter.state().message
 	if message != "" {
 		rows--
 	}
-	list, count := tab.list()
-	tab.prepare(g, rows, width)
+	list, count := presenter.list()
+	presenter.prepare(g, rows, width)
 	list.Top = max(0, min(list.Top, list.Selected, count-rows), list.Selected-rows+1)
 	colors := rowColors{v.FgColor, v.BgColor, leaderColor}
 	for row := 0; row < rows; row++ {
@@ -110,9 +111,9 @@ func drawBookList(tab tabPresenter, g *gocui.Gui, v *gocui.View, rows int, leade
 		text := " "
 		switch {
 		case i < count:
-			text = tab.row(i, width, i == list.Selected, colors)
+			text = presenter.row(i, width, i == list.Selected, colors)
 		case row == 0 && count == 0:
-			text = runewidth.Truncate("No books or folders", width, "…")
+			text = runewidth.Truncate(empty, width, "…")
 		}
 		fmt.Fprintln(v, " "+ui.PaneCells(text))
 	}
@@ -122,7 +123,7 @@ func drawBookList(tab tabPresenter, g *gocui.Gui, v *gocui.View, rows int, leade
 	fmt.Fprint(v, " ")
 }
 
-func (t *tabState) prepare(*gocui.Gui, int, int) {}
+func (t *listState) prepare(*gocui.Gui, int, int) {}
 
 func (f *BookFilesPresenter) prepare(g *gocui.Gui, rows, width int) {
 	if rows <= 0 || len(f.Files) == 0 {
@@ -161,10 +162,10 @@ func highlightRow(text string, width int, selected bool, color gocui.Attribute) 
 }
 
 func (r *BookRecentsPresenter) footer(int) string {
-	return " Tab Switch  Enter Open  c Launch dir Esc Close "
+	return " Enter Open  Esc Close "
 }
 
-func (l *BookLibrariesPresenter) footer(int) string { return " Tab Switch  c Launch dir  Esc Close " }
+func (l *BookLibrariesPresenter) footer(int) string { return " Enter Open catalog  Esc Close " }
 
 func (f *BookFilesPresenter) footer(width int) string {
 	add := " a Add library"
@@ -175,7 +176,7 @@ func (f *BookFilesPresenter) footer(width int) string {
 	if f.ShowFilename {
 		label = "  m Author/title "
 	}
-	return add + "  Tab Switch  Enter Open  c Launch dir  h Home  Esc Close" + label
+	return add + "  Enter Open  c Launch dir  h Home  Esc Close" + label
 }
 
 func (d *BookFilesPresenter) FileLine(i, width int) string {
@@ -286,13 +287,13 @@ func (v BookDialogView) Bind(
 		action Action
 	}
 	bindings := []keyAction{
-		{gocui.KeyEsc, DismissBookDialog}, {gocui.KeyTab, NextBookTab},
-		{gocui.KeyArrowLeft, PreviousBookTab}, {gocui.KeyArrowRight, NextBookTab},
+		{gocui.KeyEsc, DismissBookDialog},
 		{gocui.KeyArrowUp, PreviousBook}, {gocui.KeyArrowDown, NextBook},
-		{gocui.KeyEnter, SelectBook}, {'c', BrowseWorkingDirectory},
+		{gocui.KeyEnter, SelectBook},
 	}
-	if v.Tab == FilesTab {
+	if v.Destination == FileSystemDialog {
 		bindings = append(bindings,
+			keyAction{'c', BrowseWorkingDirectory},
 			keyAction{gocui.KeyBackspace, BrowseParentDirectory},
 			keyAction{gocui.KeyBackspace2, BrowseParentDirectory},
 			keyAction{'h', BrowseHomeDirectory},

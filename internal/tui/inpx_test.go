@@ -250,7 +250,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	})
 
 	r := AppPresenter{opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: root}}},
-		Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
+		Active: true, Destination: LibraryDialog,
 	}}
 	t.Cleanup(func() {
 		if r.session != nil {
@@ -285,7 +285,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	}
 	r.libraryScreen = screen
 	r.opener.Active = true
-	r.opener.Tab = LibrariesTab
+	r.opener.Destination = LibraryDialog
 	g = newLibraryScreenGUI(t)
 	activateLibraryBookFromMenu(t, &r, g)
 	if r.bookPath != volume || !strings.Contains(r.bookLabel, "Книга Вторая") || r.session == nil {
@@ -349,7 +349,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 		t.Fatalf("first member missing from recents: %+v", recents)
 	}
 	r.opener = bookDialog{BookRecentsPresenter: RecentsPresenter{Recents: recents, RecentsList: OpenList{Selected: firstRecentIndex}},
-		Active: true, Tab: RecentsTab, Tabs: []BookTab{RecentsTab, FilesTab},
+		Active: true, Destination: RecentBooksDialog,
 	}
 	g = newLibraryScreenGUI(t)
 	if err := terminalForTest(&r).selectBook(g); err != nil {
@@ -389,7 +389,7 @@ func TestTC10_LibraryScreenINPXWarningOpenRecentsAndResume(t *testing.T) {
 	}
 	r.libraryScreen = missingScreen
 	r.opener.Active = true
-	r.opener.Tab = LibrariesTab
+	r.opener.Destination = LibraryDialog
 	sessionBefore := r.session
 	pathBefore, labelBefore := r.bookPath, r.bookLabel
 	g = newLibraryScreenGUI(t)

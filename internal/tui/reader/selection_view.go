@@ -28,7 +28,7 @@ func (view *ReaderView) DrawTextCaret(g *gocui.Gui, r *ReaderPresenter) error {
 	return v.SetCursor(x, state.Row)
 }
 
-func (v *ReaderView) BindSelection(bind func(string, any, gocui.Modifier, func(*gocui.Gui, *gocui.View) error) error, start, stop func(*gocui.Gui, *gocui.View) error, act func(SelectionAction, bool)) error {
+func (v *ReaderView) BindSelection(bind func(string, any, gocui.Modifier, func(*gocui.Gui, *gocui.View) error) error, start func(*gocui.Gui, *gocui.View) error, act func(SelectionAction, bool)) error {
 	if err := bind("", 'v', gocui.ModNone, start); err != nil {
 		return err
 	}
@@ -37,9 +37,6 @@ func (v *ReaderView) BindSelection(bind func(string, any, gocui.Modifier, func(*
 			act(action, extend)
 			return nil
 		}
-	}
-	if err := bind("", gocui.KeyEsc, gocui.ModNone, stop); err != nil {
-		return err
 	}
 	for _, key := range [...]gocui.Key{gocui.KeyArrowUp, gocui.KeyArrowDown, gocui.KeyArrowLeft, gocui.KeyArrowRight} {
 		arrow := SelectionArrow(key)

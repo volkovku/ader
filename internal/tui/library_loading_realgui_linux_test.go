@@ -373,19 +373,16 @@ func testLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 	if err := terminalForTest(&r).bindKeys(g); err != nil {
 		t.Fatalf("bindKeys: %v", err)
 	}
-	if err := terminalForTest(&r).showBookDialog(g, nil); err != nil {
+	if err := r.BookDialog(ShowLibrary); err != nil {
 		t.Fatal(err)
 	}
 	if !r.opener.Active {
 		t.Fatal("book dialog did not open for the registered fixture")
 	}
-	for tab := 0; r.opener.Tab != LibrariesTab && tab < len(r.opener.Tabs); tab++ {
-		_ = r.BookDialog(NextBookTab)
-	}
-	if r.opener.Tab != LibrariesTab || len(r.opener.Libraries) != 1 ||
+	if r.opener.Destination != LibraryDialog || len(r.opener.Libraries) != 1 ||
 		r.opener.Libraries[0].Path != root {
-		t.Fatalf("libraries tab state: tab=%v tabs=%v libraries=%+v, want fixture %q",
-			r.opener.Tab, r.opener.Tabs, r.opener.Libraries, root)
+		t.Fatalf("Library state: dialog=%v entries=%+v, want fixture %q",
+			r.opener.Destination, r.opener.Libraries, root)
 	}
 
 	type screenStateSnapshot struct {
@@ -396,12 +393,12 @@ func testLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 		pending              bool
 		timerPresent         bool
 		openerActive         bool
-		openerTab            BookTab
+		openerTab            BookDialogKind
 	}
 	snapshotState := func(screen *LibrarySearchPresenter, loading *LibraryLoading) screenStateSnapshot {
 		snap := screenStateSnapshot{
 			openerActive: r.opener.Active,
-			openerTab:    r.opener.Tab,
+			openerTab:    r.opener.Destination,
 		}
 		if screen == nil {
 			return snap
@@ -670,7 +667,7 @@ func testLibraryLoadingRealGUIEntryReentry(t *testing.T) {
 			closedFirst.loadingCancelPresent, closedFirst.loadingTimerPresent,
 			closedFirst.pending, closedFirst.timerPresent)
 	}
-	if !closedFirst.openerActive || closedFirst.openerTab != LibrariesTab {
+	if !closedFirst.openerActive || closedFirst.openerTab != LibraryDialog {
 		t.Fatalf("Esc lost registry tab state: active=%t tab=%v",
 			closedFirst.openerActive, closedFirst.openerTab)
 	}
@@ -1105,15 +1102,12 @@ func testLibraryLoadingRealGUIPTYINPXCache(t *testing.T) {
 	var dialogErr error
 	var librariesTabReady bool
 	libraryAIndex, libraryBIndex := -1, -1
-	realGUIUpdate(t, g, loop, "prepare libraries tab", func() bool {
-		dialogErr = terminalForTest(&r).showBookDialog(g, nil)
+	realGUIUpdate(t, g, loop, "prepare Library", func() bool {
+		dialogErr = r.BookDialog(ShowLibrary)
 		if dialogErr != nil {
 			return true
 		}
-		for tab := 0; r.opener.Tab != LibrariesTab && tab < len(r.opener.Tabs); tab++ {
-			_ = r.BookDialog(NextBookTab)
-		}
-		librariesTabReady = r.opener.Active && r.opener.Tab == LibrariesTab
+		librariesTabReady = r.opener.Active && r.opener.Destination == LibraryDialog
 		for index, entry := range r.opener.Libraries {
 			if entry.Path == rootA {
 				libraryAIndex = index
@@ -1125,11 +1119,11 @@ func testLibraryLoadingRealGUIPTYINPXCache(t *testing.T) {
 		return true
 	})
 	if dialogErr != nil {
-		t.Fatalf("showBookDialog: %v", dialogErr)
+		t.Fatalf("show Library: %v", dialogErr)
 	}
 	if !librariesTabReady || libraryAIndex < 0 || libraryBIndex < 0 {
-		t.Fatalf("libraries tab state: active=%t tab=%v libraries=%+v indices=(%d,%d)",
-			r.opener.Active, r.opener.Tab, r.opener.Libraries, libraryAIndex, libraryBIndex)
+		t.Fatalf("Library state: active=%t tab=%v libraries=%+v indices=(%d,%d)",
+			r.opener.Active, r.opener.Destination, r.opener.Libraries, libraryAIndex, libraryBIndex)
 	}
 
 	openScreen := func(label string, index int) {
@@ -1143,7 +1137,6 @@ func testLibraryLoadingRealGUIPTYINPXCache(t *testing.T) {
 			if r.libraryScreen != nil {
 				return outcome{err: errors.New("library screen already open")}
 			}
-			r.opener.Tab = LibrariesTab
 			r.opener.LibrariesList = OpenList{Selected: index}
 			err := terminalForTest(&r).selectBook(g)
 			created := r.libraryScreen != nil

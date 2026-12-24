@@ -99,7 +99,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	}
 
 	r := AppPresenter{opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: root}}},
-		Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
+		Active: true, Destination: LibraryDialog,
 	}}
 	t.Cleanup(func() {
 		if r.session != nil {
@@ -115,7 +115,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		}
 		r.libraryScreen = s
 		r.opener.Active = true
-		r.opener.Tab = LibrariesTab
+		r.opener.Destination = LibraryDialog
 		g := newLibraryScreenGUI(t)
 		activateLibraryBookFromMenu(t, &r, g)
 		if r.libraryScreen != nil {
@@ -209,7 +209,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 			t.Fatalf("member %q missing from recents: %+v", member, recents)
 		}
 		r.opener = bookDialog{BookRecentsPresenter: RecentsPresenter{Recents: recents, RecentsList: OpenList{Selected: index}},
-			Active: true, Tab: RecentsTab, Tabs: []BookTab{RecentsTab, FilesTab},
+			Active: true, Destination: RecentBooksDialog,
 		}
 		if err := terminalForTest(&r).selectBook(newLibraryScreenGUI(t)); err != nil {
 			t.Fatal(err)
@@ -239,7 +239,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	}
 	r.libraryScreen = missingScreen
 	r.opener.Active = true
-	r.opener.Tab = LibrariesTab
+	r.opener.Destination = LibraryDialog
 	sessionBefore, pathBefore, labelBefore, loadedBefore := r.session, r.bookPath, r.bookLabel, r.Loaded
 	g := newLibraryScreenGUI(t)
 	activateLibraryBookFromMenu(t, &r, g)
@@ -305,7 +305,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		t.Fatalf("missing path baseline error = %v, want *os.PathError", rawErr)
 	}
 	r.opener = bookDialog{BookRecentsPresenter: RecentsPresenter{Recents: []history.RecentBook{{Path: missingPath, Member: "gone.fb2", Title: "Missing Recent"}}},
-		Active: true, Tab: RecentsTab, Tabs: []BookTab{RecentsTab, FilesTab},
+		Active: true, Destination: RecentBooksDialog,
 	}
 	sessionBefore, pathBefore, labelBefore = r.session, r.bookPath, r.bookLabel
 	if err := terminalForTest(&r).selectBook(newLibraryScreenGUI(t)); err != nil {
@@ -329,7 +329,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 	}
 
 	r.opener = bookDialog{BookRecentsPresenter: RecentsPresenter{Recents: []history.RecentBook{{Path: volume, Member: "absent.fb2", Title: "Missing Member Recent"}}},
-		Active: true, Tab: RecentsTab, Tabs: []BookTab{RecentsTab, FilesTab},
+		Active: true, Destination: RecentBooksDialog,
 	}
 	sessionBefore, pathBefore, labelBefore = r.session, r.bookPath, r.bookLabel
 	if err := terminalForTest(&r).selectBook(newLibraryScreenGUI(t)); err != nil {
@@ -375,7 +375,7 @@ func TestTC06_SevenZipRecentsActualLocationAndNarrowDiagnostics(t *testing.T) {
 		brokenScreen.Results = brokenResult
 		brokenScreen.Selection = OpenList{Selected: 0}
 		brokenReader := AppPresenter{opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: brokenRoot}}},
-			Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
+			Active: true, Destination: LibraryDialog,
 		}}
 		brokenReader.libraryScreen = brokenScreen
 		g := newLibraryScreenGUI(t)

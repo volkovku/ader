@@ -1,0 +1,308 @@
+//go:build linux
+
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"ader/internal/book"
+	"ader/internal/history"
+	"ader/internal/library"
+)
+
+func TestRecentBooksDestinationRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestRecentBooksDestinationRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		p, err := NewAppPresenter(StartupOptions{Resume: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		gui := startChapterModalGUI(t, p)
+		waitRealGUI(t, gui.g, gui.loop, "unloaded reader", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		gui.send(t, "o"+chapterModalEnter, "open the empty Recent books destination")
+		waitRealGUI(t, gui.g, gui.loop, "Recent books with its empty state", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView+"-frame"), "[Recent books]") &&
+				strings.Contains(realGUIFrameText(gui.g, OpenView), "No recent books")
+		})
+		gui.send(t, chapterModalTab+chapterModalLeft+chapterModalRight+"c"+chapterModalEnter, "ignore dialog switching and selection in an empty list")
+		if state := realGUIUpdate(t, gui.g, gui.loop, "inspect Recent books", p.Books); !state.Open || state.Title != "Recent books" {
+			t.Fatalf("empty Recent books changed after unrelated input: %+v", state)
+		}
+		gui.send(t, chapterModalEsc, "close Recent books")
+		waitRealGUI(t, gui.g, gui.loop, "reader after closing Recent books", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+
+		dir := t.TempDir()
+		good := filepath.Join(dir, "good.fb2")
+		if err := os.WriteFile(good, []byte("<FictionBook><description><title-info><book-title>Available journal book</book-title></title-info></description><body><p>Reader body.</p></body></FictionBook>"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range []struct{ file, title string }{{good, "Available journal book"}, {filepath.Join(dir, "missing.fb2"), "Missing journal book"}} {
+			session, _, err := history.OpenBook(book.Location{Path: entry.file}, "Writer", entry.title)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := session.SavePosition(history.Position{Offset: 3}, 42.5); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gui.send(t, "o"+chapterModalEnter, "open populated Recent books")
+		waitRealGUI(t, gui.g, gui.loop, "saved titles and progress", func() bool {
+			text := realGUIFrameText(gui.g, OpenView)
+			return p.Books().Selected == "Writer · Missing journal book" && strings.Contains(text, "Available journal book") && strings.Count(text, "42.5%") == 2
+		})
+		gui.send(t, chapterModalEnter, "try to open the missing book")
+		waitRealGUI(t, gui.g, gui.loop, "book read diagnostic in Recent books", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(p.Books().Message, "missing.fb2")
+		})
+		gui.send(t, chapterModalDown+chapterModalEnter, "open the available book")
+		waitRealGUI(t, gui.g, gui.loop, "reader owns focus after opening a recent book", func() bool {
+			return p.Reading().Loaded && chapterCurrentViewName(gui.g) == readerRoute && !chapterViewPresent(gui.g, OpenView)
+		})
+	})
+}
+
+func TestFileSystemDestinationRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestFileSystemDestinationRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		home, launch, start := t.TempDir(), t.TempDir(), t.TempDir()
+		t.Setenv("HOME", home)
+		for _, folder := range []string{filepath.Join(home, "home-marker"), filepath.Join(launch, "launch-marker"), filepath.Join(start, "nested", "child-marker")} {
+			if err := os.MkdirAll(folder, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		good := filepath.Join(launch, "reading.fb2")
+		if err := os.WriteFile(good, []byte("<FictionBook><description><title-info><book-title>Book label</book-title></title-info></description><body><p>Reader body.</p></body></FictionBook>"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := NewAppPresenter(StartupOptions{Resume: true, StartDir: start, WorkingDir: launch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		gui := startChapterModalGUI(t, p)
+		waitRealGUI(t, gui.g, gui.loop, "reader focus", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		startKeys := "o" + chapterModalDown + chapterModalEnter
+		waitForFileList := func(label, text string) {
+			t.Helper()
+			waitRealGUI(t, gui.g, gui.loop, label, func() bool {
+				return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView+"-frame"), "[File System]") && strings.Contains(realGUIFrameText(gui.g, OpenView), text)
+			})
+		}
+		gui.send(t, startKeys, "open File System from Navigation with a configured directory")
+		waitForFileList("starts in the configured directory", "nested/")
+		gui.send(t, chapterModalTab+chapterModalLeft+chapterModalRight+chapterModalDown+chapterModalEnter, "ignore tab switching and enter a folder")
+		waitForFileList("child directory reached", "child-marker/")
+		gui.send(t, chapterModalBackspace2, "return to parent directory")
+		waitForFileList("parent directory reached", "nested/")
+		gui.send(t, "h", "move to the home directory")
+		waitForFileList("home directory reached", "home-marker/")
+		gui.send(t, "cm", "move to launch directory and toggle to filenames")
+		waitForFileList("launch directory and filename view", "reading.fb2")
+		resizeChapterModalTerminal(t, gui, 8, 7, "minimum File System size", OpenView)
+		gui.send(t, chapterModalDown+chapterModalDown, "move to the third row of the list")
+		waitRealGUI(t, gui.g, gui.loop, "three painted rows at minimum geometry", func() bool {
+			rows, ok := chapterPaneCellRows(gui.g, OpenView)
+			return ok && len(rows) == 5 && strings.TrimSpace(rows[0]) == "" && strings.TrimSpace(rows[4]) == "" &&
+				strings.TrimSpace(rows[1]) != "" && strings.TrimSpace(rows[2]) != "" && strings.TrimSpace(rows[3]) != "" && p.Books().Selected == "reading.fb2"
+		})
+		resizeChapterModalTerminal(t, gui, 7, 7, "File System closes below its minimum width", readerRoute)
+		resizeChapterModalTerminal(t, gui, 80, 24, "reader after resize", readerRoute)
+		gui.send(t, startKeys+"c", "reopen File System and send launch shortcut in the same batch")
+		waitForFileList("filename preference after reopening", "reading.fb2")
+		gui.send(t, chapterModalDown+chapterModalDown+chapterModalEnter, "open a book from File System")
+		waitRealGUI(t, gui.g, gui.loop, "reader owns focus after opening a file", func() bool {
+			return p.Reading().Loaded && chapterCurrentViewName(gui.g) == readerRoute && !chapterViewPresent(gui.g, OpenView)
+		})
+	})
+}
+
+func TestFileSystemTitleKeepsPaintedFrameRealGUI(t *testing.T) {
+	t.Setenv("RUNEWIDTH_EASTASIAN", "0")
+	runChapterModalCases(t, "TestFileSystemTitleKeepsPaintedFrameRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		var pathPrefix, titlePrefix string
+		var remaining int
+		switch os.Getenv(chapterModalCaseEnv) {
+		case "composable":
+			pathPrefix, titlePrefix, remaining = "Cafe\u0301界", "Café界", 55
+		case "overlay":
+			pathPrefix, titlePrefix, remaining = "Cafe\u0301\u0338界", "Café<U+0338>界", 47
+		case "format":
+			pathPrefix, titlePrefix, remaining = "Cafe\u0301\u2067界", "Café<U+2067>界", 47
+		default:
+			t.Fatal("missing File System title test case")
+		}
+		start := filepath.Join(t.TempDir(), pathPrefix+strings.Repeat("x", 80))
+		if err := os.Mkdir(start, 0700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(start, "original-directory.fb2")
+		if err := os.WriteFile(file, []byte("<FictionBook><body><p>Decomposed path fixture.</p></body></FictionBook>"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := NewAppPresenter(StartupOptions{Resume: true, StartDir: start})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		gui := startChapterModalGUI(t, p)
+		waitRealGUI(t, gui.g, gui.loop, "reader focus", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		gui.send(t, "o"+chapterModalDown+chapterModalEnter, "open File System in the decomposed directory")
+		waitRealGUI(t, gui.g, gui.loop, "book found in the original directory", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView), "original-directory.fb2")
+		})
+		painted := realGUIUpdate(t, gui.g, gui.loop, "sample the painted top of the File System frame", func() realGUIRowSample {
+			return sampleRealGUIRow(gui.g, OpenView+"-frame", 0)
+		})
+		if !painted.ok || len(painted.cells) != 80 {
+			t.Fatalf("painted frame has %d cells, want 80", len(painted.cells))
+		}
+		want := "╭[File System] …/" + titlePrefix + strings.Repeat("x", remaining) + "…╮"
+		if got := realGUICellsText(painted.cells); got != want {
+			t.Fatalf("painted File System title = %q, want %q", got, want)
+		}
+		gui.send(t, chapterModalDown+chapterModalEnter, "open the book from the unchanged decomposed path")
+		waitRealGUI(t, gui.g, gui.loop, "reader displays the book from the original directory", func() bool {
+			return chapterCurrentViewName(gui.g) == readerRoute && p.Reading().Loaded && strings.Contains(realGUIFrameText(gui.g, "left"), "Decomposed path fixture.")
+		})
+	}, "composable", "overlay", "format")
+}
+
+func TestLibraryDestinationRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestLibraryDestinationRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		root := t.TempDir()
+		file := filepath.Join(root, "read.fb2")
+		if err := os.WriteFile(file, []byte("<FictionBook><description><title-info><book-title>Catalog fixture</book-title></title-info></description><body><p>Reader body.</p></body></FictionBook>"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := NewAppPresenter(StartupOptions{Resume: true, StartDir: root, WorkingDir: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		gui := startChapterModalGUI(t, p)
+		waitRealGUI(t, gui.g, gui.loop, "unloaded reader", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		libraryKeys := "o" + strings.Repeat(chapterModalDown, 2) + chapterModalEnter
+		libraryVisible := func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView+"-frame"), "[Library]")
+		}
+		gui.send(t, libraryKeys, "open the empty Library destination")
+		waitRealGUI(t, gui.g, gui.loop, "Library empty state", func() bool {
+			return libraryVisible() && strings.Contains(realGUIFrameText(gui.g, OpenView), "No libraries")
+		})
+		gui.send(t, "ac"+chapterModalLeft+chapterModalRight+chapterModalTab+chapterModalEnter, "ignore browsing shortcuts in empty Library")
+		if !realGUIUpdate(t, gui.g, gui.loop, "inspect empty Library after unrelated input", libraryVisible) {
+			t.Fatal("an unrelated shortcut changed the Library route")
+		}
+		gui.send(t, chapterModalEsc, "return to reader from empty Library")
+		waitRealGUI(t, gui.g, gui.loop, "reader after closing Library", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+
+		gui.send(t, "o"+chapterModalDown+chapterModalEnter+"a", "open File System and register its directory")
+		waitRealGUI(t, gui.g, gui.loop, "registration owns focus", func() bool { return chapterCurrentViewName(gui.g) == libraryAddView })
+		gui.send(t, "Reading room"+chapterModalEnter, "save the library and return to File System")
+		waitRealGUI(t, gui.g, gui.loop, "File System focus restored after registration", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView+"-frame"), "[File System]")
+		})
+		gui.send(t, chapterModalEsc, "return to the reader before selecting Library")
+		waitRealGUI(t, gui.g, gui.loop, "reader before opening Library", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		registry, err := library.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		extra := t.TempDir()
+		for i := 1; i <= 5; i++ {
+			label := fmt.Sprintf("Other library %d", i)
+			path := filepath.Join(extra, label)
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := registry.Add(context.Background(), path, label); err != nil {
+				t.Fatal(err)
+			}
+		}
+		resizeChapterModalTerminal(t, gui, 80, 10, "prepare a scrolled Library list", readerRoute)
+		gui.send(t, libraryKeys+strings.Repeat(chapterModalDown, 5), "open Library and move to the registered directory")
+		waitRealGUI(t, gui.g, gui.loop, "registered directory selected and scrolled into view", func() bool {
+			return libraryVisible() && p.Books().Selected == "Reading room" && strings.Contains(realGUIFrameText(gui.g, OpenView), "Reading room")
+		})
+		rows := func() []string { rows, _ := chapterPaneCellRows(gui.g, OpenView); return rows }
+		before := realGUIUpdate(t, gui.g, gui.loop, "capture Library list and scroll position", rows)
+		openCatalog := func() {
+			t.Helper()
+			gui.send(t, chapterModalEnter+"Catalog", "open the selected catalog and search for the fixture book")
+			waitRealGUI(t, gui.g, gui.loop, "catalog ready", func() bool {
+				return chapterCurrentViewName(gui.g) == LibrarySearchPane && p.Library().Open && !p.Library().Indexing &&
+					strings.Contains(realGUIFrameText(gui.g, LibraryResultsView), "Catalog fixture")
+			})
+		}
+		openCatalog()
+		gui.send(t, chapterModalEsc, "back out of the catalog")
+		waitRealGUI(t, gui.g, gui.loop, "Library selection and scroll restored", func() bool {
+			return libraryVisible() && p.Books().Selected == "Reading room" && slices.Equal(rows(), before) && !p.Library().Open
+		})
+		openCatalog()
+		gui.send(t, chapterModalDown+chapterModalEnter, "focus the result and open its book actions")
+		waitRealGUI(t, gui.g, gui.loop, "book actions focused", func() bool { return chapterCurrentViewName(gui.g) == LibraryBookMenuPane })
+		gui.send(t, chapterModalEnter, "open the selected book")
+		waitRealGUI(t, gui.g, gui.loop, "successful catalog book returns to the reader", func() bool {
+			return p.Reading().Loaded && chapterCurrentViewName(gui.g) == readerRoute && !p.Library().Open && !p.Books().Open
+		})
+	})
+}
+
+func TestIndependentBookDestinationReadDiagnostics(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	missingDirectory := filepath.Join(t.TempDir(), "missing")
+	p, err := NewAppPresenter(StartupOptions{Resume: true, StartDir: missingDirectory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Resize(80, 24)
+	if err := os.MkdirAll(filepath.Join(state, "ader", "history.jsonl"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p.opener.Registry = libraryRegistryStub{list: func(context.Context) ([]library.RegistryEntry, error) {
+		return nil, errors.New("unreadable registry")
+	}}
+	for _, tc := range []struct {
+		name    string
+		action  BookDialogAction
+		message string
+	}{
+		{"Recent books", ShowRecentBooks, "read history"},
+		{"File System", ShowFileSystem, missingDirectory},
+		{"Library", ShowLibrary, "unreadable registry"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := p.BookDialog(tc.action); err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Books(); !got.Open || !strings.Contains(got.Message, tc.message) {
+				t.Errorf("dialog status = %+v, want the diagnostic %q", got, tc.message)
+			}
+			if err := p.BookDialog(DismissBookDialog); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

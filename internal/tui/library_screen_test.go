@@ -277,7 +277,7 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 	r := AppPresenter{Reader: Reader{Loaded: true},
 		bookPath: previousPath,
 
-		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position}, Active: true, Tab: LibrariesTab},
+		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: position}, Active: true, Destination: LibraryDialog},
 	}
 	if err := terminalForTest(&r).selectBook(nil); err != nil {
 		t.Fatal(err)
@@ -354,7 +354,7 @@ func TestTC07_LibraryScreenReturnsToRegistryAndOpensBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r.libraryScreen != nil || g.Cursor || g.CurrentView() == nil || g.CurrentView().Name() != OpenView ||
-		!r.opener.Active || r.opener.Tab != LibrariesTab || r.opener.LibrariesList != position {
+		!r.opener.Active || r.opener.Destination != LibraryDialog || r.opener.LibrariesList != position {
 		t.Fatalf("closing search left screen=%+v, cursor=%t, focus=%v and dialog=%+v",
 			r.libraryScreen, g.Cursor, g.CurrentView(), r.opener)
 	}
@@ -482,8 +482,8 @@ func TestLibraryScreenSmallTerminalShowsEnglishMessage(t *testing.T) {
 		Name: "Fixture",
 		Path: t.TempDir(),
 	}}, LibrariesList: OpenList{}},
-		Active: true,
-		Tab:    LibrariesTab,
+		Active:      true,
+		Destination: LibraryDialog,
 	}}
 	if err := terminalForTest(&r).openLibraryScreen(&gocui.Gui{}); err != nil {
 		t.Fatalf("openLibraryScreen in too-small terminal: %v", err)
@@ -494,7 +494,7 @@ func TestLibraryScreenSmallTerminalShowsEnglishMessage(t *testing.T) {
 	if r.opener.Message() != "Enlarge the terminal" {
 		t.Fatalf("too-small terminal message = %q, want %q", r.opener.Message(), "Enlarge the terminal")
 	}
-	if !r.opener.Active || r.opener.Tab != LibrariesTab {
+	if !r.opener.Active || r.opener.Destination != LibraryDialog {
 		t.Fatalf("too-small terminal changed dialog: %+v", r.opener)
 	}
 }
@@ -1025,7 +1025,7 @@ func TestTC08_LibraryScreenGroupsBooksByExactName(t *testing.T) {
 				bookPath: "previous.fb2",
 
 				opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: libraries, LibrariesList: OpenList{Selected: 0, Top: 0}},
-					Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
+					Active: true, Destination: LibraryDialog,
 				},
 				libraryScreen: screen,
 			}
@@ -1133,7 +1133,7 @@ func TestTC09_LibraryScreenGroupEscapeRestoresParentState(t *testing.T) {
 			defer screen.CancelSearch()
 			r := AppPresenter{
 				opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{Selected: 3, Top: 2}},
-					Active: true, Tab: LibrariesTab, Tabs: []BookTab{FilesTab, LibrariesTab},
+					Active: true, Destination: LibraryDialog,
 				},
 				libraryScreen: screen,
 			}
@@ -1205,7 +1205,7 @@ func TestTC09_LibraryScreenGroupEscapeRestoresParentState(t *testing.T) {
 			if err := terminalForTest(&r).escapeLibraryScreen(g); err != nil {
 				t.Fatal(err)
 			}
-			if r.libraryScreen != nil || !r.opener.Active || r.opener.Tab != LibrariesTab ||
+			if r.libraryScreen != nil || !r.opener.Active || r.opener.Destination != LibraryDialog ||
 				r.opener.LibrariesList != (OpenList{Selected: 3, Top: 2}) || g.Cursor ||
 				g.CurrentView() == nil || g.CurrentView().Name() != OpenView {
 				t.Fatalf("second Esc left screen=%+v dialog=%+v cursor=%t focus=%v",
@@ -1254,7 +1254,7 @@ func TestTC10_LibraryScreenDiscardsStaleGroupCallback(t *testing.T) {
 	defer screen.CancelSearch()
 	r := AppPresenter{
 		opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{}},
-			Active: true, Tab: LibrariesTab,
+			Active: true, Destination: LibraryDialog,
 		},
 		libraryScreen: screen,
 	}
@@ -1373,7 +1373,7 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 					bookPath: "previous.fb2",
 
 					opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{Selected: 0, Top: 0}},
-						Active: true, Tab: LibrariesTab,
+						Active: true, Destination: LibraryDialog,
 					},
 					libraryScreen: screen,
 				}
@@ -1407,7 +1407,7 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 					t.Fatalf("invalid name selection made source calls %q", got)
 				}
 				if r.libraryScreen != screen || r.bookPath != "previous.fb2" || !r.Loaded ||
-					!r.opener.Active || r.opener.Tab != LibrariesTab {
+					!r.opener.Active || r.opener.Destination != LibraryDialog {
 					t.Fatalf("invalid selection changed reader: screen=%+v path=%q loaded=%t dialog=%+v",
 						r.libraryScreen, r.bookPath, r.Loaded, r.opener)
 				}
@@ -1458,7 +1458,7 @@ func TestTC11_LibraryScreenRejectsEmptyErrorAndInvalidGroups(t *testing.T) {
 					bookPath: "previous.fb2",
 
 					opener: bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{{Name: "Lib", Path: "/lib"}}, LibrariesList: OpenList{Selected: 2, Top: 1}},
-						Active: true, Tab: LibrariesTab,
+						Active: true, Destination: LibraryDialog,
 					},
 					libraryScreen: screen,
 				}

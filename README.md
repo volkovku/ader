@@ -13,14 +13,16 @@ go build -o ader ./cmd/ader
 ./ader path/to/book.epub
 ```
 
-Run `./ader` without a book path to resume the last book you opened. Press `o` to open the book dialog and switch between Recents, File System, and any saved Libraries. Use `./ader -dir path/to/books` to start the file browser in a specific folder.
+Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Recent books**, **File System**, **Library**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
 
 ## Add and search a library
 
-1. Press `o` and use `Tab` to reach **File System**. Browse into the folder you want to add, then press `a`. Ader saves the folder you're in, not the item under the cursor. Give the library a name or leave it blank, then press `Enter`.
-2. Switch to **Libraries**, select the library, and press `Enter`. Ader indexes the library when you open it. Once it's ready, the search screen shows how many books it found.
+1. Open **File System** from **Navigation**. Browse into the folder you want to add and press `a` to register that folder. Give the library a name or leave it blank, then press `Enter`.
+2. Press `Esc` to return to the reader. Open **Library** from **Navigation**, select a registered library, and press `Enter`. Ader indexes the library when you open it. The catalog displays how many books it found.
 3. Type to search. Use `Tab` or `Shift+Tab` to switch between **All**, **Authors**, **Series**, and **Title**. You can type words in any order, leave the last word unfinished, or make a small typo and still find a match.
 4. Press `Enter` on an author or series to browse just its books. You can search within that list, and `Esc` takes you back to the results you came from. In a book list, press `Down` to move from the search box to the results. Press `Enter` on a book to open it or jump to its author or series. Press `/` to return to the search box, or `s` while the book list has focus to sort by author, series, or title.
+
+Press `Esc` from the catalog to return to the library list.
 
 Ader scans ordinary folders and their subfolders for supported books. If the library folder itself contains `.inpx` catalogs, Ader uses those instead. Keep the catalogs and their book files or archive volumes together. Ader reads books directly from ZIP and 7z volumes, including repacked Flibusta collections, without a separate archive tool. It shows progress while reading and indexing catalogs and warns you if it had to skip any catalogs or rows.
 
@@ -30,7 +32,7 @@ Book results show the title, author, and series and number when available. Match
 
 - **Pages:** Read one page at a time or in a two-page spread. Text reflows when you resize the terminal, and Ader keeps your place. It saves your place for each book, including books opened from library archives.
 - **Images:** Covers and illustrations in PNG, JPEG, and GIF display through Kitty Graphics in supported terminals such as Kitty, Ghostty, and WezTerm. In other terminals, including inside tmux, Ader draws them with colored half-blocks.
-- **Chapters:** Press `c` while reading to open the table of contents with a text preview. Press `/` in the chapter window to search with a regular expression. The reading progress bar marks where chapters start.
+- **Chapters:** Press `c` to open the table of contents with a text preview. Press `/` in the chapter window to search with a regular expression. The reading progress bar marks where chapters start.
 - **Copy text:** Press `v` to start selecting, use Shift+arrow keys to extend the range, and press `c` to copy it to your system clipboard and return to reading. Copy uses the book's text, not the screen's line wrapping or decoration. If copying fails, press `c` to retry or `Esc` to cancel. Linux requires `wl-copy` (from `wl-clipboard`) on Wayland or `xclip` on X11. macOS and Windows use the system clipboard without extra tools. Clipboard access requires a local desktop session.
 - To **translate selected text**, select up to 5,000 Unicode code points and press `t` or `е` on the standard Russian keyboard layout. This sends the selection to Google Translate over HTTPS. Google detects the source language, and Ader chooses the first supported language from your configured keyboard layouts that differs from it. Translation requires a Linux KDE Plasma session with `busctl`, `curl`, and the XKB layout registry. Use the arrow keys or Page Up and Page Down to scroll, `Enter` to retry after an error, and `Esc` to close the translation or cancel a pending request.
 - To **translate in your default browser**, press `Shift+T` (or `Е` on the standard Russian layout) while selecting text. Ader uses the same language rules and selection limit, opens Google Translate via `xdg-open`, and keeps your selection and reading position. Press `Shift+T` again after an error or `Esc` to leave selection mode and cancel a pending request.
@@ -41,7 +43,11 @@ Book results show the title, author, and series and number when available. Match
 | `j`, Right, Page Down | Turn forward |
 | `k`, Left, Page Up | Turn backward |
 | `l` | Switch between one page and a two-page spread |
-| `o` | Open the book dialog |
+| `o`, `Esc` | Open the navigation menu |
+| `c` | Open Chapters |
+| `r` | Open Recent books |
+| `f` | Open File System |
+| `L` | Open Library |
 | `t` | Preview and choose a theme |
 | `?` | Show available shortcuts |
 | `q` or Ctrl+C | Quit |
@@ -50,7 +56,7 @@ Book results show the title, author, and series and number when available. Match
 
 On Linux amd64, build with `CGO_ENABLED=1 go build -o ader ./cmd/ader` to let Ader set up Piper for you. It asks before downloading the tools and voice, shows download progress, and reuses the downloaded files offline. It picks Dmitri for Russian and LJSpeech for English. If the book doesn't say what language it's written in, Ader tries to identify it from the opening text.
 
-Press `s` on a reading page to start or stop. Ader highlights the phrase it's reading and turns pages for you. `Space` pauses or resumes. `Tab` and `Shift+Tab` skip to the next or previous phrase.
+Press `s` on a reading page to start or stop. Ader highlights the phrase it's reading and turns pages for you. `Space` pauses or resumes. `Tab` and `Shift+Tab` skip to the next or previous phrase. Opening the navigation menu or using a direct navigation shortcut stops narration. Press `s` to start it again after returning to the reader.
 
 On other builds, install `piper-tts` in Python and `ffplay` for playback. Pass `-piper-model path/to/voice.onnx` to choose a voice and `-piper-python path/to/python` if you need a specific Python interpreter. You can also supply Russian word forms with marked stress using `-stress-lexicon path/to/words.txt`.
 
@@ -65,7 +71,7 @@ See the [Piper setup guide](https://github.com/OHF-Voice/piper1-gpl/blob/main/do
 
 ## Try it with Alice
 
-Download the EPUB3 edition of [Alice's Adventures in Wonderland from Project Gutenberg](https://www.gutenberg.org/ebooks/11) and open it with `./ader pg11-images-3.epub`. Look for the cover at the start. Then press `c` to open **Chapters**, press `/`, type `rabbit-hole`, and press `Enter` to find the chapter. Press `Enter` again to start reading it.
+Download the EPUB3 edition of [Alice's Adventures in Wonderland from Project Gutenberg](https://www.gutenberg.org/ebooks/11) and open it with `./ader pg11-images-3.epub`. Look for the cover at the start. Then open **Navigation** with `o`, choose **Chapters**, press `/`, type `rabbit-hole`, and press `Enter` to find the chapter. Press `Enter` again to start reading it.
 
 ![The cover of Alice's Adventures in Wonderland drawn with colored terminal half-blocks](docs/images/ader-cover.png)
 

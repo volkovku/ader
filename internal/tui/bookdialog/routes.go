@@ -17,106 +17,97 @@ const (
 	LibrariesRoute = "book-libraries"
 )
 
-func (tab BookTab) RouteName() string {
-	return [...]string{RecentsRoute, FilesRoute, LibrariesRoute}[tab]
+func (destination BookDialogKind) RouteName() string {
+	return [...]string{RecentsRoute, FilesRoute, LibrariesRoute}[destination]
 }
 
-func IsTabRoute(name string) bool {
+func (destination BookDialogKind) Title() string {
+	return [...]string{"Recent books", "File System", "Library"}[destination]
+}
+
+func IsDialogRoute(name string) bool {
 	return name == RecentsRoute || name == FilesRoute || name == LibrariesRoute
 }
 
-type tabState struct {
+type listState struct {
 	active  bool
 	message string
 }
 
-func (t *tabState) Enter()   { t.active = true }
-func (t *tabState) Suspend() { t.active = false }
-func (t *tabState) Resume()  { t.active = true }
-func (t *tabState) Exit() {
+func (t *listState) Enter()   { t.active = true }
+func (t *listState) Suspend() { t.active = false }
+func (t *listState) Resume()  { t.active = true }
+func (t *listState) Exit() {
 	t.active = false
 	t.message = ""
 }
 
 type BookRecentsPresenter struct {
-	tabState
+	listState
 	Recents     []history.RecentBook
 	RecentsList ui.OpenList
 }
 
 type BookFilesPresenter struct {
-	tabState
+	listState
 	Files        []FileEntry
 	FilesList    ui.OpenList
 	ShowFilename bool
 	FileScroll   *ui.FileScroll
 	Dir          string
-	FilesVisited bool
 }
 
 func (f *BookFilesPresenter) Suspend() {
-	f.tabState.Suspend()
+	f.listState.Suspend()
 	ui.PauseFileScroll(f.FileScroll)
 }
 
 func (f *BookFilesPresenter) Exit() {
-	f.tabState.Exit()
+	f.listState.Exit()
 	ui.StopFileScroll(&f.FileScroll)
-	f.FilesVisited = false
 }
 
 type BookLibrariesPresenter struct {
-	tabState
+	listState
 	Registry      LibraryRegistry
 	Libraries     []library.RegistryEntry
 	LibrariesList ui.OpenList
 }
 
-func (d *BookDialogPresenter) tabState(tab BookTab) *tabState {
-	switch tab {
-	case RecentsTab:
-		return &d.BookRecentsPresenter.tabState
-	case FilesTab:
-		return &d.BookFilesPresenter.tabState
-	default:
-		return &d.BookLibrariesPresenter.tabState
-	}
-}
-
-func TabForRoute(name string) BookTab {
+func DialogForRoute(name string) BookDialogKind {
 	switch name {
 	case FilesRoute:
-		return FilesTab
+		return FileSystemDialog
 	case LibrariesRoute:
-		return LibrariesTab
+		return LibraryDialog
 	default:
-		return RecentsTab
+		return RecentBooksDialog
 	}
 }
 
-type tabPresenter interface {
+type listPresenter interface {
 	navigation.Presenter
 	list() (*ui.OpenList, int)
-	state() *tabState
+	state() *listState
 	input(action Action, effects Actions) error
 	footer(width int) string
 	row(index, width int, selected bool, colors rowColors) string
 	prepare(*gocui.Gui, int, int)
 }
 
-func (d *BookDialogPresenter) tab(tab BookTab) tabPresenter {
-	switch tab {
-	case FilesTab:
+func (d *BookDialogPresenter) presenter(destination BookDialogKind) listPresenter {
+	switch destination {
+	case FileSystemDialog:
 		return &d.BookFilesPresenter
-	case LibrariesTab:
+	case LibraryDialog:
 		return &d.BookLibrariesPresenter
 	default:
 		return &d.BookRecentsPresenter
 	}
 }
 
-func (d *BookDialogPresenter) TabPresenter(name string) navigation.Presenter {
-	return d.tab(TabForRoute(name))
+func (d *BookDialogPresenter) PresenterForRoute(name string) navigation.Presenter {
+	return d.presenter(DialogForRoute(name))
 }
 
 func (r *BookRecentsPresenter) list() (*ui.OpenList, int) { return &r.RecentsList, len(r.Recents) }
@@ -125,37 +116,23 @@ func (l *BookLibrariesPresenter) list() (*ui.OpenList, int) {
 	return &l.LibrariesList, len(l.Libraries)
 }
 
-func (t *tabState) state() *tabState { return t }
+func (t *listState) state() *listState { return t }
 
 func moveSelection(list *ui.OpenList, count, step int) {
 	list.Selected = max(0, min(list.Selected+step, count-1))
 }
 
 type Actions struct {
-	InitialDirectory, WorkingDirectory string
-	SwitchTab                          func(BookTab)
-	Close                              func()
-	OpenBook                           func(book.Location) error
-	OpenLibrary                        func(library.RegistryEntry) error
+	WorkingDirectory string
+	Close            func()
+	OpenBook         func(book.Location) error
+	OpenLibrary      func(library.RegistryEntry) error
 }
 
 func (d *BookDialogPresenter) Input(action Action, effects Actions) error {
 	switch action {
 	case DismissBookDialog:
 		effects.Close()
-	case NextBookTab, PreviousBookTab:
-		step := 1
-		if action == PreviousBookTab {
-			step = -1
-		}
-		d.SwitchTab(step)
-		d.RefreshTab(effects.InitialDirectory)
-		effects.SwitchTab(d.Tab)
-	case BrowseWorkingDirectory:
-		d.ActivateTab(FilesTab)
-		d.FilesVisited = true
-		d.Browse(effects.WorkingDirectory)
-		effects.SwitchTab(d.Tab)
 	case NextBook, PreviousBook:
 		step := 1
 		if action == PreviousBook {
@@ -163,7 +140,7 @@ func (d *BookDialogPresenter) Input(action Action, effects Actions) error {
 		}
 		d.Move(step)
 	default:
-		return d.tab(d.Tab).input(action, effects)
+		return d.presenter(d.Destination).input(action, effects)
 	}
 	return nil
 }
@@ -188,6 +165,8 @@ func (f *BookFilesPresenter) input(action Action, effects Actions) error {
 		} else {
 			f.open(book.Location{Path: entry.Path}, effects)
 		}
+	case BrowseWorkingDirectory:
+		f.Browse(effects.WorkingDirectory)
 	case BrowseHomeDirectory:
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -205,7 +184,7 @@ func (f *BookFilesPresenter) input(action Action, effects Actions) error {
 	return nil
 }
 
-func (t *tabState) open(location book.Location, effects Actions) {
+func (t *listState) open(location book.Location, effects Actions) {
 	if err := effects.OpenBook(location); err != nil {
 		t.message = err.Error()
 	} else {

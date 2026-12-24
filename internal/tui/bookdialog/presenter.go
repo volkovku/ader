@@ -17,12 +17,12 @@ import (
 
 const OpenView = "open-book"
 
-type BookTab int
+type BookDialogKind int
 
 const (
-	RecentsTab BookTab = iota
-	FilesTab
-	LibrariesTab
+	RecentBooksDialog BookDialogKind = iota
+	FileSystemDialog
+	LibraryDialog
 )
 
 type FileEntry struct {
@@ -36,65 +36,36 @@ type BookDialogPresenter struct {
 	BookRecentsPresenter
 	BookFilesPresenter
 	BookLibrariesPresenter
-	Active     bool
-	Tab        BookTab
-	Tabs       []BookTab
-	LibraryAdd *LibraryAddDialog
+	Active      bool
+	Destination BookDialogKind
+	LibraryAdd  *LibraryAddDialog
 }
 
-func (d *BookDialogPresenter) Open(initialDir string) {
-	recents, historyErr := history.Recents()
-	d.Recents, d.RecentsList = recents, ui.OpenList{}
-	registryErr := d.LoadLibraries()
-	d.Tabs = AvailableBookTabs(len(recents) > 0, len(d.Libraries) > 0)
-	for _, tab := range d.Tabs {
-		d.tabState(tab).message = ""
-	}
+// Open prepares one independent book-opening dialog.
+func (d *BookDialogPresenter) Open(destination BookDialogKind, initialDir string) {
+	d.Active, d.Destination = true, destination
 	d.SetMessage("")
-	d.FilesVisited = false
-	d.Active, d.Tab = true, d.Tabs[0]
-	d.RefreshTab(initialDir)
-	if d.Message() == "" {
-		if historyErr != nil {
-			d.SetMessage(historyErr.Error())
-		} else if registryErr != nil {
-			d.SetMessage(registryErr.Error())
+	switch destination {
+	case RecentBooksDialog:
+		recents, err := history.Recents()
+		d.Recents, d.RecentsList = recents, ui.OpenList{}
+		if err != nil {
+			d.SetMessage(err.Error())
+		}
+	case FileSystemDialog:
+		d.Files, d.FilesList, d.Dir = nil, ui.OpenList{}, ""
+		d.Browse(initialDir)
+	case LibraryDialog:
+		if err := d.LoadLibraries(); err != nil {
+			d.SetMessage(err.Error())
 		}
 	}
 }
 
-func AvailableBookTabs(hasRecents, hasLibraries bool) []BookTab {
-	var tabs []BookTab
-	if hasRecents {
-		tabs = append(tabs, RecentsTab)
-	}
-	tabs = append(tabs, FilesTab)
-	if hasLibraries {
-		tabs = append(tabs, LibrariesTab)
-	}
-	return tabs
-}
+func (d *BookDialogPresenter) Message() string { return d.presenter(d.Destination).state().message }
 
-func (d *BookDialogPresenter) SwitchTab(step int) {
-	index := slices.Index(d.Tabs, d.Tab)
-	d.ActivateTab(d.Tabs[(index+step+len(d.Tabs))%len(d.Tabs)])
-}
-
-func (d *BookDialogPresenter) ActivateTab(tab BookTab) { d.Tab = tab }
-
-func (d *BookDialogPresenter) Message() string { return d.tabState(d.Tab).message }
-
-func (d *BookDialogPresenter) SetMessage(message string) { d.tabState(d.Tab).message = message }
-
-func (d *BookDialogPresenter) RefreshTab(initialDir string) {
-	if d.Tab == FilesTab && !d.FilesVisited {
-		d.FilesVisited = true
-		dir := d.Dir
-		if dir == "" {
-			dir = initialDir
-		}
-		d.Browse(dir)
-	}
+func (d *BookDialogPresenter) SetMessage(message string) {
+	d.presenter(d.Destination).state().message = message
 }
 
 func (d *BookDialogPresenter) Move(step int) {
@@ -104,7 +75,7 @@ func (d *BookDialogPresenter) Move(step int) {
 }
 
 func (d *BookDialogPresenter) List() (*ui.OpenList, int) {
-	return d.tab(d.Tab).list()
+	return d.presenter(d.Destination).list()
 }
 
 func (d *BookFilesPresenter) Browse(path string) {
@@ -233,10 +204,7 @@ func (d *BookFilesPresenter) UpdateFileScroll(g *gocui.Gui, path, text string, w
 type Action uint8
 
 const (
-	ShowBookDialog Action = iota
-	DismissBookDialog
-	NextBookTab
-	PreviousBookTab
+	DismissBookDialog Action = iota
 	NextBook
 	PreviousBook
 	SelectBook
@@ -244,12 +212,15 @@ const (
 	BrowseHomeDirectory
 	BrowseParentDirectory
 	ToggleFileNames
+	ShowRecentBooks
+	ShowFileSystem
+	ShowLibrary
 )
 
-// State describes the active tab and selected book dialog row.
+// State describes the active book-opening dialog and selected row.
 type State struct {
-	Open                   bool
-	Tab, Selected, Message string
+	Open                     bool
+	Title, Selected, Message string
 }
 
 // Books returns the book dialog state.
@@ -259,20 +230,18 @@ func (d *BookDialogPresenter) Books() State {
 		return state
 	}
 	list, count := d.List()
-	switch d.Tab {
-	case RecentsTab:
-		state.Tab = "Recents"
+	state.Title = d.Destination.Title()
+	switch d.Destination {
+	case RecentBooksDialog:
 		if count > 0 {
 			recent := d.Recents[list.Selected]
 			state.Selected = ui.BookLabel(recent.Author, recent.Title, LocationFallbackTitle(book.Location{Path: recent.Path, Member: recent.Member}))
 		}
-	case FilesTab:
-		state.Tab = "File System"
+	case FileSystemDialog:
 		if count > 0 {
 			state.Selected = d.FileLabel(d.Files[list.Selected])
 		}
-	case LibrariesTab:
-		state.Tab = "Libraries"
+	case LibraryDialog:
 		if count > 0 {
 			state.Selected = LibraryLabel(d.Libraries[list.Selected])
 		}
