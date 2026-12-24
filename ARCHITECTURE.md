@@ -23,6 +23,7 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | [`filepicker`](internal/tui/filepicker) | Reusable file and folder navigation, presentation, and host actions |
 | [`navigationmenu`](internal/tui/navigationmenu) | The reader’s Navigation modal and destination selection |
 | [`libraryui`](internal/tui/libraryui) | The All, Title, Authors, and Series search tabs, groups, registration, sorting, and book actions |
+| [`exportui`](internal/tui/exportui) | Library export format menu, folder picker, metadata editor and replacement question |
 | [`chapters`](internal/tui/chapters) | Chapter list, search, preview, and selection |
 | [`bookmarks`](internal/tui/bookmarks) | Saved passage list, search, preview, and selection |
 | [`themepicker`](internal/tui/themepicker) | Theme preview and confirmation |
@@ -76,6 +77,14 @@ For Files, call `filepicker.New(start)` and pass the result as `Picker` to a `Fi
 For Folders only, call `picker.Open(start, filepicker.Policy[struct{}]{FoldersOnly: true})` on a fresh `FilePickerPresenter[struct{}]`. Supply `Actions.ChooseDirectory` and set `Current` on the view to `&filepicker.DirectoryBinding{Key: 's', Hint: "Select", ShortHint: "Use"}`. The action receives the open directory even when a child is highlighted. The host chooses the key. The picker reserves `c` for the launch directory and `h` for home. A collision fails before any bindings are installed. Both examples use `view.Bind` to install bindings and `view.Draw` to render. Hosts with their own dispatch can use `BindNavigation` and forward actions to `picker.Input`. Forward the route lifecycle to the presenter so suspending pauses the selected label and exiting stops its timer.
 
 [File System](internal/tui/bookdialog) supplies book metadata, order, labels and format suffixes. Its current-directory binding is `a` for registration. The app owns book opening, preference persistence, focus and navigation. [The terminal tests](internal/tui/filepicker_realgui_linux_test.go) exercise both generic hosts with their own panes.
+
+## Library export
+
+Book actions captures the entry and source while the catalog owns the query and viewport. Choosing Export replaces Book actions with an export route above the same catalog. [ExportPresenter](internal/tui/exportui/presenter.go) owns the menu, folder picker and draft. Its view draws a single active pane. The covered catalog fits a copy of the viewport and keeps the editor callback for queued input after Esc.
+
+The selected source opens the captured entry with `OpenWithLocation`. Its returned file or volume identifies the protected source. The draft combines catalog metadata with missing fields from the full book. The [exporter contract](internal/bookexport/export.go) supplies the descriptor, metadata fields and writer. FB2.ZIP wraps the FB2 writer. EPUB and MOBI share HTML rendering and generate navigation from chapter headings when the source has no table of contents.
+
+The [save operation](internal/bookexport/save.go) checks the source and destination, writes a private temporary file, closes it and publishes it in the chosen directory. A replacement requires confirmation and a second check of the target identity. Cancellation and publication share a lock. A successful publication updates the session folder even when resize dismisses the route before the UI completion. AppPresenter waits for write cleanup on shutdown. The export path opens no reader session.
 
 ## Bookmarks
 

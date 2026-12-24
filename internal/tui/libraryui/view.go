@@ -258,6 +258,9 @@ func LibraryResultsFooter(s *LibrarySearchPresenter) string {
 func DrawLibraryResultsPane(g *gocui.Gui, theme ui.Theme, s *LibrarySearchPresenter, x, y, width, height int) error {
 	title := LibraryResultsTitle(s, width-2)
 	footer := LibraryResultsFooter(s)
+	if s.exportNotice != "" {
+		footer = " " + ui.TruncatePaneText(s.exportNotice, width-4, "…") + " "
+	}
 	visible, errorText := libraryResultRows(s, height-2)
 	scroll := ui.VerticalViewport{Rows: visible, Count: s.ResultCount()}
 	var bar []string

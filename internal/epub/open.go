@@ -136,7 +136,7 @@ func (p *publication) readBook() (*book.Book, error) {
 
 	metadata := pkg.Metadata.bookMetadata()
 	b := &book.Book{
-		Title: metadata.Title, Authors: metadata.Authors, Language: firstText(pkg.Metadata.Languages),
+		Title: metadata.Title, Authors: metadata.Authors, Series: metadata.Series, SeriesNumber: metadata.SeriesNumber, Language: firstText(pkg.Metadata.Languages),
 		Resources: make(map[string]book.Resource),
 	}
 	items := make(map[string]manifestItem, len(pkg.Items))

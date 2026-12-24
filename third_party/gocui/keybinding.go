@@ -46,6 +46,9 @@ type Key termbox.Key
 // KeyBacktab is the Shift+Tab key.
 const KeyBacktab = Key(termbox.KeyBacktab)
 
+// KeyCtrlEnter is a distinct Control+Return event.
+const KeyCtrlEnter = Key(termbox.KeyCtrlEnter)
+
 // Special keys.
 const (
 	KeyF1         Key = Key(termbox.KeyF1)

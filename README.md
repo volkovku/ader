@@ -23,13 +23,20 @@ Run `./ader` without a book path to resume the last book you opened. In the read
 1. Open **File System** from **Navigation**. Browse into the folder you want to add and press `a` to register that folder. Give the library a name or leave it blank, then press `Enter`.
 2. Press `Esc` to return to the reader. Open **Library** from **Navigation**, select a registered library, and press `Enter`. Ader indexes the library when you open it. The catalog displays how many books it found.
 3. Type to search. Use `Tab` or `Shift+Tab` to switch between **All**, **Authors**, **Series**, and **Title**. You can type words in any order, leave the last word unfinished, or make a small typo and still find a match.
-4. Press `Enter` on an author or series to browse just its books. You can search within that list, and `Esc` takes you back to the results you came from. In a book list, press `Down` to move from the search box to the results. Press `Enter` on a book to open it or jump to its author or series. Press `/` to return to the search box, or `s` while the book list has focus to sort by author, series, or title.
+4. Press `Enter` on an author or series to browse just its books. You can search within that list, and `Esc` takes you back to the results you came from. In a book list, press `Down` to move from the search box to the results. Press `Enter` on a book to open **Book actions**. Choose **Open book**, **Export**, or a **Go to** action for an author or series. Press `/` to return to the search box, or `s` while the book list has focus to sort by author, series, or title.
 
 Press `Esc` from the catalog to return to the library list.
 
 Ader scans ordinary folders and their subfolders for supported books. If the library folder itself contains `.inpx` catalogs, Ader uses those instead. Keep the catalogs and their book files or archive volumes together. Ader reads FB2, EPUB, and MOBI books directly from ZIP and 7z volumes, including repacked Flibusta collections, without a separate archive tool. It shows progress while reading and indexing catalogs and warns you if it had to skip any catalogs or rows.
 
 Book results show the title, author, and series and number when available. Matches are highlighted, and long selected rows scroll sideways. When an INPX catalog provides a rating, Ader shows it with a colored face. Book lists show the total number of matches and tell you when only the first 500 are shown. An unfiltered author or series list shows all its books.
+
+## Export a library book
+
+1. Select a book in the catalog or a group. Press `Enter`, choose **Export**, then select **FB2**, **FB2.ZIP**, **EPUB** or **MOBI**. Ader converts the logical book, including text, headings, links and supported images. The exported layout depends on the destination format.
+2. In **Folders**, press `Enter` to open a highlighted folder. Press `Ctrl+Enter` or `F2` to select the current folder. Ader starts in the launch directory and remembers the last successful destination until you quit. Use `c` for the launch directory, `h` for home and `Backspace` for the parent.
+3. Edit the filename stem and metadata. Ader suggests a name from the author and title and appends the chosen format's suffix. Use `Tab`, `Enter` or Down for the next field, and `Shift+Tab` or Up for the previous one. Separate multiple authors with semicolons. FB2 requires an author and accepts integer series numbers. EPUB accepts dotted positions such as `2.10`. MOBI exports the title and authors.
+4. Press `Ctrl+Enter` or `F2` to save. For an existing file, press lowercase `y` to replace it or `n` to edit the name. Ader protects the source file or volume. Press `Esc` at any step to cancel. Saving or canceling returns to the selected book and preserves your reading history.
 
 ## Read and navigate
 

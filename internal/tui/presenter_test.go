@@ -386,9 +386,10 @@ func TestPresenterLibraryRegistrationSearchAndGroupReturn(t *testing.T) {
 	input(tui.SelectLibraryResult, 0)
 	wait(func(s tui.LibraryState) bool { return !s.Searching && s.SortOrder == "Series" })
 	input(tui.SelectLibraryResult, 0)
-	if state := p.Library(); len(state.BookActions) != 2 || state.SelectedBookAction != "Open book" {
+	if state := p.Library(); len(state.BookActions) != 3 || state.SelectedBookAction != "Open book" {
 		t.Fatalf("book actions = %+v", state)
 	}
+	input(tui.NextLibraryResult, 0)
 	input(tui.NextLibraryResult, 0)
 	if state := p.Library(); state.SelectedBookAction != "Go to Ada" {
 		t.Fatalf("highlighted book action = %+v", state)

@@ -377,9 +377,9 @@ func assertRealGUIBookMenuGeometry(t *testing.T, label string, snap realGUIBookM
 			label, snap.menuViewPresent, snap.menuFramePresent, snap.menuOpen)
 	}
 	width := min(48, snap.width)
-	height := 3
+	height := 5
 	if destinations > 0 {
-		height = min(snap.height, 4+destinations)
+		height = min(snap.height, 6+destinations)
 	}
 	x, y := (snap.width-width)/2, (snap.height-height)/2
 	wantView := [4]int{x, y, x + width - 1, y + height - 1}
@@ -648,12 +648,12 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			menuSnap.currentView, menuSnap.cursor)
 	}
 	assertRealGUIBookMenuGeometry(t, "opened menu", menuSnap, len(wantDestinations))
-	assertRealGUIBookMenuFrameCorners(t, g, loop, "opened menu", 48, 11)
-	render := waitRealGUIBookMenuRender(t, g, loop, "opened menu render", 9, func(render realGUIBookMenuRender) bool {
+	assertRealGUIBookMenuFrameCorners(t, g, loop, "opened menu", 48, 13)
+	render := waitRealGUIBookMenuRender(t, g, loop, "opened menu render", 11, func(render realGUIBookMenuRender) bool {
 		return realGUIBookMenuRowHighlighted(render, 0, "Open book")
 	})
-	if !render.ok || len(render.rows) != 9 {
-		t.Fatalf("menu render = %+v, want 9 rows", render)
+	if !render.ok || len(render.rows) != 11 {
+		t.Fatalf("menu render = %+v, want 11 rows", render)
 	}
 	if got := strings.TrimSpace(render.rows[0]); got != "Open book" {
 		t.Errorf("menu first row = %q, want Open book", got)
@@ -664,8 +664,11 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	if !realGUIBookMenuDivider(render.rows[1]) {
 		t.Errorf("menu divider row = %q, want horizontal divider directly below Open book", render.rows[1])
 	}
+	if strings.TrimSpace(render.rows[2]) != "Export" || !realGUIBookMenuDivider(render.rows[3]) {
+		t.Fatalf("export row and divider = %q", render.rows[2:4])
+	}
 	for destinationIndex, destination := range wantDestinations {
-		row := 2 + destinationIndex
+		row := 4 + destinationIndex
 		text := strings.TrimSpace(render.rows[row])
 		if destinationIndex == 5 {
 			if !strings.HasPrefix(text, "Go to Coauthor 漢字") || !strings.Contains(text, "…") ||
@@ -699,11 +702,11 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		}
 	}
 
-	checkWrap(realGUIBookMenuUp, "Up from Open book", 7, 0, "")
+	checkWrap(realGUIBookMenuUp, "Up from Open book", 8, 0, "")
 	checkWrap(realGUIBookMenuDown, "Down from the last destination", 0, 0, "")
 
 	// Walk to the long wide coauthor destination and inspect its clipped row.
-	for want := 1; want <= 6; want++ {
+	for want := 1; want <= 7; want++ {
 		writeRealGUIInput(t, master, realGUIBookMenuDown, fmt.Sprintf("menu down to %d", want))
 		selected := want
 		waitRealGUI(t, g, loop, fmt.Sprintf("menu selected %d", selected), func() bool {
@@ -714,45 +717,45 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	longSnap := realGUIUpdate(t, g, loop, "long destination snapshot", func() realGUIBookMenuSnapshot {
 		return snapshotRealGUIBookMenu(&r, g)
 	})
-	if longSnap.menuSelected != 6 || longSnap.menuTop != 0 {
-		t.Fatalf("long destination selection = selected %d top %d, want selected 6 top 0",
+	if longSnap.menuSelected != 7 || longSnap.menuTop != 0 {
+		t.Fatalf("long destination selection = selected %d top %d, want selected 7 top 0",
 			longSnap.menuSelected, longSnap.menuTop)
 	}
-	longRender := waitRealGUIBookMenuRender(t, g, loop, "long destination render", 9, func(render realGUIBookMenuRender) bool {
-		row := 2 + 5
+	longRender := waitRealGUIBookMenuRender(t, g, loop, "long destination render", 11, func(render realGUIBookMenuRender) bool {
+		row := 4 + 5
 		return row < len(render.reverse) && realGUIReverseContains(render.reverse[row], "Go to")
 	})
-	if !longRender.ok || len(longRender.rows) != 9 {
-		t.Fatalf("long destination render = %+v, want 9 rows", longRender)
+	if !longRender.ok || len(longRender.rows) != 11 {
+		t.Fatalf("long destination render = %+v, want 11 rows", longRender)
 	}
-	longRow := strings.TrimSpace(longRender.rows[2+5])
+	longRow := strings.TrimSpace(longRender.rows[4+5])
 	if !strings.HasPrefix(longRow, "Go to Coauthor 漢字") || !strings.Contains(longRow, "…") ||
-		strings.Contains(longRow, coauthorName) || !realGUIReverseContains(longRender.reverse[2+5], "Go to") {
+		strings.Contains(longRow, coauthorName) || !realGUIReverseContains(longRender.reverse[4+5], "Go to") {
 		t.Errorf("highlighted long destination row = %q runs=%q, want clipped selected Go to row",
-			longRow, longRender.reverse[2+5])
+			longRow, longRender.reverse[4+5])
 	}
-	assertRealGUIBookMenuFrameCorners(t, g, loop, "long destination clipped", 48, 11)
+	assertRealGUIBookMenuFrameCorners(t, g, loop, "long destination clipped", 48, 13)
 
 	// Down reaches the last destination.
 	writeRealGUIInput(t, master, realGUIBookMenuDown, "menu down to last")
 	waitRealGUI(t, g, loop, "menu selected last", func() bool {
 		s := r.libraryScreen
-		return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Selected == len(wantDestinations)
+		return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Selected == len(wantDestinations)+1
 	})
 	lastSnap := realGUIUpdate(t, g, loop, "last destination snapshot", func() realGUIBookMenuSnapshot {
 		return snapshotRealGUIBookMenu(&r, g)
 	})
-	if lastSnap.menuSelected != len(wantDestinations) || lastSnap.menuTop != 0 {
+	if lastSnap.menuSelected != len(wantDestinations)+1 || lastSnap.menuTop != 0 {
 		t.Fatalf("last destination selected=%d top=%d, want %d and 0",
-			lastSnap.menuSelected, lastSnap.menuTop, len(wantDestinations))
+			lastSnap.menuSelected, lastSnap.menuTop, len(wantDestinations)+1)
 	}
-	lastRender := waitRealGUIBookMenuRender(t, g, loop, "last destination render", 9, func(render realGUIBookMenuRender) bool {
-		return realGUIBookMenuRowHighlighted(render, 2+6, "Go to "+seriesName)
+	lastRender := waitRealGUIBookMenuRender(t, g, loop, "last destination render", 11, func(render realGUIBookMenuRender) bool {
+		return realGUIBookMenuRowHighlighted(render, 4+6, "Go to "+seriesName)
 	})
-	if got := strings.TrimSpace(lastRender.rows[2+6]); got != "Go to "+seriesName ||
-		!realGUIReverseContains(lastRender.reverse[2+6], "Go to "+seriesName) {
+	if got := strings.TrimSpace(lastRender.rows[4+6]); got != "Go to "+seriesName ||
+		!realGUIReverseContains(lastRender.reverse[4+6], "Go to "+seriesName) {
 		t.Errorf("last destination row = %q runs=%q, want highlighted %q",
-			got, lastRender.reverse[2+6], "Go to "+seriesName)
+			got, lastRender.reverse[4+6], "Go to "+seriesName)
 	}
 
 	// Shrinking preserves Open book above the divider while scrolling the
@@ -763,7 +766,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			return false
 		}
 		s := r.libraryScreen
-		if s == nil || s.BookMenu == nil || s.BookMenu.Selection.Top != 1 {
+		if s == nil || s.BookMenu == nil || s.BookMenu.Selection.Top != 3 {
 			return false
 		}
 		x0, y0, x1, y1, err := g.ViewPosition(LibraryBookMenuPane)
@@ -778,9 +781,9 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	if !strings.HasSuffix(smallSnap.menuFrameBuffer, "↑╯") {
 		t.Fatalf("scrolled menu frame = %q, want up arrow", smallSnap.menuFrameBuffer)
 	}
-	if smallSnap.menuSelected != len(wantDestinations) || smallSnap.menuTop != 1 {
-		t.Fatalf("small menu selection = selected %d top %d, want selected %d top 1",
-			smallSnap.menuSelected, smallSnap.menuTop, len(wantDestinations))
+	if smallSnap.menuSelected != len(wantDestinations)+1 || smallSnap.menuTop != 3 {
+		t.Fatalf("small menu selection = selected %d top %d, want selected %d top 3",
+			smallSnap.menuSelected, smallSnap.menuTop, len(wantDestinations)+1)
 	}
 	assertRealGUIBookMenuGeometry(t, "small scrolled menu", smallSnap, len(wantDestinations))
 	assertRealGUIBookMenuFrameCorners(t, g, loop, "small scrolled menu", 48, 10)
@@ -796,8 +799,8 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	if !realGUIBookMenuDivider(smallRender.rows[1]) {
 		t.Errorf("scrolled menu divider row = %q, want divider below Open book", smallRender.rows[1])
 	}
-	if got := strings.TrimSpace(smallRender.rows[2]); got != "Go to Two Author" {
-		t.Errorf("scrolled first destination row = %q, want second metadata destination", got)
+	if got := strings.TrimSpace(smallRender.rows[4]); got != "Go to Four Author" {
+		t.Errorf("scrolled first destination row = %q, want fourth metadata destination", got)
 	}
 	if got := strings.TrimSpace(smallRender.rows[7]); got != "Go to "+seriesName ||
 		!realGUIReverseContains(smallRender.reverse[7], "Go to "+seriesName) {
@@ -805,30 +808,30 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 			got, smallRender.reverse[7], "Go to "+seriesName)
 	}
 	checkWrap(realGUIBookMenuDown, "Down wraps to Open book", 0, 0, "↓")
-	checkWrap(realGUIBookMenuUp, "Up wraps to the last destination", 7, 1, "↑")
+	checkWrap(realGUIBookMenuUp, "Up wraps to the last destination", 8, 3, "↑")
 
 	setRealGUITerminalSize(t, 12, 7)
 	waitRealGUI(t, g, loop, "minimum Book actions viewport", func() bool {
 		w, h := g.Size()
 		return w == 12 && h == 7 && r.libraryScreen != nil && r.libraryScreen.BookMenu != nil &&
-			r.libraryScreen.BookMenu.Selection.Top == 4
+			r.libraryScreen.BookMenu.Selection.Top == 6
 	})
 	frame := realGUIUpdate(t, g, loop, "minimum Book actions frame", func() realGUIBookMenuFrameSample {
 		return sampleRealGUIBookMenuFrame(g, 7)
 	})
 	if !frame.top.ok || !frame.bottom.ok || realGUICellsText(frame.top.cells) != "╭[Book acti╮" ||
-		realGUICellsText(frame.bottom.cells) != "╰Enter Sel↑╯" {
+		realGUICellsText(frame.bottom.cells) != "╰Enter Esc↑╯" {
 		t.Errorf("minimum Book actions frame top=%q bottom=%q", realGUICellsText(frame.top.cells), realGUICellsText(frame.bottom.cells))
 	}
 	checkWrap(realGUIBookMenuDown, "minimum Down wraps", 0, 0, "↓")
 	compact := waitRealGUIBookMenuRender(t, g, loop, "minimum Book actions rows", 5, func(render realGUIBookMenuRender) bool {
 		return realGUIBookMenuRowHighlighted(render, 0, "Open book")
 	})
-	wantCompact := []string{" Open book", " ────────", " Go to On…", " Go to Tw…", " Go to Th…"}
+	wantCompact := []string{" Open book", " ────────", " Export", " ────────", " Go to On…"}
 	if compact.columns != 10 || !slices.Equal(compact.rows, wantCompact) {
-		t.Errorf("minimum Book actions rows = %q, want fixed Open book and divider followed by three destinations", compact.rows)
+		t.Errorf("minimum Book actions rows = %q, want fixed actions, two dividers and one destination", compact.rows)
 	}
-	checkWrap(realGUIBookMenuUp, "minimum Up wraps", 7, 4, "↑")
+	checkWrap(realGUIBookMenuUp, "minimum Up wraps", 8, 6, "↑")
 
 	// Restoring height clamps the destination origin back to zero.
 	setRealGUITerminalSize(t, 80, 24)
@@ -838,21 +841,21 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		}
 		s := r.libraryScreen
 		return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Top == 0 &&
-			s.BookMenu.Selection.Selected == len(wantDestinations)
+			s.BookMenu.Selection.Selected == len(wantDestinations)+1
 	})
-	restoredRender := waitRealGUIBookMenuRender(t, g, loop, "restored menu render", 9, func(render realGUIBookMenuRender) bool {
-		return realGUIBookMenuRowHighlighted(render, 8, "Go to "+seriesName)
+	restoredRender := waitRealGUIBookMenuRender(t, g, loop, "restored menu render", 11, func(render realGUIBookMenuRender) bool {
+		return realGUIBookMenuRowHighlighted(render, 10, "Go to "+seriesName)
 	})
-	if !restoredRender.ok || len(restoredRender.rows) != 9 {
-		t.Fatalf("restored menu render = %+v, want 9 rows", restoredRender)
+	if !restoredRender.ok || len(restoredRender.rows) != 11 {
+		t.Fatalf("restored menu render = %+v, want 11 rows", restoredRender)
 	}
-	if got := strings.TrimSpace(restoredRender.rows[2]); got != "Go to One Author" {
+	if got := strings.TrimSpace(restoredRender.rows[4]); got != "Go to One Author" {
 		t.Errorf("restored first destination row = %q, want origin reset to first", got)
 	}
-	if got := strings.TrimSpace(restoredRender.rows[8]); got != "Go to "+seriesName ||
-		!realGUIReverseContains(restoredRender.reverse[8], "Go to "+seriesName) {
+	if got := strings.TrimSpace(restoredRender.rows[10]); got != "Go to "+seriesName ||
+		!realGUIReverseContains(restoredRender.reverse[10], "Go to "+seriesName) {
 		t.Errorf("restored selected row = %q runs=%q, want highlighted %q",
-			got, restoredRender.reverse[8], "Go to "+seriesName)
+			got, restoredRender.reverse[10], "Go to "+seriesName)
 	}
 
 	// Typing, shortcuts, sort/search shortcuts and tabs must not reach the
@@ -1105,12 +1108,12 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	}
 
 	// First trip: select the long wide coauthor destination.
-	runTrip(t, "coauthor", coauthorName, library.BookScopeAuthor, 6, "Author:", true, false, "author")
+	runTrip(t, "coauthor", coauthorName, library.BookScopeAuthor, 7, "Author:", true, false, "author")
 	// Second trip: select the series destination.
-	runTrip(t, "series", seriesName, library.BookScopeSeries, 7, "Series:", false, true, "series")
+	runTrip(t, "series", seriesName, library.BookScopeSeries, 8, "Series:", false, true, "series")
 
-	// Open-only menu: select the metadata-less result and verify height 3 with
-	// no divider.
+	// Select the metadata-less result and verify height 5 with
+	// one divider.
 	writeRealGUIInput(t, master, realGUIBookMenuDown, "select plain book")
 	waitRealGUI(t, g, loop, "plain book selected", func() bool {
 		s := r.libraryScreen
@@ -1126,21 +1129,21 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		len(plainSnap.menuDestinations) != 0 {
 		t.Fatalf("plain book menu = %+v, want Open book only for %v", plainSnap, plainEntry.ID)
 	}
-	assertRealGUIBookMenuGeometry(t, "open-only menu", plainSnap, 0)
-	assertRealGUIBookMenuFrameCorners(t, g, loop, "open-only menu", 48, 3)
-	plainRender := waitRealGUIBookMenuRender(t, g, loop, "plain menu render", 1, func(render realGUIBookMenuRender) bool {
+	assertRealGUIBookMenuGeometry(t, "no destinations menu", plainSnap, 0)
+	assertRealGUIBookMenuFrameCorners(t, g, loop, "no destinations menu", 48, 5)
+	plainRender := waitRealGUIBookMenuRender(t, g, loop, "plain menu render", 3, func(render realGUIBookMenuRender) bool {
 		return realGUIBookMenuRowHighlighted(render, 0, "Open book")
 	})
-	if !plainRender.ok || len(plainRender.rows) != 1 {
-		t.Fatalf("open-only menu render = %+v, want one row and no divider", plainRender)
+	if !plainRender.ok || len(plainRender.rows) != 3 {
+		t.Fatalf("no destinations menu render = %+v, want two actions and one divider", plainRender)
 	}
 	if got := strings.TrimSpace(plainRender.rows[0]); got != "Open book" ||
 		!realGUIReverseContains(plainRender.reverse[0], "Open book") {
-		t.Errorf("open-only menu row = %q runs=%q, want highlighted Open book",
+		t.Errorf("no destinations menu row = %q runs=%q, want highlighted Open book",
 			got, plainRender.reverse[0])
 	}
-	checkWrap(realGUIBookMenuUp, "open-only Up", 0, 0, "")
-	checkWrap(realGUIBookMenuDown, "open-only Down", 0, 0, "")
+	checkWrap(realGUIBookMenuUp, "no destinations Up", 1, 0, "")
+	checkWrap(realGUIBookMenuDown, "no destinations Down", 0, 0, "")
 	writeRealGUIInput(t, master, realGUIBookMenuEnter, "attempt to load plain book")
 	waitRealGUI(t, g, loop, "failed open keeps menu focused with diagnostic", func() bool {
 		s := r.libraryScreen

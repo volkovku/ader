@@ -10,6 +10,7 @@ import (
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/chapters"
+	"ader/internal/tui/exportui"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/libraryui/registration"
@@ -86,6 +87,9 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			return bookdialog.NewView(&r.opener, route.Name, screen)
 		case libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name):
 			return libraryui.LibrarySearchView{Presenter: route.Presenter.(*LibrarySearchPresenter), View: screen}
+		case route.Name == exportui.Pane:
+			screen.clear = func() error { return ui.DeleteDialogPane(g, exportui.Pane) }
+			return exportui.ExportView{View: screen, Presenter: route.Presenter.(*exportui.ExportPresenter)}
 		case route.Name == LibrarySortPane:
 			return libraryui.LibrarySortView{View: screen}
 		case route.Name == LibraryBookMenuPane:
@@ -153,6 +157,11 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		return err
 	}
 	if err := r.bindLibraryAdd(g); err != nil {
+		return err
+	}
+	if err := (exportui.ExportView{}).Bind(r.routeBinder(g, exportui.Pane), func(g *gocui.Gui, action LibraryAction) error {
+		return r.LibraryInput(action, 0)
+	}); err != nil {
 		return err
 	}
 	if err := r.bindLibraryScreen(g); err != nil {
@@ -278,6 +287,11 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 	}
 	if err := r.drawLibrarySort(g, theme); err != nil {
 		return err
+	}
+	if top := r.stack.Top(); top != nil && top.Name == exportui.Pane {
+		if err := top.View.(exportui.ExportView).Draw(g, theme); err != nil {
+			return err
+		}
 	}
 	if managed {
 		notice, err := r.drawCopyNotice(g, w, h)

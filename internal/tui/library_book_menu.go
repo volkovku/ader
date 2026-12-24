@@ -21,6 +21,9 @@ func (r *terminalView) finishLibraryBookMenu(g *gocui.Gui, apply bool) error {
 	if r.libraryScreen == nil {
 		return r.clearOpenedLibrary(g)
 	}
+	if r.exportPresenter() != nil {
+		return DeleteDialogPane(g, LibraryBookMenuPane)
+	}
 	if s.BookMenu != nil {
 		return r.drawLibraryBookMenu(g, r.activeTheme())
 	}

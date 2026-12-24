@@ -78,6 +78,9 @@ const (
 // KeyBacktab represents Shift+Tab.
 const KeyBacktab Key = 0x100
 
+// KeyCtrlEnter is a distinct Control+Return event when supported by the terminal.
+const KeyCtrlEnter Key = 0x101
+
 const (
 	KeyCtrlTilde      Key = 0x00
 	KeyCtrl2          Key = 0x00

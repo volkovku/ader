@@ -6,9 +6,10 @@ import (
 	"ader/internal/tui/libraryui/registration"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/ui"
+	"errors"
 	"fmt"
 	"github.com/jroimartin/gocui"
-	"github.com/mattn/go-runewidth"
+	"os"
 	"strings"
 )
 
@@ -23,12 +24,14 @@ type LibraryBookMenuPresenter struct {
 	OpenErr error
 	screenLifecycle
 	EntryID      library.EntryID
+	entry        library.Entry
+	source       LibraryScreenSource
 	Destinations []LibraryBookDestination
 	ui.Menu
 }
 
 func NewLibraryBookMenu(entry library.Entry) *LibraryBookMenuPresenter {
-	menu := &LibraryBookMenuPresenter{EntryID: entry.ID}
+	menu := &LibraryBookMenuPresenter{EntryID: entry.ID, entry: entry}
 	seen := make(map[string]bool)
 	for _, author := range entry.Metadata.Authors {
 		name := strings.Join(strings.Fields(author), " ")
@@ -52,10 +55,10 @@ func NewLibraryBookMenu(entry library.Entry) *LibraryBookMenuPresenter {
 			Scope: library.BookScopeSeries,
 		})
 	}
-	menu.Fixed = 1
-	menu.Items = append(menu.Items, ui.MenuItem{Label: menu.ActionLabel(0)})
+	menu.Fixed = 2
+	menu.Items = append(menu.Items, ui.MenuItem{Label: menu.ActionLabel(0)}, ui.MenuItem{Label: menu.ActionLabel(1)})
 	for i := range menu.Destinations {
-		label := registration.LibraryDisplayText(bookdialog.DisplayOpenText(menu.ActionLabel(i + 1)))
+		label := registration.LibraryDisplayText(bookdialog.DisplayOpenText(menu.ActionLabel(i + 2)))
 		menu.Items = append(menu.Items, ui.MenuItem{Label: label})
 	}
 	return menu
@@ -65,8 +68,11 @@ func (m *LibraryBookMenuPresenter) ActionLabel(index int) string {
 	if index == 0 {
 		return "Open book"
 	}
-	if index > 0 && index <= len(m.Destinations) {
-		return "Go to " + m.Destinations[index-1].Name
+	if index == 1 {
+		return "Export"
+	}
+	if index >= 2 && index < 2+len(m.Destinations) {
+		return "Go to " + m.Destinations[index-2].Name
 	}
 	return ""
 }
@@ -95,28 +101,40 @@ func (v LibraryBookMenuView) Draw(g *gocui.Gui, theme ui.Theme, s *LibrarySearch
 		return nil
 	}
 	width := min(48, w)
-	height := 3
+	height := 5
 	if len(menu.Destinations) > 0 {
-		height = min(h, 4+len(menu.Destinations))
+		height = min(h, 6+len(menu.Destinations))
 	}
+	title := "[Book actions]"
 	diagnostic := ""
 	if menu.OpenErr != nil {
 		diagnostic = bookdialog.DisplayOpenText(menu.OpenErr.Error())
-		width = min(w, max(width, min(88, runewidth.StringWidth(diagnostic)+3)))
-		height = min(h, height+1)
+		if height == h && len(menu.Destinations) > 0 {
+			title = "[Open err]"
+			if errors.Is(menu.OpenErr, os.ErrNotExist) {
+				title = "[Missing]"
+			}
+			diagnostic = ""
+		}
+		if diagnostic != "" {
+			height = min(h, height+1)
+		}
 	}
 	x, y := (w-width)/2, (h-height)/2
 	columns, rows := width-2, height-2
 	if diagnostic != "" {
 		rows--
 	}
-	layout := ui.MenuLayout{Left: 1}
+	layout := ui.MenuLayout{Left: 1, DividerAfter: 1, DividerPadding: 1}
 	if len(menu.Destinations) > 0 {
-		layout.DividerAfter = 1
-		layout.DividerPadding = 1
+		layout.SecondDividerAfter = 2
 	}
-	viewport := menu.Fit(max(0, rows-2))
-	view, err := ui.DialogPane(g, LibraryBookMenuPane, "[Book actions]", viewport.Footer(" Enter Select  Esc Cancel ", columns),
+	viewport := menu.Fit(max(0, rows-4))
+	footer := " Enter Select  Esc Cancel "
+	if columns < 26 {
+		footer = "Enter Esc"
+	}
+	view, err := ui.DialogPane(g, LibraryBookMenuPane, title, viewport.Footer(footer, columns),
 		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
 		return err

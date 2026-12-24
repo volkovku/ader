@@ -52,11 +52,12 @@ func newDecoder(input io.Reader) *xml.Decoder {
 func decode(input io.Reader) (*book.Book, error) {
 	d := newDecoder(input)
 	var doc struct {
-		XMLName  xml.Name `xml:"FictionBook"`
-		Title    string   `xml:"description>title-info>book-title"`
-		Authors  []author `xml:"description>title-info>author"`
-		Language string   `xml:"description>title-info>lang"`
-		Cover    struct {
+		XMLName   xml.Name   `xml:"FictionBook"`
+		Title     string     `xml:"description>title-info>book-title"`
+		Authors   []author   `xml:"description>title-info>author"`
+		Sequences []sequence `xml:"description>title-info>sequence"`
+		Language  string     `xml:"description>title-info>lang"`
+		Cover     struct {
 			Href string `xml:"href,attr"`
 		} `xml:"description>title-info>coverpage>image"`
 		Bodies   []body `xml:"body"`
@@ -92,6 +93,14 @@ func decode(input io.Reader) (*book.Book, error) {
 	}
 	b := &book.Book{Title: strings.TrimSpace(doc.Title), Language: strings.TrimSpace(doc.Language), CoverID: strings.TrimPrefix(doc.Cover.Href, "#")}
 	b.Authors = authorNames(doc.Authors)
+	var metadata book.Metadata
+	for _, seq := range doc.Sequences {
+		seq.apply(&metadata)
+		if metadata.SeriesNumber != nil {
+			break
+		}
+	}
+	b.Series, b.SeriesNumber = metadata.Series, metadata.SeriesNumber
 	for i, blocks := range doc.Bodies {
 		if i > 0 {
 			for j := range blocks {

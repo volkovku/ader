@@ -152,7 +152,7 @@ func TestTC01_LibraryBookMenuDestinations(t *testing.T) {
 				t.Fatalf("destinations = %+v, want %+v", got.Destinations, tc.want)
 			}
 			if len(tc.want) == 0 && got.Selection != (OpenList{}) {
-				t.Errorf("open-only selection = %+v, want zero so Open book is the sole item", got.Selection)
+				t.Errorf("open-only selection = %+v, want Open book initially selected", got.Selection)
 			}
 		})
 	}
@@ -906,7 +906,7 @@ func TestTC04_LibraryBookMenuNestedGroupReturn(t *testing.T) {
 				t.Fatalf("destination %d = %+v, want %q scope %d",
 					tc.destIndex, menu.Destinations[tc.destIndex-1], tc.destName, tc.scope)
 			}
-			menu.Selection = OpenList{Selected: tc.destIndex, Top: 0}
+			menu.Selection = OpenList{Selected: tc.destIndex + 1, Top: 0}
 			if err := terminalForTest(&r).finishLibraryBookMenu(nil, true); err != nil {
 				t.Fatalf("activate destination: %v", err)
 			}

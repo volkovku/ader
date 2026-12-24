@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"ader/internal/book"
+	"ader/internal/bookexport"
 	"ader/internal/bookfile"
 	"ader/internal/history"
 	"ader/internal/library"
@@ -31,6 +33,9 @@ type AppPresenter struct {
 	stack                          navigation.Stack
 	routeView                      func(*navigation.Route) navigation.View
 	bookPath, workingDir, startDir string
+	lastExportDir                  string
+	exporters                      []bookexport.Exporter
+	exportWrites                   sync.WaitGroup
 	bookLabel, version             string
 
 	narration          narration
@@ -56,6 +61,8 @@ type AppPresenter struct {
 
 // StartupOptions describes how the reader starts.
 type StartupOptions struct {
+	// Exporters optionally supplies the library export formats in menu order.
+	Exporters                  []bookexport.Exporter
 	Path, WorkingDir, StartDir string
 	Resume                     bool
 	Engine                     piper.Engine
@@ -95,7 +102,7 @@ func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
 		options.OpenBrowser = openDefaultBrowser
 	}
 	r := &AppPresenter{Reader: Reader{Spread: true},
-		workingDir: options.WorkingDir, startDir: options.StartDir,
+		workingDir: options.WorkingDir, startDir: options.StartDir, exporters: options.Exporters,
 		version:    buildVersion(),
 		themeIndex: ThemeIndexForID(startup.ThemeID),
 		opener:     bookDialog{BookFilesPresenter: BookFilesPresenter{ShowFilename: startup.ShowFilename}},
@@ -122,6 +129,7 @@ func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
 func (r *AppPresenter) Close() {
 	r.cancelBrowserTranslation()
 	r.stack.Close()
+	r.exportWrites.Wait()
 	r.events.mu.Lock()
 	r.events.closed, r.events.pending, r.events.wake = true, nil, nil
 	r.events.mu.Unlock()

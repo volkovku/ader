@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"ader/internal/library"
+	"ader/internal/tui/exportui"
 	"ader/internal/tui/libraryui"
 )
 
@@ -28,6 +29,46 @@ func (r *AppPresenter) post(event func()) {
 	}
 }
 
+type ExportState = exportui.State
+
+// Export reports the current library export interaction.
+func (r *AppPresenter) Export() ExportState {
+	if p := r.exportPresenter(); p != nil {
+		return p.State()
+	}
+	return ExportState{}
+}
+
+func (r *AppPresenter) exportPresenter() *exportui.ExportPresenter {
+	if top := r.stack.Top(); top != nil && top.Name == exportui.Pane {
+		return top.Presenter.(*exportui.ExportPresenter)
+	}
+	return nil
+}
+
+func (r *AppPresenter) runExportWrite(write func()) {
+	r.exportWrites.Add(1)
+	go func() {
+		defer r.exportWrites.Done()
+		write()
+	}()
+}
+
+func (r *AppPresenter) beginExport(entry library.Entry, source libraryui.LibraryScreenSource) {
+	origin := r.libraryScreen
+	start := r.lastExportDir
+	if start == "" {
+		start = r.workingDir
+	}
+	p := exportui.New(r.exporters, entry, source, r.workingDir, start, r.post, r.runExportWrite, func() {
+		r.popRoute(exportui.Pane)
+	}, func(directory, filename string) {
+		r.lastExportDir = directory
+		origin.ShowExportNotice(filename, r.post)
+	})
+	r.pushRoute(exportui.Pane, p)
+}
+
 type LibraryAction = libraryui.LibraryAction
 type LibraryState = libraryui.LibraryState
 
@@ -46,6 +87,14 @@ const (
 	LibrarySearchShortcut      = libraryui.LibrarySearchShortcut
 	LibrarySortShortcut        = libraryui.LibrarySortShortcut
 	ReindexLibrary             = libraryui.ReindexLibrary
+	SaveLibraryExport          = libraryui.SaveLibraryExport
+	ExportLeft                 = libraryui.ExportLeft
+	ExportRight                = libraryui.ExportRight
+	ExportStart                = libraryui.ExportStart
+	ExportEnd                  = libraryui.ExportEnd
+	ExportDelete               = libraryui.ExportDelete
+	ExportReplace              = libraryui.ExportReplace
+	ExportEdit                 = libraryui.ExportEdit
 )
 
 func (r *AppPresenter) Library() LibraryState {
@@ -62,6 +111,10 @@ func (r *AppPresenter) LibraryInput(action LibraryAction, character rune) error 
 }
 
 func (r *AppPresenter) libraryInput(action LibraryAction, character rune, enqueue func(func())) error {
+	if p := r.exportPresenter(); p != nil {
+		p.Input(action, character, r.Height)
+		return nil
+	}
 	d := &r.opener
 	switch action {
 	case RegisterLibrary:

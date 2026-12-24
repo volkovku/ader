@@ -29,6 +29,7 @@ type FilePickerView[T any] struct {
 	Title     string
 	Empty     string
 	ExtraHint string
+	Footer    string
 	// Label returns a file label and an optional fixed suffix.
 	Label func(entry Entry[T]) (string, string)
 }
@@ -72,6 +73,9 @@ func (v FilePickerView[T]) Draw(g *gocui.Gui, theme ui.Theme) error {
 }
 
 func (v FilePickerView[T]) footer(width int) string {
+	if v.Footer != "" {
+		return v.Footer
+	}
 	navigation := " Enter Open  c Launch dir  h Home  Esc Close "
 	if v.ExtraHint != "" {
 		navigation += " " + v.ExtraHint + " "

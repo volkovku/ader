@@ -16,6 +16,15 @@ func parseSpecialKey(event *Event, seq []byte) (length int, partial bool) {
 		return 0, true
 	}
 
+	for _, key := range []string{"[13;5u", "[27;5;13~"} {
+		if len(seq) >= len(key) && string(seq[:len(key)]) == key {
+			return modifiedKeyEvent(event, KeyCtrlEnter, 0, len(key))
+		}
+		if len(seq) < len(key) && string(seq) == key[:len(seq)] {
+			return 0, true
+		}
+	}
+
 	// rxvt uses lowercase CSI for Shift arrows and lowercase SS3 for Ctrl arrows.
 	if code := seq[1]; code >= 'a' && code <= 'd' {
 		mod := ModShift
@@ -26,6 +35,10 @@ func parseSpecialKey(event *Event, seq []byte) (length int, partial bool) {
 	}
 	if seq[0] == 'O' {
 		return parseApplicationKeypad(event, seq[1])
+	}
+
+	if key := letterKey(seq[1]); key != 0 {
+		return modifiedKeyEvent(event, key, 0, 2)
 	}
 
 	index, code := 1, 0

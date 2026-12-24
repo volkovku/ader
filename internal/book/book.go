@@ -20,13 +20,15 @@ type Metadata struct {
 // Book contains the content in reading order. Importers assign book-wide IDs
 // so that links can cross source document boundaries.
 type Book struct {
-	Title     string
-	Authors   []string
-	Language  string
-	Contents  []Block
-	TOC       []TOCEntry
-	Resources map[string]Resource
-	CoverID   string // Optional key in Resources.
+	Title        string
+	Authors      []string
+	Series       string
+	SeriesNumber *SeriesNumber
+	Language     string
+	Contents     []Block
+	TOC          []TOCEntry
+	Resources    map[string]Resource
+	CoverID      string // Optional key in Resources.
 }
 
 // TOCEntry points to the ID of a block or inline element.

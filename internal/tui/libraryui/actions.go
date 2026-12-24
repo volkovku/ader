@@ -26,6 +26,19 @@ const (
 	LibrarySearchShortcut
 	LibrarySortShortcut
 	ReindexLibrary
+	SaveLibraryExport
+	ExportNextPage
+	ExportPreviousPage
+	ExportParent
+	ExportLaunch
+	ExportHome
+	ExportLeft
+	ExportRight
+	ExportStart
+	ExportEnd
+	ExportDelete
+	ExportReplace
+	ExportEdit
 )
 
 // LibraryState describes the active index, query, result list, and menus.
@@ -76,7 +89,7 @@ func (s *LibrarySearchPresenter) State() LibraryState {
 		state.SelectedSortOrder = LibrarySortOptions[s.SortMenu.SelectionIndex()]
 	}
 	if menu := s.BookMenu; menu != nil {
-		for index := 0; index <= len(menu.Destinations); index++ {
+		for index := 0; index < len(menu.Items); index++ {
 			state.BookActions = append(state.BookActions, menu.ActionLabel(index))
 		}
 		state.SelectedBookAction = menu.ActionLabel(menu.Selection.Selected)
@@ -177,6 +190,7 @@ func (s *LibrarySearchPresenter) SelectResult(enqueue func(func())) {
 	if entry, ok := s.SelectedBook(); ok {
 		s.StopResultScroll()
 		s.BookMenu = NewLibraryBookMenu(entry)
+		s.BookMenu.source = s.Source
 		if s.catalog != nil && s.catalog.navigation.PushBookMenu != nil {
 			s.catalog.navigation.PushBookMenu(s.BookMenu)
 		}
@@ -194,7 +208,13 @@ func (s *LibrarySearchPresenter) ConfirmBookMenu(enqueue func(func()), read func
 		return err
 	}
 	s.CloseBookMenu()
-	index := selected - 1
+	if selected == 1 {
+		if s.catalog != nil && s.catalog.navigation.Export != nil {
+			s.catalog.navigation.Export(menu.entry, menu.source)
+		}
+		return nil
+	}
+	index := selected - 2
 	if index >= 0 && index < len(menu.Destinations) {
 		destination := menu.Destinations[index]
 		s.EnterGroup(destination.Name, destination.Scope, enqueue)

@@ -27,6 +27,7 @@ type Navigation struct {
 	PopGroup     func(*LibrarySearchPresenter)
 	PushSort     func(*LibrarySortPresenter)
 	PushBookMenu func(*LibraryBookMenuPresenter)
+	Export       func(library.Entry, LibraryScreenSource)
 	PopMenu      func(string)
 }
 
@@ -105,6 +106,10 @@ func (s *LibrarySearchPresenter) Suspend() {
 	}
 }
 func (s *LibrarySearchPresenter) Exit() {
+	if s.exportTimer != nil {
+		s.exportTimer.Stop()
+		s.exportTimer = nil
+	}
 	s.Suspend()
 	s.CancelSearch()
 	if s.parent != nil {

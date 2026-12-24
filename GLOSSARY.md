@@ -72,7 +72,9 @@ _Avoid using “General” for the All tab._
 
 **Author group** and **series group** — All books sharing an author or series key after case and whitespace normalization. A group opens with its full book list. Typing searches book metadata within that fixed membership. An author and a series with the same name are separate groups.
 
-**Book actions** — The menu for a selected library book. `Open book` reads its content. Each `Go to <name>` action opens one of the book's author or series groups. Leaving a group restores its originating list and query.
+**Book actions** — The menu for a selected library book. `Open book` reads its content. `Export` opens the format menu. Each `Go to <name>` action opens one of the book's author or series groups. Leaving a group restores its originating list and query.
+
+**Book export** — A conversion from the selected library entry to FB2, FB2.ZIP, EPUB or classic MOBI. The **export document** combines a logical book with editable bibliographic metadata. The **export draft** holds the destination filename and the fields supported by the selected format. The **source location** identifies the actual file or volume used for the conversion.
 
 **Search token** — A word unit drawn from consecutive Unicode letters, marks, and numbers. Search folds case and Russian `ё` to `е`. Exact group lookup uses its own name normalization and preserves the `ё` distinction.
 

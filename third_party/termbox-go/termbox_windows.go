@@ -774,7 +774,9 @@ func key_event_record_to_event(r *key_event_record) (Event, bool) {
 				e.Key = KeyBacktab
 			}
 		case vk_enter:
-			if ctrlpressed {
+			if ctrlpressed && r.control_key_state&(shift_pressed|left_alt_pressed|right_alt_pressed) == 0 {
+				e.Key = KeyCtrlEnter
+			} else if ctrlpressed {
 				e.Key = KeyCtrlJ
 			} else {
 				e.Key = KeyEnter

@@ -85,6 +85,8 @@ func (loading *LibraryLoading) IndexProgress() library.IndexProgress {
 }
 
 type LibrarySearchPresenter struct {
+	exportNotice   string
+	exportTimer    *time.Timer
 	catalog        *catalogSession
 	parent         *LibrarySearchPresenter
 	active         bool
@@ -107,6 +109,23 @@ type LibrarySearchPresenter struct {
 	SortMenu       *LibrarySortPresenter
 	BookMenu       *LibraryBookMenuPresenter
 	ResultScroll   *LibraryResultScroll
+}
+
+func (s *LibrarySearchPresenter) ShowExportNotice(filename string, post func(func())) {
+	if s.exportTimer != nil {
+		s.exportTimer.Stop()
+	}
+	s.exportNotice = "Saved " + filename
+	var timer *time.Timer
+	timer = time.AfterFunc(3*time.Second, func() {
+		post(func() {
+			if s.exportTimer == timer {
+				s.exportNotice = ""
+				s.exportTimer = nil
+			}
+		})
+	})
+	s.exportTimer = timer
 }
 
 func (s *LibrarySearchPresenter) StartIndex(reindex func(context.Context, func(library.IndexProgress)) error, enqueue func(func())) {

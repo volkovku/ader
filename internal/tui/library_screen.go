@@ -2,6 +2,7 @@ package tui
 
 import (
 	"ader/internal/library"
+	"ader/internal/tui/exportui"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
 	"errors"
@@ -69,6 +70,7 @@ func (r *AppPresenter) enterLibraryScreen(s *LibrarySearchPresenter) {
 		PushSort:     func(menu *libraryui.LibrarySortPresenter) { r.pushRoute(LibrarySortPane, menu) },
 		PushBookMenu: func(menu *libraryui.LibraryBookMenuPresenter) { r.pushRoute(LibraryBookMenuPane, menu) },
 		PopMenu:      r.popRoute,
+		Export:       r.beginExport,
 	})
 	r.libraryScreen = s
 	r.pushRoute(s.RouteName(), s)
@@ -96,7 +98,7 @@ func (r *AppPresenter) dismissLibraryScreen() {
 	r.libraryScreen = nil
 	r.stack.PopWhile(func(route *navigation.Route) bool {
 		return libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name) ||
-			route.Name == LibrarySortPane || route.Name == LibraryBookMenuPane
+			route.Name == LibrarySortPane || route.Name == LibraryBookMenuPane || route.Name == exportui.Pane
 	})
 }
 
@@ -287,6 +289,12 @@ func (r *terminalView) drawLibraryScreen(g *gocui.Gui, theme Theme) error {
 	})
 	if route != nil && route.View != nil {
 		view = route.View.(libraryui.LibrarySearchView)
+	}
+	if r.exportPresenter() != nil {
+		background := *r.libraryScreen
+		background.ResultScroll = nil
+		view.Presenter = &background
+		return view.Draw(g, theme, &background, r.editLibraryScreen)
 	}
 	return view.Draw(g, theme, r.libraryScreen, r.editLibraryScreen)
 }

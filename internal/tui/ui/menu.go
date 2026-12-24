@@ -44,20 +44,22 @@ func (m *Menu) Fit(rows int) VerticalViewport {
 }
 
 type MenuLayout struct {
-	Left, Right    int
-	DividerAfter   int
-	DividerPadding int
-	DividerColor   gocui.Attribute
+	Left, Right                      int
+	DividerAfter, SecondDividerAfter int
+	DividerPadding                   int
+	DividerColor                     gocui.Attribute
 }
 
 func (m *Menu) Draw(view *gocui.View, layout MenuLayout, viewport VerticalViewport, focus gocui.Attribute) {
 	columns, _ := view.Size()
-	divider := layout.DividerAfter
-	if divider > 0 && divider == m.Fixed {
-		divider += viewport.Top
+	isDivider := func(index, after int) bool {
+		if after > 0 && after == m.Fixed {
+			after += viewport.Top
+		}
+		return index > 0 && index == after
 	}
 	draw := func(index int) {
-		if index > 0 && index == divider {
+		if isDivider(index, layout.DividerAfter) || isDivider(index, layout.SecondDividerAfter) {
 			rule := "─"
 			if PaneTextWidth(rule) > 1 {
 				rule = "-"
