@@ -15,6 +15,7 @@ import (
 	"ader/internal/tts"
 	"ader/internal/tui/navigationmenu"
 	"github.com/jroimartin/gocui"
+	"github.com/nsf/termbox-go"
 )
 
 func TestNavigationMenuRealGUI(t *testing.T) {
@@ -25,7 +26,7 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 		}
 		gui := startChapterModalGUI(t, r)
 		waitRealGUI(t, gui.g, gui.loop, "reader focus", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
-		checkSelection := func(label, selected string, width, height int) {
+		checkSelection := func(label, selected string, width int) {
 			t.Helper()
 			waitRealGUI(t, gui.g, gui.loop, label, func() bool {
 				g := gui.g
@@ -34,20 +35,21 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 				}
 				x0, y0, x1, y1, err := g.ViewPosition(navigationmenu.Pane + "-frame")
 				w, h := g.Size()
+				height := min(h, 9)
 				if x0+1 != (w-width)/2 || y0+1 != (h-height)/2 || x1-x0-1 != width || y1-y0-1 != height || err != nil {
 					return false
 				}
-				highlight := strings.TrimSpace(chapterModalReverseText(sampleChapterPane(g, navigationmenu.Pane)))
-				return strings.HasPrefix(highlight, selected+" ")
+				highlight := chapterModalReverseText(sampleChapterPane(g, navigationmenu.Pane))
+				return len(highlight) == width-2 && strings.HasPrefix(strings.TrimSpace(highlight), selected+" ")
 			})
 		}
 		checkWrap := func(first string) {
 			t.Helper()
-			checkSelection("first available item is selected", first, 28, 9)
+			checkSelection("first available item is selected", first, 28)
 			gui.send(t, chapterModalUp, "wrap from the first item to Exit")
-			checkSelection("Up selects Exit", "Exit", 28, 9)
+			checkSelection("Up selects Exit", "Exit", 28)
 			gui.send(t, chapterModalDown, "wrap from Exit to the first item")
-			checkSelection("Down selects the first available item", first, 28, 9)
+			checkSelection("Down selects the first available item", first, 28)
 		}
 		checkExit := func(keys string) {
 			t.Helper()
@@ -65,8 +67,8 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 			gui.send(t, chapterModalEsc, "open Navigation without a book")
 			checkWrap("Recent books")
 			gui.send(t, "c", "ignore the unavailable Chapters shortcut")
-			checkSelection("unavailable Chapters cannot be selected", "Recent books", 28, 9)
-			checkExit(strings.Repeat(chapterModalDown, 3) + chapterModalEnter)
+			checkSelection("unavailable Chapters cannot be selected", "Recent books", 28)
+			checkExit(strings.Repeat(chapterModalDown, 4) + chapterModalEnter)
 			return
 		}
 		before := gui.snapshot(t, r, saves, "before opening Navigation")
@@ -75,28 +77,73 @@ func TestNavigationMenuRealGUI(t *testing.T) {
 		gui.send(t, chapterModalEsc, "Escape ends selection")
 		waitRealGUI(t, gui.g, gui.loop, "reader owns focus after first Escape", func() bool { return !gui.g.Cursor && chapterCurrentViewName(gui.g) == readerRoute })
 		gui.send(t, chapterModalEsc+chapterModalDown+"jl", "Escape opens Navigation and queued input reaches it")
-		checkSelection("queued Down selects Recent books", "Recent books", 28, 9)
+		checkSelection("queued Down selects Recent books", "Recent books", 28)
 		paintedRows := realGUIUpdate(t, gui.g, gui.loop, "sample the painted Navigation rows", func() []string {
+			x0, y0, x1, _, err := gui.g.ViewPosition(navigationmenu.Pane)
+			if err != nil {
+				t.Error(err)
+				return nil
+			}
+			width, _ := termbox.Size()
+			cells := termbox.CellBuffer()
+			theme := r.activeTheme()
+			for i, key := range "crfLtq" {
+				row := (y0 + 1 + i) * width
+				if key == 'q' {
+					row += width
+				}
+				label, shortcut := cells[row+x0+2], cells[row+x1-2]
+				wantLabel, wantShortcut := termbox.Attribute(theme.FooterText), termbox.Attribute(theme.FocusColor)
+				if key == 'r' {
+					wantLabel |= termbox.AttrReverse
+					wantShortcut = wantLabel
+					for _, cell := range cells[row+x0+1 : row+x1] {
+						if cell.Fg != wantLabel || cell.Bg != termbox.Attribute(theme.FooterBackground) {
+							t.Errorf("selected menu row has inconsistent colors at %q: fg=%v bg=%v", cell.Ch, cell.Fg, cell.Bg)
+						}
+					}
+				}
+				if label.Fg != wantLabel || shortcut.Ch != key || shortcut.Fg != wantShortcut {
+					t.Errorf("menu row %c colors = %v, %v, want %v, %v", key, label.Fg, shortcut.Fg, wantLabel, wantShortcut)
+				}
+			}
 			rows, _ := chapterPaneCellRows(gui.g, navigationmenu.Pane)
 			for i, row := range rows {
 				rows[i] = strings.TrimSpace(row)
 			}
 			return rows
 		})
-		wantRows := []string{"", "Chapters               c", "Recent books           r", "File System            f", "Library                L", "Exit                   q", ""}
+		wantRows := []string{"Chapters               c", "Recent books           r", "File System            f", "Library                L", "Themes                 t", strings.Repeat("─", 26), "Exit                   q"}
 		if !slices.Equal(paintedRows, wantRows) {
 			t.Fatalf("painted Navigation menu rows = %q, want %q", paintedRows, wantRows)
 		}
-		resizeChapterModalTerminal(t, gui, 16, 7, "Navigation at minimum geometry", navigationmenu.Pane)
-		checkSelection("minimum geometry preserves selection", "Recent books", 16, 7)
+		gui.send(t, chapterModalDown+chapterModalDown, "move to Library")
+		checkSelection("Library is selected", "Library", 28)
+		gui.send(t, chapterModalDown, "move to Themes")
+		checkSelection("Themes follows Library", "Themes", 28)
+		gui.send(t, chapterModalDown, "move past the separator")
+		checkSelection("Down selects Exit directly", "Exit", 28)
+		gui.send(t, chapterModalUp, "move back past the separator")
+		checkSelection("Up selects Themes directly", "Themes", 28)
+		gui.send(t, chapterModalEnter, "open Themes from the selected item")
+		waitRealGUI(t, gui.g, gui.loop, "Themes replaces Navigation", func() bool {
+			return chapterCurrentViewName(gui.g) == ThemePickerPane && r.Themes().Open &&
+				!chapterViewPresent(gui.g, navigationmenu.Pane) && !chapterViewPresent(gui.g, navigationmenu.Pane+"-frame")
+		})
+		gui.send(t, chapterModalEsc+"o"+chapterModalDown, "close Themes and reopen Navigation")
+		checkSelection("Recent books is selected", "Recent books", 28)
+		resizeChapterModalTerminal(t, gui, 16, 9, "Navigation at minimum width", navigationmenu.Pane)
+		checkSelection("minimum width preserves selection", "Recent books", 16)
+		resizeChapterModalTerminal(t, gui, 16, 8, "Navigation at minimum geometry", navigationmenu.Pane)
+		checkSelection("minimum geometry preserves selection", "Recent books", 16)
 		compact := realGUIUpdate(t, gui.g, gui.loop, "minimum-width shortcuts", func() []string {
 			rows, _ := chapterPaneCellRows(gui.g, navigationmenu.Pane)
 			return rows
 		})
-		if !slices.Equal(compact, []string{"Chapters     c", "Recent books r", "File System  f", "Library      L", "Exit         q"}) {
+		if !slices.Equal(compact, []string{"Chapters     c", "Recent books r", "File System  f", "Library      L", "Themes       t", "Exit         q"}) {
 			t.Fatalf("minimum-width menu = %q", compact)
 		}
-		resizeChapterModalTerminal(t, gui, 15, 7, "undersized Navigation closes", readerRoute)
+		resizeChapterModalTerminal(t, gui, 16, 7, "undersized Navigation closes", readerRoute)
 		resizeChapterModalTerminal(t, gui, 80, 24, "restore reader geometry", readerRoute)
 		after := gui.snapshot(t, r, saves, "after resize")
 		if after.position != before.position || after.currentPage != before.currentPage || after.saves != nil {
@@ -124,7 +171,7 @@ func TestNavigationShortcutsRealGUI(t *testing.T) {
 		waitRealGUI(t, gui.g, gui.loop, "reader focus", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
 		for _, prefix := range []string{"", "o"} {
 			for _, shortcut := range []struct{ key, title string }{
-				{"c", "Chapters"}, {"r", "Recent books"}, {"f", "File System"}, {"L", "Library"},
+				{"c", "Chapters"}, {"r", "Recent books"}, {"f", "File System"}, {"L", "Library"}, {"t", "Themes"},
 			} {
 				keys := prefix + shortcut.key
 				gui.send(t, keys, "open "+shortcut.title)
@@ -134,6 +181,9 @@ func TestNavigationShortcutsRealGUI(t *testing.T) {
 					}
 					if shortcut.key == "c" {
 						return chapterCurrentViewName(gui.g) == ChapterPane && r.Chapters().Open
+					}
+					if shortcut.key == "t" {
+						return chapterCurrentViewName(gui.g) == ThemePickerPane && r.Themes().Open
 					}
 					return chapterCurrentViewName(gui.g) == OpenView && r.Books().Title == shortcut.title
 				})
@@ -186,7 +236,7 @@ func TestNavigationMenuStopsNarrationRealGUI(t *testing.T) {
 			if key == chapterModalEsc {
 				gui.send(t, " ", "pause playback")
 				gui.waitSnapshot(t, r, saves, "paused playback", func(s chapterModalSnapshot) bool { return s.narrationPaused })
-				resizeChapterModalTerminal(t, gui, 15, 7, "reader too narrow for Navigation", readerRoute)
+				resizeChapterModalTerminal(t, gui, 15, 8, "reader too narrow for Navigation", readerRoute)
 				gui.send(t, key, "try to open Navigation when it cannot fit")
 				if ctx.Err() != nil {
 					t.Fatal("an unsuccessful shortcut canceled playback")

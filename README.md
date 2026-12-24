@@ -13,7 +13,7 @@ go build -o ader ./cmd/ader
 ./ader path/to/book.epub
 ```
 
-Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Recent books**, **File System**, **Library**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
+Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Recent books**, **File System**, **Library**, **Themes**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
 
 ## Add and search a library
 

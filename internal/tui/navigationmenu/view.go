@@ -18,6 +18,7 @@ var entries = [...]struct {
 	RecentBooks: {"Recent books", 'r'},
 	FileSystem:  {"File System", 'f'},
 	Library:     {"Library", 'L'},
+	Themes:      {"Themes", 't'},
 	Exit:        {"Exit", 'q'},
 }
 
@@ -31,7 +32,7 @@ func (v NavigationMenuView) Draw(g *gocui.Gui, theme ui.Theme) error {
 	if !Fits(w, h) {
 		return nil
 	}
-	width, height := min(w, 28), min(h, 9)
+	width, height := min(w, 28), min(h, MinHeight+1)
 	view, err := ui.DialogPane(g, Pane, "", v.Presenter.message, (w-width)/2, (h-height)/2,
 		width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
@@ -41,18 +42,25 @@ func (v NavigationMenuView) Draw(g *gocui.Gui, theme ui.Theme) error {
 	left := min(1, width-MinWidth)
 	right := min(1, width-MinWidth-left)
 	rowWidth := width - 2 - left - right
-	if height == 9 {
-		fmt.Fprintln(view, " ")
-	}
 	for i, entry := range entries {
-		row := entry.label + strings.Repeat(" ", rowWidth-len(entry.label)-1) + string(entry.shortcut)
 		item := Destination(i)
+		if item == Exit && height > MinHeight {
+			rule := "─"
+			if ui.PaneTextWidth(rule) > 1 {
+				rule = "-"
+			}
+			fmt.Fprintln(view, ui.AnsiText(strings.Repeat(rule, width-2), theme.FocusColor))
+		}
+		label := strings.Repeat(" ", left) + entry.label + strings.Repeat(" ", rowWidth-len(entry.label)-1)
+		row := label + string(entry.shortcut) + strings.Repeat(" ", right)
 		if item < v.Presenter.first {
 			row = ui.AnsiText(row, view.FgColor|gocui.AttrItalic)
 		} else if item == v.Presenter.selected {
 			row = ui.AnsiText(row, view.FgColor|gocui.AttrReverse)
+		} else {
+			row = label + ui.AnsiText(string(entry.shortcut), theme.FocusColor)
 		}
-		fmt.Fprintln(view, strings.Repeat(" ", left)+row)
+		fmt.Fprintln(view, row)
 	}
 	return nil
 }
@@ -71,8 +79,8 @@ func (v NavigationMenuView) Clear(g *gocui.Gui) error { return ui.DeleteDialogPa
 func BindShortcuts(bind ui.Bind, pane string, open func(*gocui.Gui, Destination) error) error {
 	for i, entry := range entries {
 		destination := Destination(i)
-		// The reader handles q separately so it can also leave text selection.
-		if destination == Exit && pane == "" {
+		// The reader handles t and q separately during text selection.
+		if pane == "" && (destination == Themes || destination == Exit) {
 			continue
 		}
 		if err := bind(pane, entry.shortcut, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {

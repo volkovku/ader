@@ -50,11 +50,14 @@ func (r *AppPresenter) openDestination(destination navigationmenu.Destination, w
 		return
 	}
 	minWidth, minHeight := BookDialogMinWidth, BookDialogMinHeight
-	if destination == navigationmenu.Chapters {
+	switch destination {
+	case navigationmenu.Chapters:
 		if !r.Loaded {
 			return
 		}
 		minWidth, minHeight = ChapterDialogMinWidth, ChapterDialogMinHeight
+	case navigationmenu.Themes:
+		minWidth, minHeight = ThemePickerMinWidth, ThemePickerMinHeight
 	}
 	if width < minWidth || height < minHeight {
 		if menu != nil {
@@ -67,12 +70,16 @@ func (r *AppPresenter) openDestination(destination navigationmenu.Destination, w
 	} else {
 		r.narration.Stop()
 	}
-	if destination == navigationmenu.Chapters {
+	switch destination {
+	case navigationmenu.Chapters:
 		r.beginChapters()
-		return
+	case navigationmenu.Themes:
+		r.Width, r.Height = width, height
+		r.ThemePicker(ShowThemes)
+	default:
+		dialogs := [...]BookDialogKind{RecentBooksDialog, FileSystemDialog, LibraryDialog}
+		r.beginBookDialog(dialogs[destination-navigationmenu.RecentBooks])
 	}
-	dialogs := [...]BookDialogKind{RecentBooksDialog, FileSystemDialog, LibraryDialog}
-	r.beginBookDialog(dialogs[destination-navigationmenu.RecentBooks])
 }
 
 func (r *terminalView) openNavigation(g *gocui.Gui, view *gocui.View) error {

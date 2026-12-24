@@ -43,7 +43,7 @@ One [navigation stack](internal/tui/navigation/stack.go) owns the active route. 
 
 An active View installs its bindings and takes focus. Deactivation removes its bindings. The handoff happens within the transition, so the next key in the same terminal event batch reaches the newly active route.
 
-The reader opens the navigation menu with `o` or `Esc`. The reader and menu share the destination shortcuts `c`, `r`, `f`, and `L`. The application presenter stops narration when the menu or a direct destination opens and removes the menu before opening the selected destination. Chapters, Recent books, File System, and Library are separate child routes of the reader.
+The reader opens the navigation menu with `o` or `Esc`. The reader and menu share the destination shortcuts `c`, `r`, `f`, `L`, and `t`. The application presenter stops narration when the menu or a direct book destination opens and removes the menu before opening the selected destination. Chapters, Recent books, File System, Library, and Themes are separate child routes of the reader.
 
 `Esc` restores the parent route’s interaction state and focus. From Library, a catalog opens as a child route, and the catalog can open an author or series group. Closing the group restores the catalog query, selection, vertical scroll, and focus. Closing the catalog restores the selected library and list scroll. Switching catalog tabs preserves each tab’s state at the same stack level.
 

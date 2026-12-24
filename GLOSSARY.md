@@ -14,7 +14,7 @@ Ader is a terminal book reader. It opens FB2 and EPUB books, searches local libr
 
 **Table of contents** — The ordered hierarchy of labels and targets inside a logical book. EPUB targets come from publication navigation when it resolves, with headings as a fallback.
 
-**Navigation** — The reader’s menu for Chapters, Recent books, File System, Library, and Exit. It closes when a destination opens.
+**Navigation** — The reader’s menu for Chapters, Recent books, File System, Library, Themes, and Exit. It closes when a destination opens.
 
 **Recent books** — The dialog that lists each previously opened book once, most recently opened first, with its saved reading progress.
 

@@ -3,7 +3,7 @@ package navigationmenu
 const (
 	Pane      = "navigation-menu"
 	MinWidth  = 16
-	MinHeight = 7
+	MinHeight = len(entries) + 2
 )
 
 type Destination uint8
@@ -13,6 +13,7 @@ const (
 	RecentBooks
 	FileSystem
 	Library
+	Themes
 	Exit
 )
 
