@@ -239,12 +239,13 @@ func bookmarkHelpLayout(searching bool, width int) HelpContentLayout {
 		"↑ / ↓        Select bookmark",
 		"PgUp / PgDn  Move by a page",
 		"Enter        Jump to passage",
-		"d / Delete   Remove bookmark",
+		"d / Delete   Ask to delete bookmark",
+		"             y Delete  n / Esc Cancel",
 		"/            Search passages",
 		"n / N        Next / previous match",
 		"Esc          Close bookmarks",
 	}}
-	compact := []string{"↑↓ Sel", "PgUp ↑", "PgDn ↓", "↵ Jump", "d Del", "Delete", "/ Find", "n Next", "N Prev", "Esc Close"}
+	compact := []string{"↑↓ Sel", "PgUp ↑", "PgDn ↓", "↵ Jump", "d Ask", "Delete", "y Del", "n/Esc Cancel", "/ Find", "n Next", "N Prev", "Esc Close"}
 	if searching {
 		layout.Title = "Bookmark search"
 		layout.Keys = []string{"Enter        Search pattern", "Backspace    Delete character", "Esc          Close bookmarks"}

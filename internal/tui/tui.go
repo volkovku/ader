@@ -90,7 +90,17 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			menu.View = screen
 			return menu
 		case route.Name == bookmarks.Pane:
-			view := &bookmarks.BookmarkView{View: screen}
+			view := &bookmarks.BookmarkView{}
+			screen.clear = func() error {
+				if r.bookmarkModal != nil {
+					return nil
+				}
+				return view.Clear(g)
+			}
+			view.View = screen
+			return view
+		case route.Name == bookmarks.DeletePane:
+			view := bookmarks.BookmarkDeleteView{Presenter: route.Presenter.(*bookmarks.BookmarkDeletePresenter)}
 			screen.clear = func() error { return view.Clear(g) }
 			view.View = screen
 			return view

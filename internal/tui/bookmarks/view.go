@@ -24,7 +24,7 @@ func (v BookmarkView) Rows(width, height, count int, padding ui.Padding) int {
 	return rows
 }
 
-func (v *BookmarkView) Draw(g *gocui.Gui, theme ui.Theme, d *BookmarkPresenter) error {
+func (v *BookmarkView) Draw(g *gocui.Gui, theme ui.Theme, d *BookmarkPresenter, active bool) error {
 	if d == nil {
 		return nil
 	}
@@ -32,16 +32,21 @@ func (v *BookmarkView) Draw(g *gocui.Gui, theme ui.Theme, d *BookmarkPresenter) 
 	width, height := min(w, 88), min(h, max(8, h*3/4))
 	x, y := (w-width)/2, (h-height)/2
 	rows, previewHeight, padding := ui.PassageListLayout(width, height, len(d.Entries), theme.ChapterListPadding)
-	d.Fit(len(d.Entries), rows)
-	viewport := ui.VerticalViewport{Rows: rows, Top: d.Top, Count: len(d.Entries)}
+	// Fit a copy while covered, keeping the editor attached to the live list.
+	list := d.OpenList
+	list.Fit(len(d.Entries), rows)
+	viewport := ui.VerticalViewport{Rows: rows, Top: list.Top, Count: len(d.Entries)}
 	bar := append(make([]string, padding.Top), viewport.Scrollbar()...)
-	view, err := ui.InsetDialogPane(g, Pane, "[Bookmarks]", " Enter - Jump │ d / Delete - Remove │ / Search │ Esc - Close ",
+	view, err := ui.InsetDialogPane(g, Pane, "[Bookmarks]", " Enter - Jump │ d / Delete - Ask to delete │ / Search │ Esc - Close ",
 		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor, 0, bar)
 	if err != nil {
 		return err
 	}
-	if _, err := g.SetCurrentView(Pane); err != nil {
-		return err
+	if active {
+		d.OpenList = list
+		if _, err := g.SetCurrentView(Pane); err != nil {
+			return err
+		}
 	}
 	view.Editable = true
 	view.Editor = gocui.EditorFunc(func(_ *gocui.View, key gocui.Key, ch rune, _ gocui.Modifier) {
@@ -54,7 +59,7 @@ func (v *BookmarkView) Draw(g *gocui.Gui, theme ui.Theme, d *BookmarkPresenter) 
 	if d.Searching {
 		prompt = "/" + d.Query
 	}
-	ui.DrawPassageList(view, viewport, padding, d.Selected, "No bookmarks", prompt, func(i, width int) string {
+	ui.DrawPassageList(view, viewport, padding, list.Selected, "No bookmarks", prompt, func(i, width int) string {
 		return listLine(d.Entries[i], width)
 	})
 	if previewHeight == 0 {
@@ -65,7 +70,7 @@ func (v *BookmarkView) Draw(g *gocui.Gui, theme ui.Theme, d *BookmarkPresenter) 
 	if err != nil {
 		return err
 	}
-	v.drawPreview(preview, d.Entries[d.Selected].Text, theme)
+	v.drawPreview(preview, d.Entries[list.Selected].Text, theme)
 	return nil
 }
 

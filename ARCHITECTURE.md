@@ -74,6 +74,8 @@ The history session records one add or delete event per operation. An add replac
 
 The Bookmarks presenter owns list selection and query state. Its view shares list geometry and drawing with Chapters. The application presenter connects the current session to the reader’s normal jump path. Help suspends the list and restores its focus on return.
 
+The deletion question is a child route of Bookmarks. Its presenter holds the selected source range and passage label. Its view takes focus and binds lowercase `y` to confirm and lowercase `n` or `Esc` to cancel. The list fits a copy of its viewport behind the question. On return, the list editor still targets the live presenter, so a queued search can start immediately. The application presenter resolves the captured range against the current book and removes the highlight and list entry only after the session records the deletion. A failed write returns to the list with a retry message.
+
 ## State, background work, and errors
 
 Suspending a screen preserves the state needed to return to it. Background search and playback follow the lifetime of the Presenter that owns them. Deliver worker completions on the UI event loop. Guard against stale completions and cancel or detach route-owned work on permanent exit. A search or sort result can update its owning suspended tab without changing the active route.

@@ -1,5 +1,7 @@
 package tui
 
+import "ader/internal/tui/bookmarks"
+
 // ThemePicker applies a theme picker action.
 func (r *AppPresenter) ThemePicker(action ThemeAction) {
 	if r.navigationMenu() != nil || r.HelpOpen || r.narration.Modal() || r.Selecting() || r.translationModal != nil {
@@ -45,6 +47,9 @@ func (r *AppPresenter) HelpInput(action HelpAction) {
 }
 
 func (r *AppPresenter) helpInput(action HelpAction, enqueue func(func())) {
+	if top := r.stack.Top(); top != nil && top.Name == bookmarks.DeletePane {
+		return
+	}
 	if r.navigationMenu() != nil || r.narration.Modal() || r.translationModal != nil {
 		return
 	}

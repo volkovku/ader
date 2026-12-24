@@ -85,7 +85,7 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
-	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, translation.TranslationPane, navigationmenu.Pane)
+	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, translation.TranslationPane, navigationmenu.Pane, bookmarks.DeletePane)
 	for _, route := range quitRoutes {
 		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
 			return err
@@ -164,6 +164,8 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 		return r.stack.Top().View.(navigationmenu.NavigationMenuView).Focus(g, theme)
 	case bookmarks.Pane:
 		return r.drawBookmarks(g, theme)
+	case bookmarks.DeletePane:
+		return r.stack.Top().View.(bookmarks.BookmarkDeleteView).Draw(g, theme)
 	case ChapterPane:
 		return r.drawChapterDialog(g, theme)
 	case translation.TranslationPane:

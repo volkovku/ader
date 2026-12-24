@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"slices"
+
 	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/navigation"
+	"ader/internal/tui/reader"
 
 	"github.com/jroimartin/gocui"
 )
@@ -47,29 +50,45 @@ func (r *AppPresenter) dismissBookmarks() {
 	r.bookmarkModal = nil
 	r.HelpOpen = false
 	r.stack.PopWhile(func(route *navigation.Route) bool {
-		return route.Name == HelpPane || route.Name == bookmarks.Pane
+		return route.Name == HelpPane || route.Name == bookmarks.Pane || route.Name == bookmarks.DeletePane
 	})
 }
 
 func (r *terminalView) bindBookmarks(g *gocui.Gui) error {
 	view := bookmarks.BookmarkView{}
-	return view.Bind(r.routeBinder(g, bookmarks.Pane), func(g *gocui.Gui, action bookmarks.Action) error {
-		d := r.bookmarkModal
+	rows := func(g *gocui.Gui) int {
 		w, h := g.Size()
-		_ = r.BookmarkInput(action, view.Rows(w, h, len(d.Entries), r.activeTheme().ChapterListPadding))
+		return view.Rows(w, h, len(r.bookmarkModal.Entries), r.activeTheme().ChapterListPadding)
+	}
+	if err := view.Bind(r.routeBinder(g, bookmarks.Pane), func(g *gocui.Gui, action bookmarks.Action) error {
+		_ = r.BookmarkInput(action, rows(g))
+		return nil
+	}); err != nil {
+		return err
+	}
+	return (bookmarks.BookmarkDeleteView{}).Bind(r.routeBinder(g, bookmarks.DeletePane), func(g *gocui.Gui, action bookmarks.DeleteAction) error {
+		_ = r.BookmarkDeleteInput(action, rows(g))
 		return nil
 	})
 }
 
 func (r *terminalView) drawBookmarks(g *gocui.Gui, theme Theme) error {
 	route := r.stack.Find(func(route *navigation.Route) bool { return route.Name == bookmarks.Pane })
-	return route.View.(*bookmarks.BookmarkView).Draw(g, theme, r.bookmarkModal)
+	list := route.View.(*bookmarks.BookmarkView)
+	top := r.stack.Top()
+	if err := list.Draw(g, theme, r.bookmarkModal, top.Name == bookmarks.Pane); err != nil {
+		return err
+	}
+	if top.Name == bookmarks.DeletePane {
+		return top.View.(bookmarks.BookmarkDeleteView).Draw(g, theme)
+	}
+	return nil
 }
 
 // BookmarkInput handles a dialog action and reports a failed journal update.
 func (r *AppPresenter) BookmarkInput(action bookmarks.Action, rows int) error {
 	d := r.bookmarkModal
-	if d == nil || r.HelpOpen {
+	if d == nil || r.stack.Top() == nil || r.stack.Top().Name != bookmarks.Pane {
 		return nil
 	}
 	if action == bookmarks.Close {
@@ -89,14 +108,39 @@ func (r *AppPresenter) BookmarkInput(action bookmarks.Action, rows int) error {
 		}
 		r.dismissBookmarks()
 	case bookmarks.Remove, bookmarks.RemoveCharacter:
-		if err := r.session.DeleteBookmark(entry.Range); err != nil {
-			d.Message = "Could not remove bookmark · d Retry"
-			return err
-		}
-		r.Reader.DeleteBookmark(entry.Range)
-		d.RemoveSelected(rows)
+		r.pushRoute(bookmarks.DeletePane, &bookmarks.BookmarkDeletePresenter{Range: entry.Range, Label: entry.Label})
 	default:
 		d.Input(action, 0, rows)
 	}
+	return nil
+}
+
+// BookmarkDeleteInput answers the pending question and reports a failed journal update.
+func (r *AppPresenter) BookmarkDeleteInput(action bookmarks.DeleteAction, rows int) error {
+	top := r.stack.Top()
+	if top == nil || top.Name != bookmarks.DeletePane {
+		return nil
+	}
+	mark := top.Presenter.(*bookmarks.BookmarkDeletePresenter).Range
+	r.stack.Pop()
+	d := r.bookmarkModal
+	if action != bookmarks.ConfirmDelete {
+		d.Fit(len(d.Entries), rows)
+		return nil
+	}
+	d.Entries = r.BookmarkPassages()
+	index := slices.IndexFunc(d.Entries, func(entry reader.BookmarkPassage) bool { return entry.Range == mark })
+	if index < 0 {
+		d.Fit(len(d.Entries), rows)
+		return nil
+	}
+	d.Selected = index
+	if err := r.session.DeleteBookmark(mark); err != nil {
+		d.Fit(len(d.Entries), rows)
+		d.Message = "Could not remove bookmark · d Retry"
+		return err
+	}
+	r.Reader.DeleteBookmark(mark)
+	d.RemoveSelected(rows)
 	return nil
 }

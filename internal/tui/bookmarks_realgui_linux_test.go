@@ -177,7 +177,7 @@ func TestBookmarksNavigationRealGUI(t *testing.T) {
 		if !empty {
 			t.Fatal("oB did not replace Navigation with empty Bookmarks")
 		}
-		gui.send(t, chapterModalEnter+"dq"+chapterModalEsc+"v}b", "ignore empty actions and save a passage")
+		gui.send(t, chapterModalEnter+"dy\x1b[3~yq"+chapterModalEsc+"v}b", "ignore empty actions and save a passage")
 		if got := realGUIUpdate(t, gui.g, gui.loop, "forward selection", r.Selection); got != (SelectionState{Active: true, Page: 1, Column: 12}) {
 			t.Fatalf("after forward save = %+v", got)
 		}
@@ -203,23 +203,7 @@ func TestBookmarksNavigationRealGUI(t *testing.T) {
 func TestBookmarkSearchRealGUI(t *testing.T) {
 	runChapterModalCases(t, "^TestBookmarkSearchRealGUI$", func(t *testing.T) {
 		word := strings.Repeat("界", 37)
-		r := newBrowserTranslationReader(t, StartupOptions{}, "one", "two", "three", "four", "five", word+" hidden", "seven", word+"XD", "nine")
-		r.Resize(80, 24)
-		for i := 8; i >= 0; i-- {
-			if err := r.SetReadingPage(1, history.Position{}); err != nil {
-				t.Fatal(err)
-			}
-			r.SelectionInput(StartSelection, false)
-			for j := 0; j <= i; j++ {
-				r.SelectionInput(SelectionParagraphEnd, false)
-			}
-			r.SelectionInput(SelectionParagraphStart, false)
-			r.SelectionInput(SelectionParagraphEnd, true)
-			if !r.BookmarkSelection() {
-				t.Fatalf("save paragraph %d", i)
-			}
-			r.SelectionInput(EndSelection, false)
-		}
+		r := bookmarkedParagraphs(t, "one", "two", "three", "four", "five", word+" hidden", "seven", word+"XD", "nine")
 		gui := startChapterModalGUI(t, r)
 		waitRealGUI(t, gui.g, gui.loop, "reader", func() bool { return chapterCurrentViewName(gui.g) == "status" })
 		selected := func() string {
@@ -252,6 +236,32 @@ func TestBookmarkSearchRealGUI(t *testing.T) {
 		})
 		gui.send(t, "/e"+chapterModalEnter+"Nn", "repeat and wrap")
 		waitRealGUI(t, gui.g, gui.loop, "last passage", func() bool { return strings.HasPrefix(selected(), "nine") })
+		gui.send(t, "d", "ask over the search result")
+		waitRealGUI(t, gui.g, gui.loop, "question in focus", func() bool { return chapterCurrentViewName(gui.g) == bookmarks.DeletePane })
+		gui.send(t, chapterModalEnter+"YN?qdd\x1b[3~"+chapterModalUp+chapterModalPgUp+"/two"+chapterModalEnter, "ignore other commands")
+		stillAsking := realGUIUpdate(t, gui.g, gui.loop, "exclusive input", func() bool {
+			return chapterCurrentViewName(gui.g) == bookmarks.DeletePane && strings.HasPrefix(selected(), "nine") &&
+				!chapterViewPresent(gui.g, HelpPane) && len(r.BookmarkPassages()) == 9
+		})
+		if !stillAsking {
+			t.Fatal("an unsupported command changed the question or list")
+		}
+		gui.send(t, "nn", "cancel and immediately repeat the search")
+		got := realGUIUpdate(t, gui.g, gui.loop, "wrapped search", selected)
+		if !strings.HasPrefix(got, "one") {
+			t.Fatalf("selection after cancellation and repeat = %q", got)
+		}
+		gui.send(t, "dny", "ask, cancel and ignore stale answer")
+		gui.send(t, "d", "open a second question")
+		waitRealGUI(t, gui.g, gui.loop, "question on first mark", func() bool {
+			return chapterCurrentViewName(gui.g) == bookmarks.DeletePane && len(r.BookmarkPassages()) == 9
+		})
+		gui.send(t, "n/two"+chapterModalEnter+"dyy", "cancel, search and delete only the match")
+		waitRealGUI(t, gui.g, gui.loop, "one deletion", func() bool {
+			return strings.HasPrefix(selected(), "three") && len(r.BookmarkPassages()) == 8
+		})
+		gui.send(t, "/nine"+chapterModalEnter, "return to last passage")
+		waitRealGUI(t, gui.g, gui.loop, "last passage again", func() bool { return strings.HasPrefix(selected(), "nine") })
 		resizeChapterModalTerminal(t, gui, 8, 7, "minimum size", bookmarks.Pane)
 		gui.send(t, chapterModalPgUp+chapterModalPgUp, "two single-row pages")
 		waitRealGUI(t, gui.g, gui.loop, "minimum geometry", func() bool {
@@ -268,6 +278,133 @@ func TestBookmarkSearchRealGUI(t *testing.T) {
 	})
 }
 
+func bookmarkedParagraphs(t *testing.T, paragraphs ...string) *AppPresenter {
+	t.Helper()
+	r := newBrowserTranslationReader(t, StartupOptions{}, paragraphs...)
+	r.Resize(80, 24)
+	for i := len(paragraphs) - 1; i >= 0; i-- {
+		if err := r.SetReadingPage(1, history.Position{}); err != nil {
+			t.Fatal(err)
+		}
+		r.SelectionInput(StartSelection, false)
+		for j := 0; j <= i; j++ {
+			r.SelectionInput(SelectionParagraphEnd, false)
+		}
+		r.SelectionInput(SelectionParagraphStart, false)
+		r.SelectionInput(SelectionParagraphEnd, true)
+		if !r.BookmarkSelection() {
+			t.Fatalf("save paragraph %d", i)
+		}
+		r.SelectionInput(EndSelection, false)
+	}
+	return r
+}
+
+func TestBookmarkDeleteResizeRealGUI(t *testing.T) {
+	runChapterModalCases(t, "^TestBookmarkDeleteResizeRealGUI$", func(t *testing.T) {
+		wide := "A" + strings.Repeat("界", 24)
+		r := bookmarkedParagraphs(t, "one", "two", "three", "four", wide+"e\u0301 tail", "six", "two", "eight", "nine")
+		gui := startChapterModalGUI(t, r)
+		waitRealGUI(t, gui.g, gui.loop, "reader", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		gui.send(t, "B"+chapterModalPgDn+chapterModalDown, "scroll to the long passage")
+		list := func() string {
+			return realGUIFrameText(gui.g, bookmarks.Pane+"-frame") + realGUIFrameText(gui.g, bookmarks.Pane)
+		}
+		before := realGUIUpdate(t, gui.g, gui.loop, "scroll position", list)
+		if !strings.Contains(before, "four") || !strings.Contains(before, "six") {
+			t.Fatalf("scrolled list = %q", before)
+		}
+		gui.send(t, "d", "ask over the scrolled list")
+		waitRealGUI(t, gui.g, gui.loop, "full question", func() bool {
+			return chapterCurrentViewName(gui.g) == bookmarks.DeletePane && !gui.g.Cursor
+		})
+		cells := paintedCells(t, gui)
+		if cells[3*80].Fg == termbox.Attribute(r.PageTheme.FocusColor) || cells[9*80+13].Fg != termbox.Attribute(r.PageTheme.FocusColor) {
+			t.Fatal("dialog and backdrop colors")
+		}
+		if cells[12*80+12].Ch != ' ' || cells[12*80+13].Ch != '│' {
+			t.Fatal("wide preview character crosses the question border")
+		}
+		check := func(w, h int, want ...string) {
+			t.Helper()
+			cells := paintedCells(t, gui)
+			for y, line := range want {
+				offset := ((h-len(want))/2+y)*w + (w-len([]rune(line)))/2
+				var got strings.Builder
+				for _, c := range cells[offset : offset+len([]rune(line))] {
+					got.WriteRune(c.Ch)
+				}
+				if got.String() != line {
+					t.Fatalf("%dx%d row %d = %q, want %q", w, h, y, got.String(), line)
+				}
+			}
+		}
+		check(80, 24, "╭[Delete bookmark?]"+strings.Repeat("─", 34)+"╮",
+			"│"+strings.Repeat(" ", 52)+"│", "│ A"+strings.Repeat("界 ", 24)+"… │",
+			"│"+strings.Repeat(" ", 52)+"│", "╰ y Delete  n / Esc Cancel "+strings.Repeat("─", 26)+"╯")
+		resizeChapterModalTerminal(t, gui, 17, 7, "question in the body", bookmarks.DeletePane)
+		check(17, 7, "╭───────────────╮", "│Delete         │", "│bookmark?      │", "│ A界 界 界 界 界 …  │", "╰ y / n / Esc ──╯")
+		resizeChapterModalTerminal(t, gui, 8, 7, "minimum with wide passage", bookmarks.DeletePane)
+		check(8, 7, "╭──────╮", "│Delete│", "│book- │", "│mark? │", "│A界 界 …│", "│y / n │", "╰ Esc ─╯")
+		resizeChapterModalTerminal(t, gui, 80, 24, "restore scrolled list geometry", bookmarks.DeletePane)
+		gui.send(t, "n", "cancel after resizing")
+		if got := realGUIUpdate(t, gui.g, gui.loop, "restored list", list); got != before {
+			t.Fatalf("list after resizing = %q, want %q", got, before)
+		}
+		gui.send(t, chapterModalDown+chapterModalDown+"d", "ask about the second two")
+		resizeChapterModalTerminal(t, gui, 8, 7, "minimum with duplicate label", bookmarks.DeletePane)
+		check(8, 7, "╭──────╮", "│Delete│", "│book- │", "│mark? │", "│two   │", "│y / n │", "╰ Esc ─╯")
+		gui.send(t, "y", "delete after reflow")
+		waitRealGUI(t, gui.g, gui.loop, "only the second two removed", func() bool {
+			entries := r.BookmarkPassages()
+			return chapterCurrentViewName(gui.g) == bookmarks.Pane && len(entries) == 8 &&
+				entries[1].Range == (history.Bookmark{Start: 4, End: 7}) && entries[6].Label == "eight"
+		})
+		gui.send(t, "d", "ask again")
+		resizeChapterModalTerminal(t, gui, 7, 7, "dismiss both dialogs", readerRoute)
+		gui.send(t, "y", "discard pending answer")
+		waitRealGUI(t, gui.g, gui.loop, "reader restored", func() bool {
+			return !chapterViewPresent(gui.g, bookmarks.Pane) && !chapterViewPresent(gui.g, bookmarks.DeletePane) &&
+				!chapterViewPresent(gui.g, bookmarks.DeletePane+"-frame") && len(r.BookmarkPassages()) == 8
+		})
+	})
+}
+
+func TestBookmarkDeletePresenter(t *testing.T) {
+	r := newBrowserTranslationReader(t, StartupOptions{}, "one", "two")
+	r.Resize(80, 24)
+	r.SelectionInput(StartSelection, false)
+	r.SelectionInput(SelectionParagraphEnd, true)
+	if !r.BookmarkSelection() {
+		t.Fatal("save first passage")
+	}
+	r.SelectionInput(EndSelection, false)
+	r.OpenBookmarks()
+	before := r.Reading()
+	if err := r.BookmarkInput(bookmarks.Remove, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.BookmarkPassages(); len(got) != 1 || got[0].Label != "one" {
+		t.Fatalf("Delete before answering = %v", got)
+	}
+	r.BookmarkInput(bookmarks.Confirm, 3)
+	r.HelpInput(ToggleHelp)
+	if r.Reading() != before || r.Help() != "" {
+		t.Fatal("jump or help took over the question")
+	}
+	r.BookmarkDeleteInput(bookmarks.CancelDelete, 3)
+	r.BookmarkDeleteInput(bookmarks.ConfirmDelete, 3)
+	if len(r.BookmarkPassages()) != 1 {
+		t.Fatal("answer after cancellation deleted the passage")
+	}
+	r.BookmarkInput(bookmarks.RemoveCharacter, 3)
+	r.SetBookmarks([]history.Bookmark{{Start: 4, End: 7}})
+	r.BookmarkDeleteInput(bookmarks.ConfirmDelete, 3)
+	if got := r.BookmarkPassages(); len(got) != 1 || got[0].Label != "two" {
+		t.Fatalf("lost target replaced by another passage: %v", got)
+	}
+}
+
 func TestBookmarkActionsRealGUI(t *testing.T) {
 	runChapterModalCases(t, "^TestBookmarkActionsRealGUI$", func(t *testing.T) {
 		r := newBrowserTranslationReader(t, StartupOptions{}, "one", "two", "three")
@@ -279,17 +416,49 @@ func TestBookmarkActionsRealGUI(t *testing.T) {
 		}
 		waitRealGUI(t, gui.g, gui.loop, "second entry", func() bool { return strings.HasPrefix(selected(), "two") })
 		journal := filepath.Join(os.Getenv("XDG_STATE_HOME"), "ader", "history.jsonl")
+		before := realGUIUpdate(t, gui.g, gui.loop, "before asking", r.Reading)
+		paint := func() string {
+			return new(reader.ReaderView).PageText(&r.Reader, 1, r.PageWidth, reader.Presentation{})
+		}
+		highlighted := realGUIUpdate(t, gui.g, gui.loop, "highlighted text", paint)
+		original, err := os.ReadFile(journal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []struct{ ask, cancel string }{{"d", "n"}, {"\x1b[3~", chapterModalEsc}} {
+			gui.send(t, step.ask, "ask before deletion")
+			question := realGUIUpdate(t, gui.g, gui.loop, "question", func() string {
+				if chapterCurrentViewName(gui.g) != bookmarks.DeletePane || !chapterViewPresent(gui.g, bookmarks.Preview) {
+					return ""
+				}
+				return realGUIFrameText(gui.g, bookmarks.DeletePane+"-frame") + realGUIFrameText(gui.g, bookmarks.DeletePane)
+			})
+			if !strings.Contains(question, "Delete bookmark?") || !strings.Contains(question, "two") {
+				t.Fatalf("question after %q = %q", step.ask, question)
+			}
+			gui.send(t, step.cancel, "cancel deletion")
+			restored := realGUIUpdate(t, gui.g, gui.loop, "restore list", func() bool {
+				return chapterCurrentViewName(gui.g) == bookmarks.Pane && strings.HasPrefix(selected(), "two") &&
+					!chapterViewPresent(gui.g, bookmarks.DeletePane) && !chapterViewPresent(gui.g, bookmarks.DeletePane+"-frame") &&
+					paint() == highlighted && r.Reading() == before
+			})
+			if !restored {
+				t.Fatalf("cancel with %q did not restore the list", step.cancel)
+			}
+		}
+		if got, err := os.ReadFile(journal); err != nil || !slices.Equal(got, original) {
+			t.Fatalf("journal changed after cancel: %v", err)
+		}
 		if err := os.Rename(journal, journal+".saved"); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Mkdir(journal, 0700); err != nil {
 			t.Fatal(err)
 		}
-		before := realGUIUpdate(t, gui.g, gui.loop, "before failure", r.Reading)
-		for _, key := range []string{"d", chapterModalEnter} {
+		for _, key := range []string{"dy", chapterModalEnter} {
 			gui.send(t, key, "failed write")
 			got := realGUIUpdate(t, gui.g, gui.loop, "retained selection and position", func() bool {
-				return chapterCurrentViewName(gui.g) == bookmarks.Pane && strings.HasPrefix(selected(), "two") && r.Reading() == before && strings.Contains(realGUIFrameText(gui.g, bookmarks.Pane), "Retry")
+				return chapterCurrentViewName(gui.g) == bookmarks.Pane && strings.HasPrefix(selected(), "two") && r.Reading() == before && paint() == highlighted && strings.Contains(realGUIFrameText(gui.g, bookmarks.Pane), "Retry")
 			})
 			if !got {
 				t.Fatalf("failure at %q did not retain selection and show a retry diagnostic", key)
@@ -301,7 +470,11 @@ func TestBookmarkActionsRealGUI(t *testing.T) {
 		if err := os.Rename(journal+".saved", journal); err != nil {
 			t.Fatal(err)
 		}
-		gui.send(t, chapterModalEnter, "jump to second mark")
+		gui.send(t, "yd", "ignore stale answer and ask again")
+		waitRealGUI(t, gui.g, gui.loop, "fresh confirmation", func() bool {
+			return chapterCurrentViewName(gui.g) == bookmarks.DeletePane && paint() == highlighted
+		})
+		gui.send(t, "n"+chapterModalEnter, "jump to second mark")
 		waitRealGUI(t, gui.g, gui.loop, "jump saved", func() bool {
 			return chapterCurrentViewName(gui.g) == readerRoute && r.Reading().Position == (history.Position{Offset: 4})
 		})
@@ -318,13 +491,18 @@ func TestBookmarkActionsRealGUI(t *testing.T) {
 		if got := open().Reading().Position; got != (history.Position{Offset: 4}) {
 			t.Fatalf("resumed position = %+v", got)
 		}
-		gui.send(t, "B/two"+chapterModalEnter+"d", "confirm search and remove the selected item")
+		gui.send(t, "B/two"+chapterModalEnter+"dy", "confirm search and remove the selected item")
 		waitRealGUI(t, gui.g, gui.loop, "next entry selected", func() bool {
-			return strings.HasPrefix(selected(), "three") && !strings.Contains(realGUIFrameText(gui.g, bookmarks.Pane), "two")
+			entries := r.BookmarkPassages()
+			text := paint()
+			return strings.HasPrefix(selected(), "three") && !strings.Contains(realGUIFrameText(gui.g, bookmarks.Pane), "two") &&
+				len(entries) == 2 && entries[0].Label == "one" && entries[1].Label == "three" &&
+				r.Reading().Position == (history.Position{Offset: 4}) && strings.Contains(text, "\n  two\n") &&
+				strings.Contains(text, ";3mone") && strings.Contains(text, ";3mthree")
 		})
-		gui.send(t, "\x1b[3~", "delete last entry")
+		gui.send(t, "\x1b[3~y", "delete last entry")
 		waitRealGUI(t, gui.g, gui.loop, "previous entry selected", func() bool { return strings.HasPrefix(selected(), "one") })
-		gui.send(t, "d", "remove final mark")
+		gui.send(t, "dy", "remove final mark")
 		waitRealGUI(t, gui.g, gui.loop, "empty dialog", func() bool {
 			return strings.Contains(realGUIFrameText(gui.g, bookmarks.Pane), "No bookmarks") && !chapterViewPresent(gui.g, bookmarks.Preview)
 		})
@@ -348,7 +526,7 @@ func TestBookmarkHelpRealGUI(t *testing.T) {
 		for _, step := range []struct{ keys, want string }{
 			{"?", "Open Bookmarks"},
 			{chapterModalEsc + "v?", "Bookmark selection"},
-			{chapterModalEsc + chapterModalEsc + "B?", "Delete"},
+			{chapterModalEsc + chapterModalEsc + "B?", "y Delete"},
 			{chapterModalEsc + "/?", "Backspace"},
 		} {
 			gui.send(t, step.keys, "open contextual help")
@@ -356,6 +534,25 @@ func TestBookmarkHelpRealGUI(t *testing.T) {
 			if !strings.Contains(got, step.want) {
 				t.Fatalf("help after %q = %q, want %q", step.keys, got, step.want)
 			}
+		}
+	})
+}
+
+func TestBookmarkDeleteQuitRealGUI(t *testing.T) {
+	runChapterModalCases(t, "^TestBookmarkDeleteQuitRealGUI$", func(t *testing.T) {
+		r := newBrowserTranslationReader(t, StartupOptions{}, "one")
+		gui := startChapterModalGUI(t, r)
+		waitRealGUI(t, gui.g, gui.loop, "reader", func() bool { return chapterCurrentViewName(gui.g) == readerRoute })
+		gui.send(t, "v}bqBd", "save and ask about deletion")
+		waitRealGUI(t, gui.g, gui.loop, "question", func() bool { return chapterCurrentViewName(gui.g) == bookmarks.DeletePane })
+		writeRealGUIInput(t, gui.master, "\x03", "quit with a pending question")
+		select {
+		case <-gui.loop.done:
+			if !errors.Is(gui.loop.err, gocui.ErrQuit) || len(r.BookmarkPassages()) != 1 {
+				t.Fatalf("Ctrl+C = %v, bookmarks = %v", gui.loop.err, r.BookmarkPassages())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Ctrl+C did not quit")
 		}
 	})
 }
