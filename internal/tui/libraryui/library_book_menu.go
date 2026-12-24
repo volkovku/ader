@@ -24,7 +24,7 @@ type LibraryBookMenuPresenter struct {
 	screenLifecycle
 	EntryID      library.EntryID
 	Destinations []LibraryBookDestination
-	Selection    ui.OpenList
+	ui.Menu
 }
 
 func NewLibraryBookMenu(entry library.Entry) *LibraryBookMenuPresenter {
@@ -52,6 +52,12 @@ func NewLibraryBookMenu(entry library.Entry) *LibraryBookMenuPresenter {
 			Scope: library.BookScopeSeries,
 		})
 	}
+	menu.Fixed = 1
+	menu.Items = append(menu.Items, ui.MenuItem{Label: menu.ActionLabel(0)})
+	for i := range menu.Destinations {
+		label := registration.LibraryDisplayText(bookdialog.DisplayOpenText(menu.ActionLabel(i + 1)))
+		menu.Items = append(menu.Items, ui.MenuItem{Label: label})
+	}
 	return menu
 }
 
@@ -69,8 +75,7 @@ func (m *LibraryBookMenuPresenter) Move(step int) {
 	if m == nil {
 		return
 	}
-	count := len(m.Destinations) + 1
-	m.Selection.Selected = max(0, min(m.Selection.Selected+step, count-1))
+	m.Menu.Move(step)
 }
 
 type LibraryBookMenuView struct {
@@ -105,25 +110,12 @@ func (v LibraryBookMenuView) Draw(g *gocui.Gui, theme ui.Theme, s *LibrarySearch
 	if diagnostic != "" {
 		rows--
 	}
-	visible := max(0, rows-2)
+	layout := ui.MenuLayout{Left: 1}
 	if len(menu.Destinations) > 0 {
-		maxTop := max(0, len(menu.Destinations)-visible)
-		top := max(0, min(menu.Selection.Top, maxTop))
-		selected := menu.Selection.Selected - 1
-		if selected >= 0 && selected < len(menu.Destinations) && visible > 0 {
-			if selected < top {
-				top = selected
-			}
-			if selected >= top+visible {
-				top = selected - visible + 1
-			}
-			top = max(0, min(top, maxTop))
-		}
-		menu.Selection.Top = top
-	} else {
-		menu.Selection.Top = 0
+		layout.DividerAfter = 1
+		layout.DividerPadding = 1
 	}
-	viewport := ui.VerticalViewport{Rows: visible, Top: menu.Selection.Top, Count: len(menu.Destinations)}
+	viewport := menu.Fit(max(0, rows-2))
 	view, err := ui.DialogPane(g, LibraryBookMenuPane, "[Book actions]", viewport.Footer(" Enter Select  Esc Cancel ", columns),
 		x, y, width, height, theme.FooterText, theme.FooterBackground, theme.FocusColor)
 	if err != nil {
@@ -133,38 +125,9 @@ func (v LibraryBookMenuView) Draw(g *gocui.Gui, theme ui.Theme, s *LibrarySearch
 		frame.ClipWideUnderlay = true
 	}
 	view.Editable = false
-	writeRow := func(text string, selected bool) {
-		line := runewidth.Truncate(text, max(0, columns), "…")
-		if selected {
-			line = bookdialog.HighlightOpenRow(runewidth.FillRight(line, max(0, columns)), view.FgColor)
-		}
-		fmt.Fprintln(view, ui.PaneCells(line))
-	}
-	row := 0
-	writeRow(" "+menu.ActionLabel(0), menu.Selection.Selected == 0)
-	row++
-	if len(menu.Destinations) > 0 {
-		if row < rows {
-			inner := max(0, columns-2)
-			fmt.Fprintln(view, ui.PaneCells(" "+strings.Repeat("─", inner)+" "))
-			row++
-		}
-		for index := 0; row < rows && index < visible; index++ {
-			destinationIndex := menu.Selection.Top + index
-			if destinationIndex >= len(menu.Destinations) {
-				break
-			}
-			label := " " + registration.LibraryDisplayText(bookdialog.DisplayOpenText(menu.ActionLabel(destinationIndex+1)))
-			writeRow(label, menu.Selection.Selected == destinationIndex+1)
-			row++
-		}
-	}
+	menu.Draw(view, layout, viewport, theme.FocusColor)
 	if diagnostic != "" {
-		for row < rows {
-			fmt.Fprintln(view, " ")
-			row++
-		}
-		writeRow(" "+diagnostic, false)
+		fmt.Fprintln(view, ui.PaneCells(ui.TruncatePaneText(" "+diagnostic, columns, "…")))
 	}
 	if _, err := g.SetCurrentView(LibraryBookMenuPane); err != nil {
 		return err

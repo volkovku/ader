@@ -683,15 +683,23 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		t.Fatalf("opening menu called source: %+v", got)
 	}
 
-	// Up clamps at Open book without wrapping.
-	barrier.send(t, g, loop, master, realGUIBookMenuUp, "menu up clamp")
-	clampedTop := realGUIUpdate(t, g, loop, "up clamp snapshot", func() realGUIBookMenuSnapshot {
-		return snapshotRealGUIBookMenu(&r, g)
-	})
-	if clampedTop.menuSelected != 0 || !clampedTop.menuOpen || clampedTop.currentView != LibraryBookMenuPane {
-		t.Fatalf("Up at Open book left selected=%d menuOpen=%t focus=%q, want clamp at 0",
-			clampedTop.menuSelected, clampedTop.menuOpen, clampedTop.currentView)
+	checkWrap := func(key, label string, selected, top int, arrow string) {
+		t.Helper()
+		barrier.send(t, g, loop, master, key, label)
+		snap := realGUIUpdate(t, g, loop, label+" snapshot", func() realGUIBookMenuSnapshot {
+			return snapshotRealGUIBookMenu(&r, g)
+		})
+		footer, hasCorner := strings.CutSuffix(snap.menuFrameBuffer, "╯")
+		indicators := strings.TrimPrefix(footer, strings.TrimRight(footer, "↑↓^v"))
+		if !snap.menuOpen || snap.currentView != LibraryBookMenuPane ||
+			snap.menuSelected != selected || snap.menuTop != top || !hasCorner || indicators != arrow {
+			t.Fatalf("%s: selected=%d top=%d focus=%q frame=%q, want selected=%d top=%d menu focus and %q",
+				label, snap.menuSelected, snap.menuTop, snap.currentView, snap.menuFrameBuffer, selected, top, arrow)
+		}
 	}
+
+	checkWrap(realGUIBookMenuUp, "Up from Open book", 7, 0, "")
+	checkWrap(realGUIBookMenuDown, "Down from the last destination", 0, 0, "")
 
 	// Walk to the long wide coauthor destination and inspect its clipped row.
 	for want := 1; want <= 6; want++ {
@@ -724,18 +732,17 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	}
 	assertRealGUIBookMenuFrameCorners(t, g, loop, "long destination clipped", 48, 11)
 
-	// Down reaches the last destination, then clamps without wrapping.
+	// Down reaches the last destination.
 	writeRealGUIInput(t, master, realGUIBookMenuDown, "menu down to last")
 	waitRealGUI(t, g, loop, "menu selected last", func() bool {
 		s := r.libraryScreen
 		return s != nil && s.BookMenu != nil && s.BookMenu.Selection.Selected == len(wantDestinations)
 	})
-	barrier.send(t, g, loop, master, realGUIBookMenuDown, "menu down clamp")
 	lastSnap := realGUIUpdate(t, g, loop, "last destination snapshot", func() realGUIBookMenuSnapshot {
 		return snapshotRealGUIBookMenu(&r, g)
 	})
 	if lastSnap.menuSelected != len(wantDestinations) || lastSnap.menuTop != 0 {
-		t.Fatalf("extra Down clamped to selected=%d top=%d, want %d and 0",
+		t.Fatalf("last destination selected=%d top=%d, want %d and 0",
 			lastSnap.menuSelected, lastSnap.menuTop, len(wantDestinations))
 	}
 	lastRender := waitRealGUIBookMenuRender(t, g, loop, "last destination render", 9, func(render realGUIBookMenuRender) bool {
@@ -796,6 +803,32 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		t.Errorf("scrolled selected row = %q runs=%q, want highlighted %q",
 			got, smallRender.reverse[7], "Go to "+seriesName)
 	}
+	checkWrap(realGUIBookMenuDown, "Down wraps to Open book", 0, 0, "↓")
+	checkWrap(realGUIBookMenuUp, "Up wraps to the last destination", 7, 1, "↑")
+
+	setRealGUITerminalSize(t, 12, 7)
+	waitRealGUI(t, g, loop, "minimum Book actions viewport", func() bool {
+		w, h := g.Size()
+		return w == 12 && h == 7 && r.libraryScreen != nil && r.libraryScreen.BookMenu != nil &&
+			r.libraryScreen.BookMenu.Selection.Top == 4
+	})
+	frame := realGUIUpdate(t, g, loop, "minimum Book actions frame", func() realGUIBookMenuFrameSample {
+		return sampleRealGUIBookMenuFrame(g, 7)
+	})
+	if !frame.top.ok || !frame.bottom.ok || realGUICellsText(frame.top.cells) != "╭[Book acti╮" ||
+		realGUICellsText(frame.bottom.cells) != "╰Enter Sel↑╯" {
+		t.Errorf("minimum Book actions frame top=%q bottom=%q", realGUICellsText(frame.top.cells), realGUICellsText(frame.bottom.cells))
+	}
+	checkWrap(realGUIBookMenuDown, "minimum Down wraps", 0, 0, "↓")
+	compact := waitRealGUIBookMenuRender(t, g, loop, "minimum Book actions rows", 5, func(render realGUIBookMenuRender) bool {
+		return realGUIBookMenuRowHighlighted(render, 0, "Open book")
+	})
+	wantCompact := []string{" Open book", " ────────", " Go to On…", " Go to Tw…", " Go to Th…"}
+	if compact.columns != 10 || !slices.Equal(compact.rows, wantCompact) {
+		t.Errorf("minimum Book actions rows = %q, want fixed Open book and divider followed by three destinations", compact.rows)
+	}
+	checkWrap(realGUIBookMenuUp, "minimum Up wraps", 7, 4, "↑")
+
 	// Restoring height clamps the destination origin back to zero.
 	setRealGUITerminalSize(t, 80, 24)
 	waitRealGUI(t, g, loop, "restored menu origin", func() bool {
@@ -1099,6 +1132,8 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		t.Errorf("open-only menu row = %q runs=%q, want highlighted Open book",
 			got, plainRender.reverse[0])
 	}
+	checkWrap(realGUIBookMenuUp, "open-only Up", 0, 0, "")
+	checkWrap(realGUIBookMenuDown, "open-only Down", 0, 0, "")
 	writeRealGUIInput(t, master, realGUIBookMenuEnter, "attempt to load plain book")
 	waitRealGUI(t, g, loop, "failed open keeps menu focused with diagnostic", func() bool {
 		s := r.libraryScreen

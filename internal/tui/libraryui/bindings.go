@@ -35,10 +35,8 @@ func (v LibrarySortView) Bind(bind ui.Bind, input func(*gocui.Gui, LibraryAction
 }
 
 func bindMenu(bind ui.Bind, pane string, input func(*gocui.Gui, LibraryAction) error) error {
-	return ui.BindActions(bind, pane, input, []ui.KeyAction[LibraryAction]{
-		{Key: gocui.KeyArrowUp, Action: PreviousLibraryResult},
-		{Key: gocui.KeyArrowDown, Action: NextLibraryResult},
-		{Key: gocui.KeyEnter, Action: SelectLibraryResult},
-		{Key: gocui.KeyEsc, Action: DismissLibrary},
+	return ui.BindMenu(bind, pane, input, ui.MenuActions[LibraryAction]{
+		Previous: PreviousLibraryResult, Next: NextLibraryResult,
+		Choose: SelectLibraryResult, Dismiss: DismissLibrary,
 	})
 }

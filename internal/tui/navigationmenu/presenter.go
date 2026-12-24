@@ -1,5 +1,7 @@
 package navigationmenu
 
+import "ader/internal/tui/ui"
+
 const (
 	Pane      = "navigation-menu"
 	MinWidth  = 16
@@ -27,16 +29,18 @@ const (
 )
 
 type NavigationMenuPresenter struct {
-	first, selected Destination
-	message         string
+	menu    ui.Menu
+	message string
 }
 
 func New(hasBook bool) *NavigationMenuPresenter {
-	first := Chapters
+	items := append([]ui.MenuItem(nil), entries[:]...)
+	items[Chapters].Disabled = !hasBook
+	p := &NavigationMenuPresenter{menu: ui.Menu{Items: items}}
 	if !hasBook {
-		first = RecentBooks
+		p.menu.Move(1)
 	}
-	return &NavigationMenuPresenter{first: first, selected: first}
+	return p
 }
 
 func (*NavigationMenuPresenter) Enter()   {}
@@ -49,21 +53,15 @@ func Fits(width, height int) bool { return width >= MinWidth && height >= MinHei
 func (p *NavigationMenuPresenter) Move(action Action) {
 	switch action {
 	case Previous:
-		if p.selected == p.first {
-			p.selected = Exit
-		} else {
-			p.selected--
-		}
+		p.menu.Move(-1)
 	case Next:
-		if p.selected == Exit {
-			p.selected = p.first
-		} else {
-			p.selected++
-		}
+		p.menu.Move(1)
 	}
 	p.message = ""
 }
 
-func (p *NavigationMenuPresenter) Selected() Destination { return p.selected }
+func (p *NavigationMenuPresenter) Selected() Destination {
+	return Destination(p.menu.Selection.Selected)
+}
 
 func (p *NavigationMenuPresenter) DestinationTooLarge() { p.message = " Does not fit " }

@@ -30,6 +30,12 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | [`navigation`](internal/tui/navigation) | The terminal-independent route stack and lifecycle contracts |
 | [`ui`](internal/tui/ui) | Shared terminal components, styles, and binding helpers |
 
+## Menus
+
+Use the shared [menu component](internal/tui/ui/menu.go) for every menu in the TUI. Navigation and Book actions show how to integrate it.
+
+Each feature Presenter owns a separate `ui.Menu` instance, defines its items and handles the selected action. The component handles selection and scrolling. Extend it when a menu needs additional behavior. The View supplies the layout, renders the items with `Menu.Draw` and uses `ui.BindMenu` for Up, Down, Enter and Esc.
+
 ## Navigation and lifecycle
 
 One [navigation stack](internal/tui/navigation/stack.go) owns the active route. Feature actions and automatic events such as resize or narration prompt changes drive explicit stack transitions. The stack starts with the reader.
