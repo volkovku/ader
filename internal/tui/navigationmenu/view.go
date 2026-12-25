@@ -37,7 +37,7 @@ func (v NavigationMenuView) Draw(g *gocui.Gui, theme ui.Theme) error {
 		return err
 	}
 	// Keep the full label and shortcut visible even in the narrowest menu.
-	layout := ui.MenuLayout{Left: min(1, width-MinWidth), DividerColor: theme.FocusColor}
+	layout := ui.MenuLayout{Left: min(1, width-MinWidth)}
 	layout.Right = min(1, width-MinWidth-layout.Left)
 	if height > len(entries)+2 {
 		layout.DividerAfter = int(Exit)

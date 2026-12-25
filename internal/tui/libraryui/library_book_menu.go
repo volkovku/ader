@@ -125,7 +125,7 @@ func (v LibraryBookMenuView) Draw(g *gocui.Gui, theme ui.Theme, s *LibrarySearch
 	if diagnostic != "" {
 		rows--
 	}
-	layout := ui.MenuLayout{Left: 1, DividerAfter: 1, DividerPadding: 1}
+	layout := ui.MenuLayout{Left: 1, DividerAfter: 1}
 	if len(menu.Destinations) > 0 {
 		layout.SecondDividerAfter = 2
 	}

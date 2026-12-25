@@ -37,11 +37,20 @@ const (
 
 func TestTC06_LibraryBookMenuRealGUI(t *testing.T) {
 	if os.Getenv(libraryBookMenuRealGUIEnv) == "1" {
-		testLibraryBookMenuRealGUI(t)
+		testLibraryBookMenuRealGUI(t, '─')
 		return
 	}
 	runRealGUITest(t, "TestTC06_LibraryBookMenuRealGUI", 80, 24,
 		[]string{libraryBookMenuRealGUIEnv + "=1"}, true)
+}
+
+func TestLibraryBookMenuEastAsianRealGUI(t *testing.T) {
+	if os.Getenv(libraryBookMenuRealGUIEnv) == "1" {
+		testLibraryBookMenuRealGUI(t, '-')
+		return
+	}
+	runRealGUITest(t, t.Name(), 12, 7,
+		[]string{libraryBookMenuRealGUIEnv + "=1", "RUNEWIDTH_EASTASIAN=1"}, true)
 }
 
 type realGUIBookMenuCall struct {
@@ -351,19 +360,29 @@ func waitRealGUIBookMenuRender(t *testing.T, g *gocui.Gui, loop *realGUILoop, la
 	}
 }
 
-func realGUIBookMenuDivider(row string) bool {
-	trimmed := strings.TrimSpace(row)
-	if trimmed == "" {
-		return false
-	}
-	for _, ch := range trimmed {
-		switch ch {
-		case '─', '━', '═', '-':
-		default:
+func assertRealGUIBookMenuDividers(t *testing.T, g *gocui.Gui, loop *realGUILoop, r *AppPresenter, glyph rune, columns int, rows ...int) {
+	t.Helper()
+	realGUIUpdate(t, g, loop, "Book actions dividers", func() bool {
+		x0, y0, x1, _, err := g.ViewPosition(LibraryBookMenuPane)
+		if err != nil || x1-x0-1 != columns {
+			t.Errorf("Book actions interior width = %d, err = %v, want %d", x1-x0-1, err, columns)
 			return false
 		}
-	}
-	return true
+		width, _ := termbox.Size()
+		cells := termbox.CellBuffer()
+		theme := r.activeTheme()
+		want := termbox.Cell{Ch: glyph, Fg: termbox.Attribute(theme.FocusColor), Bg: termbox.Attribute(theme.FooterBackground)}
+		for _, row := range rows {
+			start := (y0+1+row)*width + x0 + 1
+			for column, cell := range cells[start : start+columns] {
+				if cell != want {
+					t.Errorf("Book actions divider row %d column %d = %+v, want %+v", row, column, cell, want)
+					break
+				}
+			}
+		}
+		return true
+	})
 }
 
 func realGUIViewOrderIndex(order []string, name string) int {
@@ -507,7 +526,7 @@ func waitRealGUIBookMenuOpen(t *testing.T, r *AppPresenter, g *gocui.Gui, loop *
 	})
 }
 
-func testLibraryBookMenuRealGUI(t *testing.T) {
+func testLibraryBookMenuRealGUI(t *testing.T, glyph rune) {
 	configDir, stateDir, homeDir := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
 	t.Setenv("XDG_STATE_HOME", stateDir)
@@ -647,6 +666,13 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		t.Fatalf("opened menu focus=%q cursor=%t, want own hidden-cursor view",
 			menuSnap.currentView, menuSnap.cursor)
 	}
+	if glyph == '-' {
+		waitRealGUIBookMenuRender(t, g, loop, "East Asian Book actions", 5, func(render realGUIBookMenuRender) bool {
+			return realGUIBookMenuRowHighlighted(render, 0, "Open book")
+		})
+		assertRealGUIBookMenuDividers(t, g, loop, &r, glyph, 10, 1, 3)
+		return
+	}
 	assertRealGUIBookMenuGeometry(t, "opened menu", menuSnap, len(wantDestinations))
 	assertRealGUIBookMenuFrameCorners(t, g, loop, "opened menu", 48, 13)
 	render := waitRealGUIBookMenuRender(t, g, loop, "opened menu render", 11, func(render realGUIBookMenuRender) bool {
@@ -661,11 +687,9 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	if !realGUIReverseContains(render.reverse[0], "Open book") {
 		t.Errorf("Open book highlight runs = %q, want highlighted Open book", render.reverse[0])
 	}
-	if !realGUIBookMenuDivider(render.rows[1]) {
-		t.Errorf("menu divider row = %q, want horizontal divider directly below Open book", render.rows[1])
-	}
-	if strings.TrimSpace(render.rows[2]) != "Export" || !realGUIBookMenuDivider(render.rows[3]) {
-		t.Fatalf("export row and divider = %q", render.rows[2:4])
+	assertRealGUIBookMenuDividers(t, g, loop, &r, glyph, 46, 1, 3)
+	if strings.TrimSpace(render.rows[2]) != "Export" {
+		t.Fatalf("menu export row = %q, want Export", render.rows[2])
 	}
 	for destinationIndex, destination := range wantDestinations {
 		row := 4 + destinationIndex
@@ -796,9 +820,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	if got := strings.TrimSpace(smallRender.rows[0]); got != "Open book" {
 		t.Errorf("scrolled menu Open book row = %q, want always visible", got)
 	}
-	if !realGUIBookMenuDivider(smallRender.rows[1]) {
-		t.Errorf("scrolled menu divider row = %q, want divider below Open book", smallRender.rows[1])
-	}
+	assertRealGUIBookMenuDividers(t, g, loop, &r, glyph, 46, 1, 3)
 	if got := strings.TrimSpace(smallRender.rows[4]); got != "Go to Four Author" {
 		t.Errorf("scrolled first destination row = %q, want fourth metadata destination", got)
 	}
@@ -827,11 +849,42 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 	compact := waitRealGUIBookMenuRender(t, g, loop, "minimum Book actions rows", 5, func(render realGUIBookMenuRender) bool {
 		return realGUIBookMenuRowHighlighted(render, 0, "Open book")
 	})
-	wantCompact := []string{" Open book", " ────────", " Export", " ────────", " Go to On…"}
+	wantCompact := []string{" Open book", "──────────", " Export", "──────────", " Go to On…"}
 	if compact.columns != 10 || !slices.Equal(compact.rows, wantCompact) {
 		t.Errorf("minimum Book actions rows = %q, want fixed actions, two dividers and one destination", compact.rows)
 	}
+	checkCompact := func(label string, row int, selected, footer string) {
+		t.Helper()
+		waitRealGUIBookMenuRender(t, g, loop, label, 5, func(render realGUIBookMenuRender) bool {
+			return realGUIBookMenuRowHighlighted(render, row, selected)
+		})
+		assertRealGUIBookMenuDividers(t, g, loop, &r, glyph, 10, 1, 3)
+		realGUIUpdate(t, g, loop, label+" frame", func() bool {
+			cells := termbox.CellBuffer()
+			for y := 1; y <= 5; y++ {
+				if left, right := cells[y*12].Ch, cells[y*12+11].Ch; left != '│' || right != '│' {
+					t.Errorf("%s: row %d borders = %q and %q, want │ on both sides", label, y, left, right)
+				}
+			}
+			bottom := sampleRealGUIBookMenuFrame(g, 7).bottom
+			if got := realGUICellsText(bottom.cells); got != footer {
+				t.Errorf("%s: footer = %q, want %q", label, got, footer)
+			}
+			return true
+		})
+	}
+	checkCompact("minimum Open book", 0, "Open book", "╰Enter Esc↓╯")
+	checkWrap(realGUIBookMenuDown, "minimum Export", 1, 0, "↓")
+	checkCompact("minimum Export", 2, "Export", "╰Enter Esc↓╯")
+	checkWrap(realGUIBookMenuDown, "minimum first destination", 2, 0, "↓")
+	checkCompact("minimum first destination", 4, "Go to On…", "╰Enter Esc↓╯")
+	checkWrap(realGUIBookMenuDown, "minimum second destination", 3, 1, "↑↓")
+	checkCompact("minimum second destination", 4, "Go to Tw…", "╰Enter Es↑↓╯")
+	checkWrap(realGUIBookMenuUp, "minimum back to first destination", 2, 0, "↓")
+	checkWrap(realGUIBookMenuUp, "minimum back to Export", 1, 0, "↓")
+	checkWrap(realGUIBookMenuUp, "minimum back to Open book", 0, 0, "↓")
 	checkWrap(realGUIBookMenuUp, "minimum Up wraps", 8, 6, "↑")
+	checkCompact("minimum last destination", 4, "Go to Se…", "╰Enter Esc↑╯")
 
 	// Restoring height clamps the destination origin back to zero.
 	setRealGUITerminalSize(t, 80, 24)
@@ -1142,6 +1195,7 @@ func testLibraryBookMenuRealGUI(t *testing.T) {
 		t.Errorf("no destinations menu row = %q runs=%q, want highlighted Open book",
 			got, plainRender.reverse[0])
 	}
+	assertRealGUIBookMenuDividers(t, g, loop, &r, glyph, 46, 1)
 	checkWrap(realGUIBookMenuUp, "no destinations Up", 1, 0, "")
 	checkWrap(realGUIBookMenuDown, "no destinations Down", 0, 0, "")
 	writeRealGUIInput(t, master, realGUIBookMenuEnter, "attempt to load plain book")

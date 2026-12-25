@@ -46,8 +46,6 @@ func (m *Menu) Fit(rows int) VerticalViewport {
 type MenuLayout struct {
 	Left, Right                      int
 	DividerAfter, SecondDividerAfter int
-	DividerPadding                   int
-	DividerColor                     gocui.Attribute
 }
 
 func (m *Menu) Draw(view *gocui.View, layout MenuLayout, viewport VerticalViewport, focus gocui.Attribute) {
@@ -64,9 +62,7 @@ func (m *Menu) Draw(view *gocui.View, layout MenuLayout, viewport VerticalViewpo
 			if PaneTextWidth(rule) > 1 {
 				rule = "-"
 			}
-			padding := strings.Repeat(" ", layout.DividerPadding)
-			line := padding + strings.Repeat(rule, columns-2*layout.DividerPadding) + padding
-			fmt.Fprintln(view, AnsiText(line, layout.DividerColor))
+			fmt.Fprintln(view, AnsiText(strings.Repeat(rule, columns), focus))
 		}
 		item := m.Items[index]
 		shortcut := ""
