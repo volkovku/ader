@@ -92,7 +92,7 @@ The [Favorites presenter](internal/tui/favorites/presenter.go) owns selection, s
 
 The [reading journal](internal/history/favorites.go) records favorite additions and removals independently of books. It cleans absolute paths without resolving symlinks. Addition checks for duplicates under the journal lock. Compaction retains active favorites alongside the existing history and preferences.
 
-The terminal owns one [notice](internal/tui/ui/notice.go) for clipboard and picker messages. It measures the complete panel in cells, hides it while space is insufficient and reports visible bounds for clipping native illustrations. Its UI-thread callbacks check the current timer before fading or rescheduling. Route changes and the transition from export Folders to the form dismiss it.
+The terminal owns one [notice](internal/tui/ui/notice.go) for clipboard and picker messages. It measures the complete panel in cells, hides it while space is insufficient and reports visible bounds for clipping native illustrations. Each display uses one clock for scheduling and expiry. Its UI-thread callbacks check that the same animation is still active before fading or rescheduling. Route changes and the transition from export Folders to the form dismiss it.
 
 ## Library export
 
@@ -137,6 +137,8 @@ For book imports, test the applicable paths through `bookfile.Open` and `bookfil
 Run the full suite with `go test ./...`. Exercise Presenter behavior and stack transitions without a terminal, and use pseudo-terminal integration tests for rendering, focus, and keybinding handoff. Cover nested return, tab state restoration, resize, and failure paths when changing the routes involved.
 
 Start independent terminal tests with `startRealGUILoop` or, for a synchronous test, [`runTerminalLoop`](internal/tui/tui.go). Both use the application's Escape decoding. When testing input handoff, send Esc and the next key in the same batch.
+
+For asynchronous tests, control the event that changes the UI. [Search tests](internal/tui/book_search_test.go) hold completions for individual drafts and check the submitted query with the canceled callback applied first or last. [Notice tests](internal/tui/copy_notice_realgui_linux_test.go) advance a per-notice [clock](internal/tui/ui/uitest/clock.go) on the UI thread and wait for a frame after the posted updates. Keep a real timeout to diagnose a stalled event loop.
 
 For changes to Unicode dialog titles or frame widths, check the rendered terminal alongside the gocui cell buffer. In an 80×24 tmux pane, launch Ader with `-dir` pointing to each of two temporary directories named `$'Cafe\u0301'` and `$'Cafe\u0301\u0338'`. Open File System with `f` and inspect `tmux capture-pane -pN`. The top-right corner must occupy column 80 in both cases. Verify that the displayed title fits and that a book opens from the original directory. See [the File System title test](internal/tui/book_destinations_realgui_linux_test.go) for the corresponding buffer checks.
 

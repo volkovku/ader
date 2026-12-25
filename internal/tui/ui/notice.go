@@ -18,10 +18,37 @@ const (
 	noticeLifetime  = noticeHold + noticeFadeSteps*noticeFrameTime
 )
 
+// NoticeClock supplies both the animation time and its scheduled updates.
+type NoticeClock interface {
+	Now() time.Time
+	AfterFunc(time.Duration, func()) NoticeTimer
+}
+
+// NoticeTimer has the reset and cancellation behavior of a time.AfterFunc timer.
+type NoticeTimer interface {
+	Stop() bool
+	Reset(time.Duration) bool
+}
+
+type systemNoticeClock struct{}
+
+func (systemNoticeClock) Now() time.Time { return time.Now() }
+
+func (systemNoticeClock) AfterFunc(d time.Duration, f func()) NoticeTimer {
+	return time.AfterFunc(d, f)
+}
+
+// Each display has a distinct identity even if a clock reuses timer handles.
+type noticeAnimation struct {
+	clock   NoticeClock
+	timer   NoticeTimer
+	expires time.Time
+}
+
 // Notice is a temporary, non-interactive overlay owned by the UI thread.
 type Notice struct {
-	timer         *time.Timer
-	expires       time.Time
+	Clock         NoticeClock // Optional. The zero value uses the system clock.
+	animation     *noticeAnimation
 	fg, bg        gocui.Attribute
 	width, height int
 	panel         string
@@ -54,28 +81,31 @@ func (n *Notice) Show(theme Theme, post func(func()), lines ...string) {
 	}
 	panel.WriteString("╰" + edge + "╯")
 
-	started := time.Now()
-	expires := started.Add(noticeLifetime)
-	var timer *time.Timer
-	timer = time.AfterFunc(noticeHold, func() {
+	clock := n.Clock
+	if clock == nil {
+		clock = systemNoticeClock{}
+	}
+	started := clock.Now()
+	animation := &noticeAnimation{clock: clock, expires: started.Add(noticeLifetime)}
+	animation.timer = clock.AfterFunc(noticeHold, func() {
 		post(func() {
 			// A timer that already posted cannot change a dismissed or replaced notice.
-			if n.timer != timer {
+			if n.animation != animation {
 				return
 			}
-			now := time.Now()
-			if !now.Before(expires) {
+			now := clock.Now()
+			if !now.Before(animation.expires) {
 				n.Dismiss()
 				return
 			}
 			step := int((now.Sub(started)-noticeHold)/noticeFrameTime) + 1
 			n.fg = noticeShade(n.fg, theme.PageText, theme.FooterBackground, step)
 			next := started.Add(noticeHold + time.Duration(step)*noticeFrameTime)
-			timer.Reset(time.Until(next))
+			animation.timer.Reset(next.Sub(clock.Now()))
 		})
 	})
 	*n = Notice{
-		timer: timer, expires: expires,
+		Clock: n.Clock, animation: animation,
 		fg: theme.PageText, bg: theme.FooterBackground,
 		width: width + 6, height: len(lines) + 2,
 		panel: panel.String(), dirty: true,
@@ -105,18 +135,18 @@ func noticeShade(current, text, backdrop gocui.Attribute, step int) gocui.Attrib
 
 // Dismiss cancels the notice and any pending updates.
 func (n *Notice) Dismiss() {
-	if n.timer != nil {
-		n.timer.Stop()
-		*n = Notice{}
+	if n.animation != nil {
+		n.animation.timer.Stop()
+		*n = Notice{Clock: n.Clock}
 	}
 }
 
 // Draw paints the notice if it fits and returns its visible terminal bounds.
 func (n *Notice) Draw(g *gocui.Gui, w, h int) (image.Rectangle, error) {
-	if n.timer != nil && !time.Now().Before(n.expires) {
+	if a := n.animation; a != nil && !a.clock.Now().Before(a.expires) {
 		n.Dismiss()
 	}
-	if n.timer == nil || w < n.width || h < n.height {
+	if n.animation == nil || w < n.width || h < n.height {
 		err := g.DeleteView(noticePane)
 		if err == gocui.ErrUnknownView {
 			err = nil

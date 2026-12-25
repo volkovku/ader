@@ -17,6 +17,7 @@ import (
 
 	"ader/internal/book"
 	"ader/internal/tui/ui"
+	"ader/internal/tui/ui/uitest"
 
 	"github.com/jroimartin/gocui"
 	"github.com/nsf/termbox-go"
@@ -237,13 +238,17 @@ func (f copyNoticeFrame) contrast() int {
 	return distance
 }
 
-func observeCopyNotice(t *testing.T, r *AppPresenter, clipboardDir string) (*chapterModalGUI, func(string, func(copyNoticeFrame) bool) copyNoticeFrame) {
+func observeCopyNotice(t *testing.T, r *AppPresenter, clipboardDir string) (*chapterModalGUI, func(string, func(copyNoticeFrame) bool) copyNoticeFrame, func(time.Duration) copyNoticeFrame) {
 	t.Helper()
+	var clock uitest.Clock
+	var applied time.Time
+	terminal := terminalForTest(r)
+	terminal.notice.Clock = &clock
 	frames := make(chan copyNoticeFrame, 128)
-	gui := startChapterModalTerminal(t, terminalForTest(r), func(g *gocui.Gui) {
+	gui := startChapterModalTerminal(t, terminal, func(g *gocui.Gui) {
 		w, h := g.Size()
 		frame := copyNoticeFrame{
-			at: time.Now(), width: w, height: h,
+			at: applied, width: w, height: h,
 			selecting: r.Selecting(), diagnostic: r.SelectionDiagnostic(),
 		}
 		v, err := g.ViewByPosition(w/2, h/2)
@@ -257,8 +262,7 @@ func observeCopyNotice(t *testing.T, r *AppPresenter, clipboardDir string) (*cha
 	var recent []copyNoticeFrame
 	await := func(label string, match func(copyNoticeFrame) bool) copyNoticeFrame {
 		t.Helper()
-		start := time.Now()
-		timer := time.NewTimer(2600 * time.Millisecond)
+		timer := time.NewTimer(5 * time.Second)
 		defer timer.Stop()
 		for {
 			select {
@@ -274,17 +278,60 @@ func observeCopyNotice(t *testing.T, r *AppPresenter, clipboardDir string) (*cha
 				t.Fatalf("%s: MainLoop stopped: %v", label, gui.loop.err)
 			case <-timer.C:
 				calls := strings.Count(clipboardFixtureFile(t, clipboardDir, "calls"), "\n")
-				t.Logf("clipboard attempts = %d, recent frames relative to start of wait", calls)
+				t.Logf("clipboard attempts = %d, recent frames on the notice clock", calls)
 				for _, f := range recent {
 					t.Logf("%v %dx%d visible=%t fg=%d bg=%d selecting=%t diagnostic=%q",
-						f.at.Sub(start).Round(time.Millisecond), f.width, f.height, f.visible, f.fg, f.bg, f.selecting, f.diagnostic)
+						f.at.Sub(time.Time{}), f.width, f.height, f.visible, f.fg, f.bg, f.selecting, f.diagnostic)
 				}
 				t.Fatalf("timed out waiting for %s", label)
 			}
 		}
 	}
 	await("first reader layout", func(f copyNoticeFrame) bool { return !f.visible })
-	return gui, await
+	advance := func(d time.Duration) copyNoticeFrame {
+		t.Helper()
+		at := realGUIUpdate(t, gui.g, gui.loop, "advance notice clock", func() time.Time {
+			clock.Advance(d)
+			now := clock.Now()
+			// Tag the frame only after the UI consumes all due timer updates.
+			r.post(func() { applied = now })
+			return now
+		})
+		return await("redraw after timer updates", func(f copyNoticeFrame) bool { return f.at == at })
+	}
+	return gui, await, advance
+}
+
+func checkCopyNoticeFade(t *testing.T, first copyNoticeFrame, advance func(time.Duration) copyNoticeFrame) {
+	t.Helper()
+	if f := advance(999 * time.Millisecond); !f.visible || f.fg != first.fg || f.bg != first.bg {
+		t.Fatal("confirmation faded before its readable hold")
+	}
+	last, dimmed := first.contrast(), 0
+	for step := 0; step < 5; step++ {
+		delay := 100 * time.Millisecond
+		if step == 0 {
+			delay = time.Millisecond
+		}
+		f := advance(delay)
+		if !f.visible {
+			t.Fatalf("notice disappeared during fade step %d", step+1)
+		}
+		contrast := f.contrast()
+		if contrast > last {
+			t.Fatalf("fade increased contrast from %d to %d", last, contrast)
+		}
+		if contrast < last {
+			dimmed++
+		}
+		last = contrast
+	}
+	if dimmed < 3 {
+		t.Fatalf("saw only %d dimming steps", dimmed)
+	}
+	if !advance(99*time.Millisecond).visible || advance(time.Millisecond).visible {
+		t.Fatal("notice should expire exactly 1500 ms after it appeared")
+	}
 }
 
 func TestCopyNoticeLightFade(t *testing.T) {
@@ -295,29 +342,12 @@ func TestCopyNoticeLightFade(t *testing.T) {
 	dir := clipboardHelper(t, "xclip")
 	r, _ := chapterModalReaderFromRows(t, []SourceLine{{Text: "abcd"}}, 0)
 	r.themeIndex = ThemeIndexForID("gruvbox-light")
-	gui, await := observeCopyNotice(t, r, dir)
+	gui, await, advance := observeCopyNotice(t, r, dir)
 	writeRealGUIInput(t, gui.master, "v\x1b[1;2Cc", "show light-theme confirmation and leave idle")
-	last := await("readable Gruvbox Light colors", func(f copyNoticeFrame) bool {
+	first := await("readable Gruvbox Light colors", func(f copyNoticeFrame) bool {
 		return f.visible && f.fg == 238 && f.bg == 224
 	})
-	dimmed := 0
-	for {
-		next := await("next Gruvbox Light color or expiry", func(f copyNoticeFrame) bool {
-			return !f.visible || f.fg != last.fg || f.bg != last.bg
-		})
-		if !next.visible {
-			break
-		}
-		if delta := next.contrast() - last.contrast(); delta > 0 {
-			t.Fatalf("fade brightened: fg/bg %d/%d → %d/%d", last.fg-1, last.bg-1, next.fg-1, next.bg-1)
-		} else if delta < 0 {
-			dimmed++
-		}
-		last = next
-	}
-	if dimmed < 3 {
-		t.Fatalf("saw only %d dimming steps", dimmed)
-	}
+	checkCopyNoticeFade(t, first, advance)
 }
 
 func TestCopyNoticeAnimation(t *testing.T) {
@@ -336,7 +366,7 @@ func TestCopyNoticeAnimation(t *testing.T) {
 	}
 	r, _ := chapterModalReaderFromRows(t, rows, 0)
 	r.Spread = false
-	gui, await := observeCopyNotice(t, r, dir)
+	gui, await, advance := observeCopyNotice(t, r, dir)
 	coveredCells := func() []termbox.Cell {
 		w, h := termbox.Size()
 		width := utf8.RuneCountInString(copyNoticeExpectedRows[0])
@@ -357,42 +387,19 @@ func TestCopyNoticeAnimation(t *testing.T) {
 	const copyKeys = "v\x1b[1;2Cc"
 	writeRealGUIInput(t, gui.master, copyKeys, "show confirmation and leave terminal idle")
 	first := await("confirmation", full)
-	last := first.contrast()
-	fades := 0
-	for {
-		f := await("fade or expiry while idle", func(f copyNoticeFrame) bool {
-			return !f.visible || f.contrast() != last
-		})
-		if !f.visible {
-			elapsed := f.at.Sub(first.at)
-			if fades < 3 || elapsed < 1300*time.Millisecond || elapsed > 2100*time.Millisecond {
-				t.Fatalf("notice expired at %v after only %d observed colors", elapsed, fades)
-			}
-			break
-		}
-		if fades == 0 && f.at.Sub(first.at) < 800*time.Millisecond {
-			t.Fatal("confirmation faded before its readable hold")
-		}
-		if contrast := f.contrast(); contrast >= last {
-			t.Fatalf("fade increased contrast from %d to %d", last, contrast)
-		} else {
-			last = contrast
-		}
-		fades++
-	}
+	checkCopyNoticeFade(t, first, advance)
 	restored := realGUIUpdate(t, gui.g, gui.loop, "inspect restored reader cells", coveredCells)
 	if !slices.Equal(restored, underlay) {
 		t.Fatal("underlying glyphs or colors were not restored")
 	}
 
 	writeRealGUIInput(t, gui.master, copyKeys, "start older confirmation")
-	old := await("older confirmation", full)
-	faded := await("older confirmation starts fading", func(f copyNoticeFrame) bool {
-		return f.visible && !full(f)
-	})
-	writeRealGUIInput(t, gui.master, copyKeys+copyKeys, "make two rapid copies during the old fade")
-	fresh := await("fresh confirmation", func(f copyNoticeFrame) bool { return full(f) && f.at.After(faded.at) })
-	gui.send(t, "", "flush latest successful copy")
+	await("older confirmation", full)
+	if faded := advance(time.Second); !faded.visible || full(faded) {
+		t.Fatal("older confirmation did not start fading")
+	}
+	gui.send(t, copyKeys+copyKeys, "make two rapid copies during the old fade")
+	await("fresh confirmation", full)
 	if got := strings.Count(clipboardFixtureFile(t, dir, "calls"), "\n"); got != 4 {
 		t.Fatalf("clipboard attempts = %d, want 4", got)
 	}
@@ -403,14 +410,17 @@ func TestCopyNoticeAnimation(t *testing.T) {
 	if !realGUIUpdate(t, gui.g, gui.loop, "inspect recentered painted cells", func() bool { return copyNoticeCellsMatch(223, 237) }) {
 		t.Fatal("resized confirmation was not centered in terminal cells")
 	}
-	firstFade := await("fresh notice outlives older timer", func(f copyNoticeFrame) bool { return !full(f) })
-	if !firstFade.visible || firstFade.at.Sub(fresh.at) < 750*time.Millisecond || firstFade.at.Sub(old.at) < 1550*time.Millisecond {
+	if !full(advance(999 * time.Millisecond)) {
 		t.Fatal("older confirmation advanced or removed the fresh one")
 	}
+	if firstFade := advance(time.Millisecond); !firstFade.visible || full(firstFade) {
+		t.Fatal("fresh confirmation did not start fading after its own hold")
+	}
 	setRealGUITerminalSize(t, copyNoticeNarrowWidth, 20)
-	await("expiry redraw while too narrow to show", func(f copyNoticeFrame) bool {
-		return f.width == copyNoticeNarrowWidth && !f.visible && f.at.Sub(fresh.at) >= 1450*time.Millisecond
-	})
+	await("hide during fade", func(f copyNoticeFrame) bool { return f.width == copyNoticeNarrowWidth && !f.visible })
+	if advance(500 * time.Millisecond).visible {
+		t.Fatal("notice visible on narrow terminal at expiry")
+	}
 	setRealGUITerminalSize(t, 80, 24)
 	await("expired confirmation is not resurrected by resize", func(f copyNoticeFrame) bool { return f.width == 80 && !f.visible })
 

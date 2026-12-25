@@ -105,12 +105,7 @@ func TestBookSearchPreview(t *testing.T) {
 	if !p.SearchState().Searching {
 		t.Fatal("submission did not start a scan")
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for p.SearchState().Searching && time.Now().Before(deadline) {
-		p.ApplyPending()
-		time.Sleep(time.Millisecond)
-	}
-	if s := p.SearchState(); !s.Preview || s.Page != target || s.Chapter != "Wood" ||
+	if s := tui.WaitForSearch(t, p); !s.Preview || s.Page != target || s.Chapter != "Wood" ||
 		!strings.Contains(s.Excerpt, passage) || s.Position != (history.Position{Offset: 257}) {
 		t.Fatalf("preview = %+v, want page %d", s, target)
 	}
@@ -145,13 +140,7 @@ func TestBookSearchStaleCompletion(t *testing.T) {
 		s.Enter()
 		s.Input(booksearch.EditSearchQuery, rune(query[0]))
 		s.Input(booksearch.SubmitSearch, 0)
-		select {
-		case apply := <-events:
-			return s, apply
-		case <-time.After(2 * time.Second):
-			t.Fatal("scan did not post a result")
-		}
-		return nil, nil
+		return s, nextSearchResult(t, events)
 	}
 	first, late := submit("f")
 	first.Exit()
@@ -180,12 +169,8 @@ func TestBookSearchReflowSharedOffset(t *testing.T) {
 	defer s.Exit()
 	s.Input(booksearch.EditSearchQuery, 'B')
 	s.Input(booksearch.SubmitSearch, 0)
-	select {
-	case apply := <-events:
-		apply()
-	case <-time.After(2 * time.Second):
-		t.Fatal("scan did not finish")
-	}
+	apply := nextSearchResult(t, events)
+	apply()
 	check := func(page, row int) {
 		t.Helper()
 		if got := s.State(); !got.Preview || got.Page != page || got.Position != (history.Position{Offset: 2, Row: row}) {
@@ -227,20 +212,7 @@ func submitSearch(t *testing.T, p *tui.AppPresenter, query string) tui.SearchSta
 		p.Search(tui.EditSearchQuery, ch)
 	}
 	p.Search(tui.SubmitSearch, 0)
-	return waitBookSearch(t, p)
-}
-
-func waitBookSearch(t *testing.T, p *tui.AppPresenter) tui.SearchState {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for p.SearchState().Searching && time.Now().Before(deadline) {
-		p.ApplyPending()
-		time.Sleep(time.Millisecond)
-	}
-	if p.SearchState().Searching {
-		t.Fatalf("scan for %q did not finish", p.SearchState().Query)
-	}
-	return p.SearchState()
+	return tui.WaitForSearch(t, p)
 }
 
 func TestBookSearchLiveEditing(t *testing.T) {
@@ -252,7 +224,7 @@ func TestBookSearchLiveEditing(t *testing.T) {
 	if !p.SearchState().Searching {
 		t.Fatal("editing did not start a search")
 	}
-	live := waitBookSearch(t, p)
+	live := tui.WaitForSearch(t, p)
 	if live.Preview || live.Page <= original.Visible || live.Query != "fo" || live.Caret != 2 ||
 		live.Match != (history.Bookmark{Start: 246, End: 248}) || p.Reading() != original {
 		t.Fatalf("live search = %+v, reading = %+v", live, p.Reading())
@@ -265,11 +237,11 @@ func TestBookSearchLiveEditing(t *testing.T) {
 	if got := p.SearchState(); got.Match.End != 0 || !got.Searching || got.Preview {
 		t.Fatalf("obsolete highlight retained = %+v", got)
 	}
-	if got := waitBookSearch(t, p); got.Match.End != 249 || got.Preview {
+	if got := tui.WaitForSearch(t, p); got.Match.End != 249 || got.Preview {
 		t.Fatalf("narrowed query = %+v", got)
 	}
 	p.Search(tui.DeleteSearchCharacter, 0)
-	if got := waitBookSearch(t, p); got != live {
+	if got := tui.WaitForSearch(t, p); got != live {
 		t.Fatalf("backspace = %+v", got)
 	}
 	p.Search(tui.DeleteSearchCharacter, 0)
@@ -292,12 +264,67 @@ func TestBookSearchLiveEditing(t *testing.T) {
 	if got := p.SearchState(); !got.Submitted || !got.Searching || got.Query != "fox" {
 		t.Fatalf("pending submission = %+v", got)
 	}
-	if got := waitBookSearch(t, p); !got.Preview || got.Submitted || got.Match.End != 249 || p.Reading() != original {
+	if got := tui.WaitForSearch(t, p); !got.Preview || got.Submitted || got.Match.End != 249 || p.Reading() != original {
 		t.Fatalf("first Enter = %+v, reading = %+v", got, p.Reading())
 	}
 	p.Search(tui.SubmitSearch, 0)
 	if p.SearchState().Open || p.Reading().Position.Offset != 246 {
 		t.Fatalf("second Enter = %+v, reading = %+v", p.SearchState(), p.Reading())
+	}
+}
+
+func nextSearchResult(t *testing.T, events <-chan func()) func() {
+	t.Helper()
+	select {
+	case apply := <-events:
+		return apply
+	case <-time.After(2 * time.Second):
+		t.Fatal("scan did not post a result")
+		return nil
+	}
+}
+
+func TestBookSearchSubmittedResults(t *testing.T) {
+	for _, order := range []string{"stale first", "current first"} {
+		t.Run(order, func(t *testing.T) {
+			p := searchFB2(t, "<section><p>First fox.</p></section>")
+			events := make(chan func(), 1)
+			s := booksearch.New(&p.Reader, nil, "Wood", func(apply func()) { events <- apply })
+			s.Enter()
+			defer s.Exit()
+			confirmations := 0
+			s.OnConfirmed = func(booksearch.Result) { confirmations++ }
+
+			// Hold the first completion before typing the next letter so
+			// cancellation cannot coalesce the two requests.
+			s.Input(booksearch.EditSearchQuery, 'f')
+			stale := nextSearchResult(t, events)
+			s.Input(booksearch.EditSearchQuery, 'o')
+			s.Input(booksearch.SubmitSearch, 0)
+			current := nextSearchResult(t, events)
+			pending := s.State()
+			if !pending.Submitted || !pending.Searching || pending.Preview {
+				t.Fatalf("expected pending submission, got %+v", pending)
+			}
+			if order == "stale first" {
+				stale()
+				if got := s.State(); got != pending || confirmations != 0 {
+					t.Fatalf("canceled draft completed the submission: %+v", got)
+				}
+			}
+			current()
+			preview := s.State()
+			if !preview.Preview || preview.Searching || preview.Submitted || preview.Query != "fo" ||
+				preview.Match != (history.Bookmark{Start: 6, End: 8}) {
+				t.Fatalf("submitted result = %+v", preview)
+			}
+			if order == "current first" {
+				stale()
+			}
+			if got := s.State(); got != preview || confirmations != 1 {
+				t.Fatalf("final preview = %+v, confirmations = %d", got, confirmations)
+			}
+		})
 	}
 }
 
@@ -307,20 +334,10 @@ func TestBookSearchDraftLifetime(t *testing.T) {
 	s := booksearch.New(&p.Reader, nil, "Wood", func(apply func()) { events <- apply })
 	s.Enter()
 	defer s.Exit()
-	next := func() func() {
-		t.Helper()
-		select {
-		case apply := <-events:
-			return apply
-		case <-time.After(2 * time.Second):
-			t.Fatal("scan did not post a result")
-		}
-		return nil
-	}
 	s.Input(booksearch.EditSearchQuery, 'f')
-	earlier := next()
+	earlier := nextSearchResult(t, events)
 	s.Input(booksearch.EditSearchQuery, 'o')
-	current := next()
+	current := nextSearchResult(t, events)
 	p.Resize(8, 7)
 	current()
 	live := s.State()
@@ -344,7 +361,7 @@ func TestBookSearchDraftLifetime(t *testing.T) {
 		t.Fatalf("reset = %+v", reset)
 	}
 	s.Input(booksearch.EditSearchQuery, 'f')
-	late := next()
+	late := nextSearchResult(t, events)
 	s.Input(booksearch.DeleteSearchCharacter, 0)
 	late()
 	if cleared := s.State(); cleared.Query != "" || cleared.Match.End != 0 || cleared.Searching {
@@ -358,7 +375,7 @@ func TestBookSearchLiveDiagnostics(t *testing.T) {
 	p.Search(tui.ShowSearch, 0)
 	for _, query := range []string{"[", "z", " "} {
 		p.Search(tui.EditSearchQuery, rune(query[0]))
-		if got := waitBookSearch(t, p); got.Preview || got.Page != 0 || got.Message != "" || got.Match.End != 0 {
+		if got := tui.WaitForSearch(t, p); got.Preview || got.Page != 0 || got.Message != "" || got.Match.End != 0 {
 			t.Errorf("live %q = %+v", query, got)
 		}
 		p.Search(tui.SubmitSearch, 0)
@@ -616,7 +633,7 @@ func TestBookSearchResumeLifetime(t *testing.T) {
 	for _, ch := range "hare" {
 		p.Search(tui.EditSearchQuery, ch)
 	}
-	if s := waitBookSearch(t, p); s.Preview || s.Match.Start != 8 {
+	if s := tui.WaitForSearch(t, p); s.Preview || s.Match.Start != 8 {
 		t.Fatalf("live draft = %+v", s)
 	}
 	check("fox")
@@ -776,7 +793,7 @@ func TestBookSearchCounter(t *testing.T) {
 	}
 	p.Search(tui.ShowSearch, 0)
 	p.Search(tui.EditSearchQuery, 'x')
-	if s := waitBookSearch(t, p); s.Preview || s.Number != 0 || s.Total != 0 {
+	if s := tui.WaitForSearch(t, p); s.Preview || s.Number != 0 || s.Total != 0 {
 		t.Fatalf("editing = %+v", s)
 	}
 	p.Search(tui.SubmitSearch, 0)
@@ -804,7 +821,7 @@ func TestBookSearchCounter(t *testing.T) {
 	if s := p.SearchState(); !s.Submitted || s.Number != 0 || s.Total != 0 {
 		t.Fatalf("pending = %+v", s)
 	}
-	waitBookSearch(t, p)
+	tui.WaitForSearch(t, p)
 	check(4099)
 	p.Search(tui.DismissSearch, 0)
 	if s := p.SearchState(); s.Number != 0 || s.Total != 0 {
@@ -921,12 +938,8 @@ func TestBookSearchVisibleMatches(t *testing.T) {
 	s.Enter()
 	defer s.Exit()
 	s.Input(booksearch.EditSearchQuery, 'x')
-	select {
-	case apply := <-events:
-		apply()
-	case <-time.After(2 * time.Second):
-		t.Fatal("live scan did not finish")
-	}
+	apply := nextSearchResult(t, events)
+	apply()
 	view := reader.ReaderView{}
 	if got := view.PageText(r, 1, 2, s.Preview()); !strings.Contains(got, ";7m") || !strings.Contains(got, "48;5;") {
 		t.Fatalf("adjacent live hits = %q", got)

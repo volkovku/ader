@@ -7,27 +7,33 @@ import (
 	"time"
 
 	"ader/internal/tui/ui"
+	"ader/internal/tui/ui/uitest"
 
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
 )
 
 func TestNotice(t *testing.T) {
-	var notice ui.Notice
+	var clock uitest.Clock
+	notice := ui.Notice{Clock: &clock}
 	defer notice.Dismiss()
 	g := new(gocui.Gui)
 	theme := ui.Themes[ui.ThemeIndexForID(ui.DefaultThemeID)]
-	posted := make(chan func(), 4)
-	post := func(update func()) { posted <- update }
-	next := func() func() {
+	var posted []func()
+	post := func(update func()) { posted = append(posted, update) }
+	afterHold := func() func() {
 		t.Helper()
-		select {
-		case update := <-posted:
-			return update
-		case <-time.After(3 * time.Second):
-			t.Fatal("timer did not post a UI update")
-			return nil
+		clock.Advance(time.Second - time.Nanosecond)
+		if len(posted) != 0 {
+			t.Fatal("notice faded before the end of the hold")
 		}
+		clock.Advance(time.Nanosecond)
+		if len(posted) != 1 {
+			t.Fatalf("got %d updates after the hold, want 1", len(posted))
+		}
+		update := posted[0]
+		posted = nil
+		return update
 	}
 	draw := func(w, h int, want image.Rectangle, rows ...string) {
 		t.Helper()
@@ -55,7 +61,7 @@ func TestNotice(t *testing.T) {
 		"╭────────────────────────────╮",
 		"│  Text copied to clipboard  │",
 		"╰────────────────────────────╯")
-	old := next()
+	old := afterHold()
 	notice.Show(theme, post, "Directory added to favorites", "/home/ada/Books")
 	old()
 	rows := []string{
@@ -76,7 +82,7 @@ func TestNotice(t *testing.T) {
 		"│  OK       │",
 		"│  界   [0m  │",
 		"╰───────────╯")
-	pending := next()
+	pending := afterHold()
 	notice.Dismiss()
 	pending()
 	draw(80, 24, hidden)
@@ -87,10 +93,46 @@ func TestNotice(t *testing.T) {
 	notice.Show(theme, post, "active")
 	notice.Show(theme, nil, "missing scheduler")
 	draw(80, 24, hidden)
-	select {
-	case <-posted:
+	clock.Advance(2 * time.Second)
+	if len(posted) != 0 {
 		t.Fatal("a cancelled or empty notice posted an update")
-	case <-time.After(1100 * time.Millisecond):
+	}
+}
+
+func TestNoticeDelayedUpdate(t *testing.T) {
+	var clock uitest.Clock
+	notice := ui.Notice{Clock: &clock}
+	defer notice.Dismiss()
+	var updates []func()
+	notice.Show(ui.Themes[0], func(f func()) { updates = append(updates, f) }, "OK")
+	clock.Advance(time.Second)
+	if len(updates) != 1 {
+		t.Fatalf("got %d updates, want one queued fade", len(updates))
+	}
+	// The UI receives the first fade after two frame deadlines have passed.
+	clock.Advance(250 * time.Millisecond)
+	updates[0]()
+	clock.Advance(49 * time.Millisecond)
+	if len(updates) != 1 {
+		t.Fatal("timer fired before the next frame boundary")
+	}
+	clock.Advance(time.Millisecond)
+	if len(updates) != 2 {
+		t.Fatal("delayed callback shifted the next frame deadline")
+	}
+	g := new(gocui.Gui)
+	clock.Advance(199 * time.Millisecond)
+	if bounds, err := notice.Draw(g, 80, 24); err != nil || bounds.Empty() {
+		t.Fatalf("notice missing before expiry: %v, %v", bounds, err)
+	}
+	clock.Advance(time.Millisecond)
+	if bounds, err := notice.Draw(g, 80, 24); err != nil || !bounds.Empty() {
+		t.Fatalf("notice still visible at expiry: %v, %v", bounds, err)
+	}
+	updates[1]()
+	clock.Advance(time.Second)
+	if len(updates) != 2 {
+		t.Fatal("stale update restarted the expired timer")
 	}
 }
 
