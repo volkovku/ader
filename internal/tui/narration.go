@@ -37,7 +37,7 @@ func (r *AppPresenter) togglePlaybackPause(enqueue func(func())) error {
 }
 
 func (r *AppPresenter) narrationPreviewEligible() bool {
-	return r.navigationMenu() == nil && r.bookmarkModal == nil && r.chapterModal == nil && !r.opener.Active && r.opener.LibraryAdd == nil &&
+	return r.bookSearch() == nil && r.navigationMenu() == nil && r.bookmarkModal == nil && r.chapterModal == nil && !r.opener.Active && r.opener.LibraryAdd == nil &&
 		r.libraryScreen == nil && r.themePicker == nil && r.translationModal == nil && !r.HelpOpen && !r.narration.Modal()
 }
 

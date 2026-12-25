@@ -3,6 +3,7 @@ package tui
 import (
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/bookmarks"
+	"ader/internal/tui/booksearch"
 	"ader/internal/tui/exportui"
 	"ader/internal/tui/favorites"
 	"ader/internal/tui/filepicker"
@@ -86,6 +87,7 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
+	quitRoutes = append(quitRoutes, booksearch.Pane)
 	quitRoutes = append(quitRoutes, filepicker.NewDirectoryPane, favorites.RemovePane, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, exportui.Pane, translation.TranslationPane, navigationmenu.Pane, bookmarks.DeletePane)
 	for _, route := range quitRoutes {
 		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
@@ -161,6 +163,8 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 	}
 	theme := r.activeTheme()
 	switch name {
+	case booksearch.Pane:
+		return r.stack.Top().View.(booksearch.SearchView).Draw(g, theme)
 	case filepicker.NewDirectoryPane:
 		return r.stack.Top().View.(filepicker.NewDirectoryView).Draw(g, theme)
 	case favorites.Pane, favorites.RemovePane:

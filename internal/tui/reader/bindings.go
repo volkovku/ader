@@ -8,6 +8,8 @@ import (
 
 // Actions connects reader shortcuts to reader actions and other routes.
 type Actions struct {
+	OpenSearch                                                func(*gocui.Gui, *gocui.View) error
+	RepeatSearch                                              func(direction int)
 	OpenNavigation, OpenThemes, ToggleLayout, Quit, Translate func(*gocui.Gui, *gocui.View) error
 	TranslateInBrowser                                        func()
 	TurnPage                                                  func(int) error
@@ -35,8 +37,21 @@ func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 	}{
 		{'o', actions.OpenNavigation},
 		{'l', actions.ToggleLayout},
+		{'/', actions.OpenSearch},
 	} {
 		if err := ordinary("", shortcut.key, gocui.ModNone, shortcut.handler); err != nil {
+			return err
+		}
+	}
+	for _, key := range []rune{'n', 'N'} {
+		direction := 1
+		if key == 'N' {
+			direction = -1
+		}
+		if err := ordinary("", key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
+			actions.RepeatSearch(direction)
+			return nil
+		}); err != nil {
 			return err
 		}
 	}

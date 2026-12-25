@@ -9,6 +9,7 @@ import (
 	"ader/internal/tts"
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/bookmarks"
+	"ader/internal/tui/booksearch"
 	"ader/internal/tui/chapters"
 	"ader/internal/tui/exportui"
 	"ader/internal/tui/favorites"
@@ -88,6 +89,11 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		case route.Name == readerRoute:
 			r.readerView.View = screen
 			return &r.readerView
+		case route.Name == booksearch.Pane:
+			view := booksearch.SearchView{Presenter: route.Presenter.(*booksearch.SearchPresenter)}
+			screen.clear = func() error { return view.Clear(g) }
+			view.View = screen
+			return view
 		case bookdialog.IsDialogRoute(route.Name):
 			return bookdialog.NewView(&r.opener, route.Name, screen)
 		case libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name):
@@ -214,7 +220,21 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			return err
 		}
 	}
+	if err := (booksearch.SearchView{}).Bind(r.routeBinder(g, booksearch.Pane), r.Search); err != nil {
+		return err
+	}
 	if err := r.readerView.Bind(r.routeBinder(g, readerRoute), reader.Actions{
+		OpenSearch: func(*gocui.Gui, *gocui.View) error {
+			r.Search(ShowSearch, 0)
+			return nil
+		},
+		RepeatSearch: func(direction int) {
+			if direction > 0 {
+				r.Search(NextMatch, 0)
+			} else {
+				r.Search(PreviousMatch, 0)
+			}
+		},
 		OpenNavigation: r.openNavigation, OpenThemes: r.openThemePicker,
 		ToggleLayout: r.toggleLayout, Quit: quit, TurnPage: r.TurnPage, Selecting: r.Selecting, Select: r.SelectionInput,
 		Translate: r.openTranslation, TranslateInBrowser: r.TranslateSelectionInBrowser,
@@ -272,11 +292,20 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 	status.Frame = false
 	status.FgColor, status.BgColor = theme.FooterText, theme.Background
 	status.Clear()
-	if pages > 0 {
-		fmt.Fprint(status, r.progressLine(w, theme))
-	}
-	if err := r.drawBookStatus(g, theme, progressBottom < h); err != nil {
-		return err
+	if top := r.stack.Top(); top != nil && top.Name == booksearch.Pane {
+		if err := r.drawBookStatus(g, theme, false); err != nil {
+			return err
+		}
+		if err := top.View.(booksearch.SearchView).Draw(g, theme); err != nil {
+			return err
+		}
+	} else {
+		if pages > 0 {
+			fmt.Fprint(status, r.progressLine(w, theme))
+		}
+		if err := r.drawBookStatus(g, theme, progressBottom < h); err != nil {
+			return err
+		}
 	}
 	if err := r.drawBookDialog(g, theme); err != nil {
 		return err

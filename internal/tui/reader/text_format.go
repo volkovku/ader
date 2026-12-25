@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"unicode"
@@ -288,10 +289,11 @@ func StyledLine(text string, row Line, color, foreground gocui.Attribute, highli
 }
 
 func StyledLineWithSelection(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int) string {
-	return styledLine(text, row, color, foreground, highlights, start, end, nil, 0)
+	return styledLine(text, row, color, foreground, highlights, start, end, nil, nil, 0, nil, 0)
 }
 
-func styledLine(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int, bookmarks []TextStyle, focus gocui.Attribute) string {
+func styledLine(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int,
+	match, secondary []TextStyle, muted gocui.Attribute, bookmarks []TextStyle, focus gocui.Attribute) string {
 	var styles []TextStyle
 	if row.Styles != nil {
 		styles = *row.Styles
@@ -299,7 +301,7 @@ func styledLine(text string, row Line, color, foreground gocui.Attribute, highli
 	if len(highlights) != 0 {
 		styles = MergeSpeechStyles(row.Text, styles, highlights)
 	}
-	if len(styles) == 0 && start == end && len(bookmarks) == 0 {
+	if len(styles) == 0 && start == end && len(bookmarks) == 0 && len(match) == 0 && len(secondary) == 0 {
 		return ui.AnsiText(text, color)
 	}
 	styles = ProjectStyles(row.Text, text, styles)
@@ -309,23 +311,53 @@ func styledLine(text string, row Line, color, foreground gocui.Attribute, highli
 	if start != end {
 		styles = MergeSpeechStyles(text, styles, []TextStyle{{start, end, gocui.AttrReverse}})
 	}
+	if len(match) != 0 {
+		match = projectBookmarks(row.Text, text, match)
+		for i := range match {
+			match[i].Attributes = gocui.AttrReverse
+		}
+		styles = MergeSpeechStyles(text, styles, match)
+	}
 	bookmarks = projectBookmarks(row.Text, text, bookmarks)
+	secondary = projectBookmarks(row.Text, text, secondary)
 	var output strings.Builder
 	at := 0
+	paint := func(from, end int, attrs gocui.Attribute) {
+		for len(secondary) > 0 && secondary[0].Start < end {
+			hit := secondary[0]
+			if from < hit.Start {
+				output.WriteString(ui.AnsiText(text[from:hit.Start], attrs))
+				from = hit.Start
+			}
+			to := min(hit.End, end)
+			if attrs&gocui.AttrReverse != 0 {
+				output.WriteString(ui.AnsiText(text[from:to], attrs))
+			} else {
+				fmt.Fprintf(&output, "\x1b[48;5;%dm%s\x1b[0m", muted-1, ui.AnsiText(text[from:to], attrs))
+			}
+			from = to
+			if to == hit.End {
+				secondary = secondary[1:]
+			} else {
+				secondary[0].Start = to
+			}
+		}
+		output.WriteString(ui.AnsiText(text[from:end], attrs))
+	}
 	write := func(end int, base, attrs gocui.Attribute) {
 		for len(bookmarks) > 0 && bookmarks[0].Start < end {
 			mark := bookmarks[0]
-			output.WriteString(ui.AnsiText(text[at:mark.Start], base|attrs))
+			paint(at, mark.Start, base|attrs)
 			at = min(mark.End, end)
 			format := base & (gocui.AttrBold | gocui.AttrItalic | gocui.AttrUnderline | gocui.AttrReverse)
-			output.WriteString(ui.AnsiText(text[mark.Start:at], focus|gocui.AttrItalic|attrs|format))
+			paint(mark.Start, at, focus|gocui.AttrItalic|attrs|format)
 			if at == mark.End {
 				bookmarks = bookmarks[1:]
 			} else {
 				bookmarks[0].Start = at
 			}
 		}
-		output.WriteString(ui.AnsiText(text[at:end], base|attrs))
+		paint(at, end, base|attrs)
 		at = end
 	}
 	for _, style := range styles {

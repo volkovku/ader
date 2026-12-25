@@ -19,6 +19,7 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | Package | Responsibility |
 | --- | --- |
 | [`reader`](internal/tui/reader) | Reading position, pagination and reflow, page rendering, and book-wide text selection |
+| [`booksearch`](internal/tui/booksearch) | Current book query, background scan, temporary preview and excerpt |
 | [`bookdialog`](internal/tui/bookdialog) | Recent books, the File System book host, and the registered Library list |
 | [`favorites`](internal/tui/favorites) | Saved directory list, path search and removal question |
 | [`filepicker`](internal/tui/filepicker) | Reusable file and folder navigation, presentation, and host actions |
@@ -100,6 +101,16 @@ Book actions captures the entry and source while the catalog owns the query and 
 The selected source opens the captured entry with `OpenWithLocation`. Its returned file or volume identifies the protected source. The draft combines catalog metadata with missing fields from the full book. The [exporter contract](internal/bookexport/export.go) supplies the descriptor, metadata fields and writer. FB2.ZIP wraps the FB2 writer. EPUB and MOBI share HTML rendering and generate navigation from chapter headings when the source has no table of contents.
 
 The [save operation](internal/bookexport/save.go) checks the source and destination, writes a private temporary file, closes it and publishes it in the chosen directory. A replacement requires confirmation and a second check of the target identity. Cancellation and publication share a lock. A successful publication updates the session folder even when resize dismisses the route before the UI completion. AppPresenter waits for write cleanup on shutdown. The export path opens no reader session.
+
+## Search the current book
+
+The reader opens [Book search](internal/tui/book_search.go) as a child route. The application presenter stops narration before the transition. The search view takes focus on the bottom row and uses the progress row for the title and shortcuts. The reader draws the preview page and its illustrations using the selected source range. Its committed position stays available for reflow and cancellation.
+
+The [search presenter](internal/tui/booksearch/presenter.go) captures the original reading position. One worker builds the [clipboard source](internal/tui/reader/search.go) from immutable source lines and reuses it across edits. Each query change cancels the previous scan and replaces any pending request. The worker scans with a case-insensitive Go regular expression and posts its result to the UI queue. The callback checks cancellation before applying it. Exiting cancels the scan and closes the request channel.
+
+During editing the reader displays the first occurrence while the query keeps focus. The first Enter opens the chapter and excerpt when the current scan finishes. The [match index](internal/tui/booksearch/matches.go) stores gaps and lengths in small blocks. The reader looks up ranges intersecting each page and draws the current match in reverse video with a muted background on other occurrences. On reflow it resolves the selected range again, including its row discriminator, and projects the highlights alongside inline styles and bookmarks. The second Enter saves the position through the ordinary jump path. A failed write keeps the preview available for retry.
+
+When a submission opens a preview, the application presenter retains the query, immutable source and match index until book replacement or shutdown. The reader’s `n` and `N` shortcuts create a fresh search route and use the index to find the first or last occurrence on the visible pages. The search presenter resolves starts against the current pagination and wraps when needed. The view reserves room for the chapter and then the right-aligned result number, shortening hints first.
 
 ## Bookmarks
 

@@ -19,6 +19,7 @@ import (
 	"ader/internal/tts"
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/bookmarks"
+	"ader/internal/tui/booksearch"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/navigationmenu"
 	"ader/internal/tui/reader"
@@ -47,6 +48,7 @@ type AppPresenter struct {
 	chapters           []chapterEntry
 	chapterModal       *chapterDialog
 	bookmarkModal      *bookmarks.BookmarkPresenter
+	lastSearch         booksearch.Result
 	bookRevision       uint64
 	viewportKnown      bool
 	events             presenterEvents
@@ -130,6 +132,7 @@ func NewAppPresenter(options StartupOptions) (*AppPresenter, error) {
 func (r *AppPresenter) Close() {
 	r.cancelBrowserTranslation()
 	r.stack.Close()
+	r.lastSearch = booksearch.Result{}
 	r.exportWrites.Wait()
 	r.events.mu.Lock()
 	r.events.closed, r.events.pending, r.events.wake = true, nil, nil
@@ -154,6 +157,9 @@ func (r *AppPresenter) Resize(width, height int) {
 	r.advanceNarrationPreview()
 	revision := r.ImageRevision
 	r.Reader.Reflow(r.activeTheme())
+	if search := r.bookSearch(); search != nil && revision != r.ImageRevision {
+		search.Reflow()
+	}
 	if r.bookmarkModal != nil && revision != r.ImageRevision {
 		r.bookmarkModal.Entries = r.BookmarkPassages()
 	}
@@ -166,6 +172,9 @@ func (r *AppPresenter) Resize(width, height int) {
 }
 
 func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
+	if !booksearch.Fits(width, height) {
+		r.popRoute(booksearch.Pane)
+	}
 	if !navigationmenu.Fits(width, height) {
 		r.popRoute(navigationmenu.Pane)
 	}
@@ -195,7 +204,7 @@ func (r *AppPresenter) dismissUndersizedDialogs(width, height int) {
 
 // TurnPage moves by one page or spread in the requested direction.
 func (r *AppPresenter) TurnPage(direction int) error {
-	if r.Selecting() || r.navigationMenu() != nil || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil || r.translationModal != nil ||
+	if r.bookSearch() != nil || r.Selecting() || r.navigationMenu() != nil || r.libraryScreen != nil || r.opener.Active || r.themePicker != nil || r.translationModal != nil ||
 		r.HelpOpen || r.bookmarkModal != nil || r.chapterModal != nil || r.narration.Modal() || r.CurrentPage == 0 {
 		return nil
 	}
@@ -208,7 +217,7 @@ func (r *AppPresenter) TurnPage(direction int) error {
 
 // ToggleSpread switches between single-page and spread layout.
 func (r *AppPresenter) ToggleSpread() {
-	if r.navigationMenu() != nil || r.bookmarkModal != nil {
+	if r.bookSearch() != nil || r.navigationMenu() != nil || r.bookmarkModal != nil {
 		return
 	}
 	r.narration.Stop()
@@ -248,7 +257,7 @@ func (r *AppPresenter) BookDialog(action BookDialogAction) error {
 
 func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(func()), rows int) error {
 	d := &r.opener
-	if r.navigationMenu() != nil || r.libraryScreen != nil || d.LibraryAdd != nil || r.bookmarkModal != nil || r.chapterModal != nil ||
+	if r.bookSearch() != nil || r.navigationMenu() != nil || r.libraryScreen != nil || d.LibraryAdd != nil || r.bookmarkModal != nil || r.chapterModal != nil ||
 		r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.Selecting() || r.narration.Modal() {
 		return nil
 	}
@@ -283,7 +292,7 @@ func (r *AppPresenter) Chapters() ChapterState {
 
 // Chapter applies an action to the chapter modal or its search query.
 func (r *AppPresenter) Chapter(action ChapterAction, character rune) error {
-	if r.HelpOpen {
+	if r.bookSearch() != nil || r.HelpOpen {
 		return nil
 	}
 	switch action {
@@ -370,6 +379,13 @@ func (r *AppPresenter) useBook(location book.Location, b *book.Book) error {
 		r.Resize(r.Width, r.Height)
 	}
 	return nil
+}
+
+// SetBook dismisses any scan using the previous book's source before replacing it.
+func (r *AppPresenter) SetBook(b *book.Book, position history.Position) {
+	r.Search(DismissSearch, 0)
+	r.lastSearch = booksearch.Result{}
+	r.Reader.SetBook(b, position)
 }
 
 func (r *AppPresenter) goToPage(page int, position history.Position) error {

@@ -28,7 +28,7 @@ func (r *AppPresenter) NarrationInput(action NarrationAction) error {
 		r.narration.Stop()
 		return nil
 	}
-	if r.Selecting() || r.navigationMenu() != nil || r.translationModal != nil {
+	if r.bookSearch() != nil || r.Selecting() || r.navigationMenu() != nil || r.translationModal != nil {
 		return nil
 	}
 	switch action {

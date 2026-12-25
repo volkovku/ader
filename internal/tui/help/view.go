@@ -165,6 +165,8 @@ func (c Context) Layout(width int) HelpContentLayout {
 			"c               Open Chapters",
 			"v               Select text / Toggle Shift",
 			"B               Open Bookmarks",
+			"/               Search current book",
+			"n / N           Resume search forward / backward",
 			"q / Esc         Leave selection",
 			"t in selection  Translate selected text",
 			"Shift+T in selection  Open Google Translate",

@@ -30,6 +30,10 @@ Ader is a terminal book reader. It opens FB2, EPUB, and MOBI books, searches loc
 
 **Chapters** — The standalone chapter modal for the current book. It shows a chapter list with start pages from the current pagination and a preview of the selected chapter. Its search is a case-insensitive regular expression over chapter titles.
 
+**Book search** — The reader’s regular expression search over the current book’s clipboard source. A **match** is a half-open UTF-8 byte range in that source. Editing the query shows the first match on the reader page. The first Enter opens the **search preview** with the chapter, excerpt and result number when space allows. The second saves the position of the first visible matched character. Canceling returns to the original reading position.
+
+**Confirmed search** — The latest query that opened a preview for the current book. The reader’s `n` and `N` shortcuts reopen its first or last visible match, wrapping through the book when the visible pages contain no match. The **result number** counts occurrences from one in source order.
+
 **Bookmarks** — The current book’s saved passages, in reading order. The dialog shows the page at each passage’s start and previews the selected text. Search matches the full passage.
 
 **Page** — A unit of rendered book content in the current terminal layout. A **spread** shows up to two consecutive pages side by side, with the left page serving as the current page.

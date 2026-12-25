@@ -4,6 +4,7 @@ import (
 	"image"
 
 	"ader/internal/tui/bookdialog"
+	"ader/internal/tui/booksearch"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/ui"
 
@@ -15,7 +16,7 @@ import (
 // follow the same rules without changing a view's stored colors.
 func (r *terminalView) shadeBackdrop(g *gocui.Gui) {
 	top := r.stack.Top()
-	if top == nil || top.Name == readerRoute || top.Name == ThemePickerPane {
+	if top == nil || top.Name == readerRoute || top.Name == ThemePickerPane || top.Name == booksearch.Pane {
 		return
 	}
 	foreground := foregroundBounds(g, top.Name)

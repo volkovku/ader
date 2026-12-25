@@ -53,6 +53,8 @@ Book results show the title, author, and series and number when available. Match
 ## Read and navigate
 
 - **Pages:** Read one page at a time or in a two-page spread. Text reflows when you resize the terminal, and Ader keeps your place. It saves your place for each book, including books opened from library archives.
+- **Search the current book:** Press `/` and type a Go regular expression. Ader shows the first match at or after your reading position as you type, wrapping to the start if needed. The current match appears in reverse video and other visible matches have a softer background. Press `Enter` to see the chapter and excerpt. When space permits, `[3/5]` shows the third of five matches in book order. Use `n` and `N` to move between matches or `/` for a fresh query. Press `Enter` again to save the jump or `Esc` to return to your original position. Search ignores case by default and treats Russian `е` and `ё` alike. Use `\n` or `\s+` for source line breaks. Opening search stops narration. The terminal needs at least 8 columns and 7 rows.
+- **Resume a search:** In the reader, press `n` or `N` to reopen the last confirmed query for this book. These keys select the first or last match on the visible page or spread. If there are no matches there, they find the next or previous match in the book, wrapping at either end. Ader remembers the query when the first Enter opens the preview. Opening another book or quitting clears it.
 - **Images:** Covers and illustrations in PNG, JPEG, and GIF display through Kitty Graphics in supported terminals such as Kitty, Ghostty, and WezTerm. In other terminals, including inside tmux, Ader draws them with colored half-blocks.
 - **Chapters:** Press `c` to open the table of contents with a text preview. Press `/` in the chapter window to search with a regular expression. The reading progress bar marks where chapters start.
 - **Bookmarks:** Press `v`, extend the selection, and press `b` to save a passage. Ader highlights it in italics using the theme’s focus color and remembers it across restarts. A new bookmark replaces every bookmark it overlaps. The caret stays at the end of the passage and Shift lock turns off. Select another passage or leave selection with `Esc` or `q`, then press `B` to browse bookmarks in reading order. Use `/` to search the full text with a case-insensitive regular expression, then `n` or `N` to repeat the search. Press `Enter` to jump to the start or `Esc` to close the list. Outside search, press `d` or Delete to ask about removing the selected bookmark. Check the passage in the question, then press lowercase `y` to delete it or lowercase `n` or `Esc` to cancel.
@@ -66,6 +68,8 @@ Book results show the title, author, and series and number when available. Match
 | `j`, Right, Page Down | Turn forward |
 | `k`, Left, Page Up | Turn backward |
 | `l` | Switch between one page and a two-page spread |
+| `/` | Search the current book |
+| `n`, `N` | Resume the last confirmed search forward or backward |
 | `o`, `Esc` | Open the navigation menu |
 | `c` | Open Chapters |
 | `B` | Open Bookmarks |

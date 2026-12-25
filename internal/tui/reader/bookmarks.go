@@ -20,19 +20,24 @@ type bookmarkRow struct {
 }
 
 func (r *ReaderPresenter) indexBookmarkSource() {
-	if r.bookmarkSource != nil {
-		return
+	if r.bookmarkSource == nil {
+		r.bookmarkSource = indexSource(r.SourceLines)
 	}
+}
+
+func indexSource(lines []SourceLine) []bookmarkRow {
+	var rows []bookmarkRow
 	logical, source := 0, 0
-	for i, row := range r.SourceLines {
+	for i, row := range lines {
 		span := row.Span()
 		if span > 0 && !row.copyImageBlock {
 			text := row.copySourceText()
-			r.bookmarkSource = append(r.bookmarkSource, bookmarkRow{i, logical, source, text})
+			rows = append(rows, bookmarkRow{i, logical, source, text})
 			source += len(text) + 1
 		}
 		logical += span
 	}
+	return rows
 }
 
 func (r *ReaderPresenter) bookmarkOffset(point copyPoint, snap bool) int {

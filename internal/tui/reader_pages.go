@@ -3,6 +3,9 @@ package tui
 import "ader/internal/tui/reader"
 
 func (r *terminalView) readerPresentation() reader.Presentation {
+	if search := r.bookSearch(); search != nil {
+		return search.Preview()
+	}
 	presentation := reader.Presentation{HideArt: r.opener.Active || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.bookmarkModal != nil || r.chapterModal != nil}
 	if job := r.narration.Job; job != nil {
 		presentation.SpeechActive = true

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ader/internal/history"
 	"ader/internal/tts"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/ui"
@@ -16,6 +17,10 @@ import (
 
 // Presentation carries display effects that are supplied by other features.
 type Presentation struct {
+	PreviewPage int
+	Match       history.Bookmark
+	// Matches returns the ordered source ranges intersecting [start, end).
+	Matches      func(start, end int) []history.Bookmark
 	HideArt      bool
 	SpeechActive bool
 	Speech       tts.Span
@@ -34,6 +39,10 @@ type ReaderView struct {
 func (view *ReaderView) Draw(g *gocui.Gui, r *ReaderPresenter, w, h int, theme ui.Theme, presentation Presentation) ([]ImagePlacement, error) {
 	var placements []ImagePlacement
 	pages, pageHeight, _ := r.ReadingViewport(w, h)
+	firstPage := r.CurrentPage
+	if presentation.PreviewPage > 0 {
+		firstPage = presentation.PreviewPage
+	}
 	for i, name := range ReadingPageViews {
 		if i >= pages {
 			for _, view := range []string{name, name + "-frame", name + "-number"} {
@@ -53,22 +62,22 @@ func (view *ReaderView) Draw(g *gocui.Gui, r *ReaderPresenter, w, h int, theme u
 		}
 		v.Frame = false
 		v.FgColor, v.BgColor = theme.PageText, theme.PageBackground
+		page := firstPage + i
 		if r.Loaded {
 			textWidth, _ := v.Size()
 			v.Clear()
-			text := view.PageText(r, r.CurrentPage+i, textWidth, presentation)
+			text := view.PageText(r, page, textWidth, presentation)
 			if strings.HasPrefix(text, "\n") {
 				// gocui needs an initial cell to retain the first blank row.
 				fmt.Fprint(v, " ")
 			}
 			fmt.Fprint(v, text)
 			if view.Graphics != nil {
-				placements = r.PageImages(placements, r.CurrentPage+i, left+1, top+1, textWidth)
+				placements = r.PageImages(placements, page, left+1, top+1, textWidth)
 			}
 		} else if i == 0 && err == gocui.ErrUnknownView {
 			fmt.Fprint(v, "No book open")
 		}
-		page := r.CurrentPage + i
 		numberView := name + "-number"
 		if !showNumber || page > r.TotalPages {
 			if err := g.DeleteView(numberView); err != nil && err != gocui.ErrUnknownView {
@@ -126,6 +135,11 @@ func (v *ReaderView) PageText(r *ReaderPresenter, page, width int, presentation 
 	}
 	var rows []string
 	first := r.PageStarts[page-1]
+	visible := r.visibleMatches(page, presentation)
+	var muted gocui.Attribute
+	if len(visible) > 0 {
+		muted = ui.InputBackground(r.PageTheme.PageText, r.PageTheme.PageBackground)
+	}
 	showArt := v.Graphics == nil && !presentation.HideArt
 	for i := 0; i < len(readingRows); i++ {
 		line := r.Lines[first+i]
@@ -153,7 +167,12 @@ func (v *ReaderView) PageText(r *ReaderPresenter, page, width int, presentation 
 		if r.Selecting() {
 			start, end = r.SelectionSpan(first + i)
 		}
-		text = styledLine(text, line, color, r.PageTheme.PageText, highlights, start, end, r.bookmarkStyles(line, r.bookmarks), r.PageTheme.FocusColor)
+		var match []TextStyle
+		if presentation.PreviewPage > 0 {
+			match = r.bookmarkStyles(line, []history.Bookmark{presentation.Match})
+		}
+		text = styledLine(text, line, color, r.PageTheme.PageText, highlights, start, end, match,
+			r.bookmarkStyles(line, visible), muted, r.bookmarkStyles(line, r.bookmarks), r.PageTheme.FocusColor)
 		rows = append(rows, ui.PaneCells(text))
 	}
 	return strings.Join(rows, "\n")
