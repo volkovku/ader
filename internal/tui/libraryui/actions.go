@@ -39,6 +39,8 @@ const (
 	ExportDelete
 	ExportReplace
 	ExportEdit
+	ExportAddFavorite
+	ExportShowFavorites
 )
 
 // LibraryState describes the active index, query, result list, and menus.

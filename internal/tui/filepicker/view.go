@@ -3,14 +3,11 @@ package filepicker
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
-	"unicode"
 
 	"ader/internal/tui/ui"
 
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
-	"golang.org/x/text/unicode/norm"
 )
 
 // DirectoryBinding describes a host shortcut for the current directory.
@@ -22,9 +19,12 @@ type DirectoryBinding struct {
 
 // FilePickerView draws a picker into a host-owned pane.
 type FilePickerView[T any] struct {
-	Picker    *FilePickerPresenter[T]
-	Pane      string
-	Actions   Actions
+	Covered bool
+	Picker  *FilePickerPresenter[T]
+	Pane    string
+	Actions Actions
+	// Favorites enables shortcuts for hosts that bind before opening the picker.
+	Favorites bool
 	Current   *DirectoryBinding
 	Title     string
 	Empty     string
@@ -66,6 +66,10 @@ func (v FilePickerView[T]) Draw(g *gocui.Gui, theme ui.Theme) error {
 			return line
 		},
 	}
+	if v.Covered {
+		visible := p.FilesList
+		list.List = &visible
+	}
 	if len(p.Files) == 0 {
 		p.StopFileScroll()
 	}
@@ -75,6 +79,16 @@ func (v FilePickerView[T]) Draw(g *gocui.Gui, theme ui.Theme) error {
 func (v FilePickerView[T]) footer(width int) string {
 	if v.Footer != "" {
 		return v.Footer
+	}
+	if v.Picker.policy.Favorites && v.Current != nil {
+		if width < 40 && v.Current.ShortHint != "" {
+			return fmt.Sprintf("%c %s", v.Current.Key, v.Current.ShortHint)
+		}
+		extra := ""
+		if v.ExtraHint != "" {
+			extra = v.ExtraHint + "  "
+		}
+		return fmt.Sprintf(" %c %s  b Favorite  B Favorites  Enter Open  %sEsc Close ", v.Current.Key, v.Current.Hint, extra)
 	}
 	navigation := " Enter Open  c Launch dir  h Home  Esc Close "
 	if v.ExtraHint != "" {
@@ -103,25 +117,11 @@ func (v FilePickerView[T]) title(width int) string {
 	if v.Picker.Dir == "" || room <= 0 {
 		return title
 	}
-	dir := displayText(ui.SanitizeText(v.Picker.Dir))
+	dir := ui.DisplayText(ui.SanitizeText(v.Picker.Dir))
 	if ui.PaneTextWidth(dir) > room {
-		dir = "…" + string(filepath.Separator) + displayText(ui.SanitizeText(filepath.Base(v.Picker.Dir)))
+		dir = "…" + string(filepath.Separator) + ui.DisplayText(ui.SanitizeText(filepath.Base(v.Picker.Dir)))
 	}
 	return title + " " + ui.TruncatePaneText(dir, room, "…")
-}
-
-// A zero-advance rune occupies a gocui cell but can shift the terminal frame.
-// Compose accents for display and make any remaining marks or controls visible.
-func displayText(text string) string {
-	var label strings.Builder
-	for _, ch := range norm.NFC.String(text) {
-		if unicode.IsMark(ch) || unicode.Is(unicode.Cf, ch) || runewidth.RuneWidth(ch) == 0 {
-			fmt.Fprintf(&label, "<%U>", ch)
-		} else {
-			label.WriteRune(ch)
-		}
-	}
-	return label.String()
 }
 
 func (v FilePickerView[T]) Bind(bind ui.Bind) error {
@@ -153,6 +153,9 @@ func (v FilePickerView[T]) BindNavigation(bind ui.Bind, input func(*gocui.Gui, A
 		{Key: gocui.KeyBackspace, Action: Parent},
 		{Key: gocui.KeyBackspace2, Action: Parent},
 	}
+	if v.Favorites || (v.Picker != nil && v.Picker.policy.Favorites) {
+		keys = append(keys, ui.KeyAction[Action]{Key: 'b', Action: AddFavorite}, ui.KeyAction[Action]{Key: 'B', Action: ShowFavorites})
+	}
 	if v.Current != nil {
 		for _, key := range keys {
 			if key.Key == v.Current.Key {
@@ -172,7 +175,7 @@ func (v FilePickerView[T]) fileLine(g *gocui.Gui, index, width int) string {
 	p := v.Picker
 	entry := p.Files[index]
 	title, suffix := v.LabelFor(entry)
-	title, suffix = displayText(title), displayText(suffix)
+	title, suffix = ui.DisplayText(title), ui.DisplayText(suffix)
 	labelWidth := FileLabelWidth(width, suffix)
 	if g != nil && p.Active && index == p.FilesList.Selected {
 		ui.ResetFileScroll(&p.FileScroll, entry.Path, title, labelWidth)

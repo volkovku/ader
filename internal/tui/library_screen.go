@@ -3,6 +3,7 @@ package tui
 import (
 	"ader/internal/library"
 	"ader/internal/tui/exportui"
+	"ader/internal/tui/favorites"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
 	"errors"
@@ -96,9 +97,13 @@ func (r *AppPresenter) dismissLibraryScreen() {
 		}
 	}
 	r.libraryScreen = nil
+	if r.favoriteRoute() != nil && r.HelpOpen {
+		r.HelpOpen = false
+		r.popRoute(HelpPane)
+	}
 	r.stack.PopWhile(func(route *navigation.Route) bool {
 		return libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name) ||
-			route.Name == LibrarySortPane || route.Name == LibraryBookMenuPane || route.Name == exportui.Pane
+			route.Name == LibrarySortPane || route.Name == LibraryBookMenuPane || route.Name == exportui.Pane || route.Name == favorites.Pane || route.Name == favorites.RemovePane
 	})
 }
 

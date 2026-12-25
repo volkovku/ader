@@ -344,6 +344,8 @@ func (e event) valid() bool {
 		return strings.TrimSpace(e.ThemeID) != ""
 	case bookmarkAdded, bookmarkDeleted:
 		return strings.TrimSpace(e.BookID) != "" && e.Bookmark != nil && e.Bookmark.valid()
+	case favoriteAdded, favoriteRemoved:
+		return validFavorite(e.Path)
 	case fileViewChanged:
 		return e.ShowFilename != nil
 	}

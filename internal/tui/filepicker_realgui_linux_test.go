@@ -17,6 +17,11 @@ import (
 
 func startPickerGUI(t *testing.T, view filepicker.FilePickerView[struct{}]) *chapterModalGUI {
 	t.Helper()
+	return startPickerGUIWithOpen(t, view, nil)
+}
+
+func startPickerGUIWithOpen(t *testing.T, view filepicker.FilePickerView[struct{}], open func()) *chapterModalGUI {
+	t.Helper()
 	g, err := gocui.NewGui(gocui.Output256)
 	if err != nil {
 		t.Fatal(err)
@@ -33,6 +38,9 @@ func startPickerGUI(t *testing.T, view filepicker.FilePickerView[struct{}]) *cha
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if open != nil {
+		open()
 	}
 	view.Picker.Enter()
 	gui.loop = startRealGUILoop(g)
@@ -241,6 +249,33 @@ func TestFilesPickerUnicodeSuffixRealGUI(t *testing.T) {
 		gui.send(t, chapterModalEnter, "open the original path")
 		if got := realGUIUpdate(t, gui.g, gui.loop, "selected path", func() string { return opened }); got != path {
 			t.Fatalf("opened %q, want %q", got, path)
+		}
+	})
+}
+
+func TestFavoritePickerBindBeforeOpenRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestFavoritePickerBindBeforeOpenRealGUI", func(t *testing.T) {
+		root := t.TempDir()
+		child := filepath.Join(root, "Books")
+		if err := os.Mkdir(child, 0700); err != nil {
+			t.Fatal(err)
+		}
+		var p filepicker.FilePickerPresenter[struct{}]
+		var saved, opened string
+		view := filepicker.FilePickerView[struct{}]{
+			Picker: &p, Pane: "picker", Favorites: true,
+			Actions: filepicker.Actions{Favorites: &filepicker.FavoriteActions{
+				Add:  func(path string) (bool, error) { saved = path; return true, nil },
+				Open: func(current string, _ func(string) error) error { opened = current; return nil },
+			}},
+		}
+		gui := startPickerGUIWithOpen(t, view, func() { p.Open(root, filepicker.Policy[struct{}]{Favorites: true}) })
+		waitRealGUI(t, gui.g, gui.loop, "initial parent", func() bool {
+			return chapterCurrentViewName(gui.g) == view.Pane && p.Files[p.FilesList.Selected].Name == ".."
+		})
+		gui.send(t, chapterModalDown+"bB", "save highlighted folder and open Favorites")
+		if !realGUIUpdate(t, gui.g, gui.loop, "verify callbacks", func() bool { return saved == child && opened == root }) {
+			t.Fatal("pre-open bindings did not invoke both callbacks")
 		}
 	})
 }

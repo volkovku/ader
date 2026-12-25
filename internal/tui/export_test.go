@@ -19,6 +19,7 @@ import (
 	"ader/internal/history"
 	"ader/internal/library"
 	"ader/internal/tui"
+	"ader/internal/tui/favorites"
 )
 
 func TestPresenterLibraryExportFB2(t *testing.T) {
@@ -873,5 +874,62 @@ func TestExportUndersizedCompletion(t *testing.T) {
 	f.wait(func() bool { return f.Export().Format == "" })
 	if _, err := bookfile.Open(filepath.Join(f.dir, "Ada. Story.fb2")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExportFavorites(t *testing.T) {
+	f := newExportFixture(t)
+	child := filepath.Join(f.dir, "Novels")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	origin := f.Library()
+	f.picker()
+	f.input(tui.NextLibraryResult, tui.ExportAddFavorite, tui.ExportShowFavorites)
+	if got := f.Favorites(); got.Selected != child || f.Export().Selected != "Novels" {
+		t.Fatalf("export favorites = %+v, %+v", got, f.Export())
+	}
+	f.input(tui.DismissLibrary, tui.EditLibraryText)
+	if !reflect.DeepEqual(f.Library(), origin) || !f.Favorites().Active {
+		t.Fatal("catalog changed through overlay")
+	}
+	f.FavoriteInput(favorites.Open, 0)
+	if got := f.Export(); got.Directory != child || got.Format != "FB2" || got.Loading || got.Focused != "" {
+		t.Fatalf("browse = %+v", got)
+	}
+	f.input(tui.DismissLibrary)
+	if !reflect.DeepEqual(f.Library(), origin) {
+		t.Fatal("return changed catalog")
+	}
+	f.input(tui.DismissLibrary)
+	for _, action := range []tui.BookDialogAction{tui.DismissBookDialog, tui.ShowFileSystem, tui.ShowFavorites} {
+		if err := f.BookDialog(action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.Favorites().Selected != child {
+		t.Fatal("File System missing export favorite")
+	}
+	f.FavoriteInput(favorites.Close, 0)
+	for _, action := range []tui.BookDialogAction{tui.PreviousBook, tui.AddFavorite, tui.DismissBookDialog} {
+		if err := f.BookDialog(action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.search()
+	f.picker()
+	f.input(tui.ExportShowFavorites)
+	if got := f.Favorites(); got.Selected != f.dir || !slices.Equal(got.Paths, []string{f.dir, child}) {
+		t.Fatalf("shared favorites = %+v", got)
+	}
+	f.FavoriteInput(favorites.Close, 0)
+	f.input(tui.SaveLibraryExport, tui.ExportAddFavorite, tui.ExportShowFavorites)
+	if f.Favorites().Active || !f.Export().Loading {
+		t.Fatalf("loading = %+v", f.Export())
+	}
+	f.wait(func() bool { return f.Export().Focused == bookexport.File })
+	f.input(tui.ExportAddFavorite, tui.ExportShowFavorites)
+	if got := f.Export(); got.Values[0] != "Ada. StorybB.fb2" || f.Favorites().Active {
+		t.Fatalf("editor = %+v", got)
 	}
 }

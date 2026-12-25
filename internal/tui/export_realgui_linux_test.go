@@ -11,6 +11,7 @@ import (
 	"ader/internal/bookexport"
 	"ader/internal/history"
 	"ader/internal/library"
+	"ader/internal/tui/favorites"
 	"github.com/nsf/termbox-go"
 )
 
@@ -99,7 +100,16 @@ func TestExportPickerRealGUI(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		gui.send(t, realGUIBookMenuEnter+"\x1b[6~"+realGUIBookMenuEnter, "descend into N")
+		gui.send(t, realGUIBookMenuEnter, "open picker")
+		waitRealGUI(t, gui.g, gui.loop, "initial parent selected", func() bool {
+			rows, ok := chapterPaneCellRows(gui.g, "library-export")
+			return ok && strings.HasPrefix(rows[1], " ./") && strings.HasPrefix(rows[2], " ../") && r.Export().Selected == ".."
+		})
+		gui.send(t, chapterModalUp+chapterModalEnter, "refresh current directory")
+		waitRealGUI(t, gui.g, gui.loop, "current directory stays selected", func() bool {
+			return r.Export().Selected == "." && r.Export().Directory == dir
+		})
+		gui.send(t, chapterModalDown+"\x1b[6~"+realGUIBookMenuEnter, "descend into N")
 		waitRealGUI(t, gui.g, gui.loop, "paged folder", func() bool {
 			return r.Export().Directory == filepath.Join(dir, "N")
 		})
@@ -464,4 +474,83 @@ func TestExportFocusRealGUI(t *testing.T) {
 		gui.send(t, "\t", "focus file")
 		check(1, 8, labels)
 	}, "gruvbox-dark", "gruvbox-light")
+}
+
+func TestExportFavoritesRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestExportFavoritesRealGUI", func(t *testing.T) {
+		gui, r, dir := startExportGUI(t)
+		child := filepath.Join(dir, "Novels")
+		if err := os.Mkdir(child, 0700); err != nil {
+			t.Fatal(err)
+		}
+		wait := func(label string, ready func() bool) { waitRealGUI(t, gui.g, gui.loop, label, ready) }
+		notice := func() string {
+			v, err := gui.g.ViewByPosition(40, 12)
+			if err != nil {
+				return ""
+			}
+			return v.Buffer()
+		}
+		gui.send(t, realGUIBookMenuEnter+realGUIBookMenuDown+"b", "add from export")
+		wait("notice", func() bool {
+			return strings.Contains(notice(), "Directory added to favorites") && strings.Contains(notice(), child) && r.Export().Selected == "Novels"
+		})
+		gui.send(t, "B", "overlay")
+		wait("overlay", func() bool {
+			return chapterCurrentViewName(gui.g) == favorites.Pane && r.Favorites().Selected == child && !strings.Contains(notice(), "Directory added")
+		})
+		gui.send(t, realGUIBookMenuEsc+realGUIBookMenuUp+realGUIBookMenuUp+"b", "save current folder")
+		wait("current", func() bool { return r.Export().Selected == "." && strings.Contains(notice(), dir) })
+		gui.send(t, "\x1bOQ", "choose destination")
+		wait("editor without notice", func() bool { return r.Export().Focused == "File" && !strings.Contains(notice(), "Directory added") })
+		gui.send(t, "bB", "type in editor")
+		wait("text", func() bool { return r.Export().Values[0] == "Ada. StorybB.fb2" })
+		gui.send(t, realGUIBookMenuEsc, "return to catalog")
+		wait("catalog", func() bool { return chapterCurrentViewName(gui.g) == LibrarySearchPane && r.Library().Query == "Story" })
+	})
+}
+
+func TestExportFavoritesHelpRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestExportFavoritesHelpRealGUI", func(t *testing.T) {
+		gui, r, dir := startExportGUI(t)
+		gui.send(t, realGUIBookMenuEnter+chapterModalUp+"bB/Story?", "help in export search")
+		waitRealGUI(t, gui.g, gui.loop, "search Help", func() bool {
+			return chapterCurrentViewName(gui.g) == HelpPane && r.Favorites().Query == "Story" && r.Library().Query == "Story"
+		})
+		gui.send(t, "?\x7f"+realGUIBookMenuEsc+realGUIBookMenuDown, "restore and dismiss")
+		waitRealGUI(t, gui.g, gui.loop, "picker", func() bool {
+			return chapterCurrentViewName(gui.g) == "library-export" && r.Export().Selected == ".." && r.Export().Directory == dir && r.Library().Query == "Story"
+		})
+	})
+}
+
+func TestExportFavoritesLayoutRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestExportFavoritesLayoutRealGUI", func(t *testing.T) {
+		gui, r, dir := startExportGUI(t)
+		for letter := 'A'; letter <= 'T'; letter++ {
+			path := filepath.Join(dir, string(letter))
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := history.AddFavorite(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gui.send(t, realGUIBookMenuEnter+chapterModalPgDn+"B", "select and cover picker")
+		waitRealGUI(t, gui.g, gui.loop, "overlay", func() bool { return r.Export().Top == 8 && chapterCurrentViewName(gui.g) == favorites.Pane })
+		resizeChapterModalTerminal(t, gui, 12, 7, "minimum export", favorites.Pane)
+		gui.send(t, chapterModalPgDn, "page")
+		waitRealGUI(t, gui.g, gui.loop, "two rows", func() bool {
+			frame, ok := chapterPaneCellRows(gui.g, favorites.Pane+"-frame")
+			return ok && frame[6] == "╰Enter Esc─╯" && r.Favorites().Selected == filepath.Join(dir, "C") && r.Favorites().Top == 2
+		})
+		gui.send(t, "d", "confirm")
+		waitRealGUI(t, gui.g, gui.loop, "question", func() bool {
+			return chapterCurrentViewName(gui.g) == favorites.RemovePane && strings.Contains(realGUIFrameText(gui.g, favorites.RemovePane), "/C")
+		})
+		resizeChapterModalTerminal(t, gui, 11, 7, "dismiss export and question", readerRoute)
+		waitRealGUI(t, gui.g, gui.loop, "restored reader", func() bool {
+			return !r.Library().Open && !r.Favorites().Active && r.Export().Format == "" && !chapterViewPresent(gui.g, favorites.RemovePane) && !chapterViewPresent(gui.g, "library-export")
+		})
+	})
 }

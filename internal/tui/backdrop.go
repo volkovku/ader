@@ -46,7 +46,8 @@ func (r *terminalView) shadeBackdrop(g *gocui.Gui) {
 		return attr&^colorMask | shades[color]
 	}
 	for i := range cells {
-		if !image.Pt(i%width, i/width).In(foreground) {
+		point := image.Pt(i%width, i/width)
+		if !point.In(foreground) && !point.In(r.noticeBounds) {
 			cells[i].Fg = shade(cells[i].Fg)
 			cells[i].Bg = shade(cells[i].Bg)
 		}

@@ -384,3 +384,69 @@ func TestFilesPickerReservedKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestFavoritePickerRows(t *testing.T) {
+	root := t.TempDir()
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	var p filepicker.FilePickerPresenter[struct{}]
+	policy := filepicker.Policy[struct{}]{FoldersOnly: true, Favorites: true}
+	p.Open(filepath.Join(root, "missing"), policy)
+	if len(p.Files) != 0 || p.Diagnostic == "" {
+		t.Fatal("failed read created rows")
+	}
+	p.Open(root, policy)
+	if len(p.Files) != 3 || p.Files[0].Name != "." || p.Files[0].Path != root || p.Files[1].Name != ".." || p.FilesList.Selected != 1 {
+		t.Fatalf("initial rows = %+v, selection = %+v", p.Files, p.FilesList)
+	}
+	p.Move(-1)
+	p.Select()
+	if p.Dir != root || p.FilesList.Selected != 0 {
+		t.Fatal("refresh lost current directory selection")
+	}
+	p.Move(2)
+	p.Select()
+	if p.Dir != link || p.FilesList.Selected != 1 {
+		t.Fatal("navigation lost link spelling or initial parent")
+	}
+	if err := p.Browse(filepath.Join(link, "missing")); err == nil || p.Dir != link || p.FilesList.Selected != 1 {
+		t.Fatal("failed browse changed the previous listing")
+	}
+	p.Open(string(filepath.Separator), policy)
+	if p.Files[0].Name != "." || p.FilesList.Selected != 0 || p.Files[1].Name == ".." {
+		t.Fatal("root should start with the current directory only")
+	}
+}
+
+func TestFavoritePickerBindings(t *testing.T) {
+	for _, key := range []rune{'b', 'B'} {
+		var p filepicker.FilePickerPresenter[struct{}]
+		p.Open(t.TempDir(), filepicker.Policy[struct{}]{Favorites: true})
+		view := filepicker.FilePickerView[struct{}]{Picker: &p, Pane: "picker", Current: &filepicker.DirectoryBinding{Key: key, Hint: "Choose"}}
+		var installed []any
+		bind := func(_ string, key any, _ gocui.Modifier, _ func(*gocui.Gui, *gocui.View) error) error {
+			installed = append(installed, key)
+			return nil
+		}
+		if err := view.Bind(bind); err == nil || len(installed) != 0 {
+			t.Fatalf("collision for %q installed %v, %v", key, installed, err)
+		}
+		view.Picker = &filepicker.FilePickerPresenter[struct{}]{}
+		view.Favorites = true
+		if err := view.Bind(bind); err == nil || len(installed) != 0 {
+			t.Fatalf("pre-open collision for %q installed %v, %v", key, installed, err)
+		}
+		view.Favorites = false
+		view.Picker = filepicker.New(t.TempDir())
+		if err := view.Bind(bind); err != nil {
+			t.Fatalf("plain host %q = %v", key, err)
+		}
+		p.Input(filepicker.AddFavorite, filepicker.Actions{})
+		p.Input(filepicker.ShowFavorites, filepicker.Actions{})
+		if p.Diagnostic != "" || p.FilesList.Selected != 1 {
+			t.Fatal("omitted callbacks changed picker")
+		}
+	}
+}

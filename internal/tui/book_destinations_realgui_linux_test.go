@@ -204,7 +204,7 @@ func TestFileSystemPagingRealGUI(t *testing.T) {
 		gui.send(t, chapterModalEsc, "return to File System")
 		waitRealGUI(t, gui.g, gui.loop, "long filename scrolls with a fixed format column", func() bool {
 			return chapterCurrentViewName(gui.g) == OpenView && strings.Contains(realGUIFrameText(gui.g, OpenView), " "+strings.Repeat("x", 34)+" FB2") &&
-				libraryScrollbarColumn(realGUIFrameText(gui.g, OpenView+"-frame")) == "╮│░░▓▓│╯"
+				libraryScrollbarColumn(realGUIFrameText(gui.g, OpenView+"-frame")) == "╮│░░░▓│╯"
 		})
 		gui.send(t, "?"+chapterModalPgUp, "open Help and isolate paging")
 		waitRealGUI(t, gui.g, gui.loop, "paging help", func() bool {

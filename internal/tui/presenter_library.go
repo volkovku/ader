@@ -7,6 +7,7 @@ import (
 	"ader/internal/library"
 	"ader/internal/tui/exportui"
 	"ader/internal/tui/libraryui"
+	"ader/internal/tui/navigation"
 )
 
 type presenterEvents struct {
@@ -40,7 +41,7 @@ func (r *AppPresenter) Export() ExportState {
 }
 
 func (r *AppPresenter) exportPresenter() *exportui.ExportPresenter {
-	if top := r.stack.Top(); top != nil && top.Name == exportui.Pane {
+	if top := r.stack.Find(func(route *navigation.Route) bool { return route.Name == exportui.Pane }); top != nil {
 		return top.Presenter.(*exportui.ExportPresenter)
 	}
 	return nil
@@ -66,6 +67,7 @@ func (r *AppPresenter) beginExport(entry library.Entry, source libraryui.Library
 		r.lastExportDir = directory
 		origin.ShowExportNotice(filename, r.post)
 	})
+	p.Favorites = r.favoriteActions()
 	r.pushRoute(exportui.Pane, p)
 }
 
@@ -95,6 +97,8 @@ const (
 	ExportDelete               = libraryui.ExportDelete
 	ExportReplace              = libraryui.ExportReplace
 	ExportEdit                 = libraryui.ExportEdit
+	ExportAddFavorite          = libraryui.ExportAddFavorite
+	ExportShowFavorites        = libraryui.ExportShowFavorites
 )
 
 func (r *AppPresenter) Library() LibraryState {
@@ -111,6 +115,9 @@ func (r *AppPresenter) LibraryInput(action LibraryAction, character rune) error 
 }
 
 func (r *AppPresenter) libraryInput(action LibraryAction, character rune, enqueue func(func())) error {
+	if r.favoriteRoute() != nil {
+		return nil
+	}
 	if p := r.exportPresenter(); p != nil {
 		p.Input(action, character, r.Width, r.Height)
 		return nil

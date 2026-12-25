@@ -40,7 +40,9 @@ func (v BookDialogView) Draw(g *gocui.Gui, d *BookDialogPresenter, theme ui.Them
 		presenter = d.presenter(v.Destination)
 	}
 	if files, ok := presenter.(*BookFilesPresenter); ok {
-		return files.filePickerView().Draw(g, theme)
+		picker := files.filePickerView()
+		picker.Covered = libraryOpen || !files.Active
+		return picker.Draw(g, theme)
 	}
 	list := bookList(presenter, rowColors{theme.FooterText, theme.FooterBackground, theme.PageBorder})
 	list.Pane = OpenView
@@ -112,10 +114,11 @@ func highlightRow(text string, width int, selected bool, color gocui.Attribute) 
 
 func bookFilesView() filepicker.FilePickerView[bookMetadata] {
 	return filepicker.FilePickerView[bookMetadata]{
-		Pane:    OpenView,
-		Title:   FileSystemDialog.Title(),
-		Empty:   "No books or folders",
-		Current: &filepicker.DirectoryBinding{Key: 'a', Hint: "Add library", ShortHint: "Add"},
+		Pane:      OpenView,
+		Favorites: true,
+		Title:     FileSystemDialog.Title(),
+		Empty:     "No books or folders",
+		Current:   &filepicker.DirectoryBinding{Key: 'a', Hint: "Add library", ShortHint: "Add"},
 	}
 }
 

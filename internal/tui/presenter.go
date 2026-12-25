@@ -31,6 +31,7 @@ type AppPresenter struct {
 	HelpPresenter
 	Reader
 	stack                          navigation.Stack
+	notify                         func(...string)
 	routeView                      func(*navigation.Route) navigation.View
 	bookPath, workingDir, startDir string
 	lastExportDir                  string
@@ -227,6 +228,8 @@ const (
 	BrowseHomeDirectory    = bookdialog.BrowseHomeDirectory
 	BrowseParentDirectory  = bookdialog.BrowseParentDirectory
 	ToggleFileNames        = bookdialog.ToggleFileNames
+	AddFavorite            = bookdialog.AddFavorite
+	ShowFavorites          = bookdialog.ShowFavorites
 	ShowRecentBooks        = bookdialog.ShowRecentBooks
 	ShowFileSystem         = bookdialog.ShowFileSystem
 	ShowLibrary            = bookdialog.ShowLibrary
@@ -259,7 +262,11 @@ func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(fun
 	if !d.Active {
 		return nil
 	}
+	if r.favoriteRoute() != nil {
+		return nil
+	}
 	return d.Input(action, bookdialog.Actions{
+		Favorites:        r.favoriteActions(),
 		Rows:             rows,
 		WorkingDirectory: r.workingDir,
 		Close:            r.dismissBookDialog,

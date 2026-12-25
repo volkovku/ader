@@ -59,6 +59,7 @@ func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
 	opens := make(map[book.Location]orderedEvent)
 	positions := make(map[string]orderedEvent)
 	var theme, fileView orderedEvent
+	favorites := make(map[string]orderedEvent)
 	bookmarks := make(map[string]map[Bookmark]orderedEvent)
 	order := 0
 	remember := func(entry event) {
@@ -88,6 +89,10 @@ func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
 				}
 			}
 			latest[*entry.Bookmark] = current
+		case favoriteAdded:
+			favorites[filepath.Clean(entry.Path)] = current
+		case favoriteRemoved:
+			delete(favorites, filepath.Clean(entry.Path))
 		case fileViewChanged:
 			fileView = current
 		}
@@ -100,6 +105,9 @@ func compactedEvents(input io.Reader, pending event) ([]orderedEvent, error) {
 	}
 
 	kept := make([]orderedEvent, 0, len(opens)+len(positions)+2)
+	for _, favorite := range favorites {
+		kept = append(kept, favorite)
+	}
 	for _, latest := range bookmarks {
 		for _, entry := range latest {
 			kept = append(kept, entry)

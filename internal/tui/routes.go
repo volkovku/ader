@@ -4,6 +4,7 @@ import (
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/exportui"
+	"ader/internal/tui/favorites"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
@@ -63,9 +64,7 @@ func (v screenView) Activate() {
 
 func (v screenView) Deactivate() {
 	b := v.bindings
-	if v.route.Name == readerRoute {
-		b.terminal.dismissCopyNotice()
-	}
+	b.terminal.notice.Dismiss()
 	b.active = nil
 	for _, key := range b.keys[v.route.Name] {
 		_ = b.gui.DeleteKeybinding(key.view, key.key, key.mod)
@@ -79,14 +78,14 @@ func (v screenView) Deactivate() {
 
 func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 	helpRoutes := []string{readerRoute, bookdialog.RecentsRoute, bookdialog.FilesRoute, bookdialog.LibrariesRoute,
-		bookmarks.Pane, ChapterPane, ThemePickerPane, HelpPane}
+		bookmarks.Pane, favorites.Pane, ChapterPane, ThemePickerPane, HelpPane}
 	for _, route := range helpRoutes {
 		if err := (help.HelpView{}).BindToggle(r.routeBinder(g, route), r.toggleHelp); err != nil {
 			return err
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
-	quitRoutes = append(quitRoutes, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, exportui.Pane, translation.TranslationPane, navigationmenu.Pane, bookmarks.DeletePane)
+	quitRoutes = append(quitRoutes, favorites.RemovePane, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, exportui.Pane, translation.TranslationPane, navigationmenu.Pane, bookmarks.DeletePane)
 	for _, route := range quitRoutes {
 		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
 			return err
@@ -161,6 +160,8 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 	}
 	theme := r.activeTheme()
 	switch name {
+	case favorites.Pane, favorites.RemovePane:
+		return r.drawFavorites(g, theme)
 	case exportui.Pane:
 		return r.stack.Top().View.(exportui.ExportView).Draw(g, theme)
 	case navigationmenu.Pane:

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"ader/internal/tts"
 	"ader/internal/tui"
 	"ader/internal/tui/chapters"
+	"ader/internal/tui/favorites"
 	"ader/internal/tui/navigationmenu"
 	"ader/internal/tui/reader"
 )
@@ -1011,7 +1013,8 @@ func TestBookmarkBookSwitch(t *testing.T) {
 }
 
 func TestFileSystemChildRoundTrip(t *testing.T) {
-	root := presenterHome(t)
+	presenterHome(t)
+	root := t.TempDir()
 	child := filepath.Join(root, "child")
 	if err := os.Mkdir(child, 0700); err != nil {
 		t.Fatal(err)
@@ -1037,6 +1040,10 @@ func TestFileSystemChildRoundTrip(t *testing.T) {
 		}
 	}
 	check(tui.ShowFileSystem, "../")
+	check(tui.PreviousBook, "./")
+	check(tui.SelectBook, "./")
+	check(tui.ToggleFileNames, "./")
+	check(tui.NextBook, "../")
 	check(tui.NextBook, "child/")
 	check(tui.SelectBook, "../")
 	check(tui.NextBook, "story.fb2")
@@ -1094,5 +1101,163 @@ func TestFileSystemPreferenceFailurePreservesSelection(t *testing.T) {
 	}
 	if recents, err := history.Recents(); err != nil || len(recents) != 1 || recents[0].Path != filepath.Join(dir, "z.fb2") {
 		t.Fatalf("opened book history = %+v, %v", recents, err)
+	}
+}
+
+func TestFileSystemFavorites(t *testing.T) {
+	state := presenterHome(t)
+	base := t.TempDir()
+	root := filepath.Join(base, "Books")
+	child := filepath.Join(root, "Novels")
+	if err := os.MkdirAll(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "story.fb2"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	start := func() *tui.AppPresenter {
+		p, err := tui.NewAppPresenter(tui.StartupOptions{Resume: true, StartDir: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Resize(80, 24)
+		return p
+	}
+	p := start()
+	input := func(actions ...tui.BookDialogAction) {
+		t.Helper()
+		for _, action := range actions {
+			if err := p.BookDialog(action); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	input(tui.ShowFileSystem, tui.ShowFavorites)
+	if got := p.Favorites(); !got.Active || len(got.Paths) != 0 {
+		t.Fatalf("empty favorites = %+v", got)
+	}
+	p.FavoriteInput(favorites.Open, 0)
+	if !p.Favorites().Active {
+		t.Fatal("empty list accepted Enter")
+	}
+	p.FavoriteInput(favorites.Close, 0)
+	input(tui.AddFavorite, tui.PreviousBook, tui.AddFavorite, tui.NextBook, tui.NextBook)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "story.fb2"))
+	input(tui.AddFavorite)
+	if got := p.Books(); got.Selected != "Novels/" || got.Message == "" {
+		t.Fatalf("failed add = %+v", got)
+	}
+	input(tui.ShowFavorites)
+	if p.Favorites().Active || p.Books().Message == "" {
+		t.Fatal("failed read displaced picker")
+	}
+	t.Setenv("XDG_STATE_HOME", state)
+	input(tui.AddFavorite, tui.AddFavorite, tui.NextBook, tui.AddFavorite)
+	if got, err := history.Favorites(); err != nil || !slices.Equal(got, []string{base, root, child}) {
+		t.Fatalf("saved = %v, %v", got, err)
+	}
+	input(tui.ShowFavorites, tui.PreviousBook)
+	if got := p.Favorites(); got.Selected != root || p.Books().Selected != "story.fb2" {
+		t.Fatalf("overlaid picker = %+v, %+v", got, p.Books())
+	}
+	p.FavoriteInput(favorites.Close, 0)
+	if p.Books().Selected != "story.fb2" {
+		t.Fatal("return changed selection")
+	}
+	p.Close()
+	p = start()
+	defer p.Close()
+	input(tui.ShowFileSystem, tui.ShowFavorites)
+	if got := p.Favorites(); got.Selected != root || len(got.Paths) != 3 || p.Reading().Loaded {
+		t.Fatalf("restart = %+v", got)
+	}
+	p.FavoriteInput(favorites.Next, 0)
+	if err := os.Remove(child); err != nil {
+		t.Fatal(err)
+	}
+	p.FavoriteInput(favorites.Open, 0)
+	if got := p.Favorites(); got.Selected != child || got.Message == "" || p.Books().Selected != "../" {
+		t.Fatalf("failed browse = %+v", got)
+	}
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(child, "Nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p.FavoriteInput(favorites.Open, 0)
+	input(tui.NextBook)
+	if p.Favorites().Active || p.Books().Selected != "Nested/" {
+		t.Fatalf("retry = %+v", p.Books())
+	}
+}
+
+func TestFavoritesRemoval(t *testing.T) {
+	state := presenterHome(t)
+	base := t.TempDir()
+	paths := []string{filepath.Join(base, "a"), filepath.Join(base, "b"), filepath.Join(base, "c")}
+	for _, path := range paths {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := history.AddFavorite(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := tui.NewAppPresenter(tui.StartupOptions{Resume: true, StartDir: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Resize(80, 24)
+	for _, action := range []tui.BookDialogAction{tui.ShowFileSystem, tui.ShowFavorites} {
+		if err := p.BookDialog(action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := func(actions ...favorites.Action) {
+		for _, action := range actions {
+			p.FavoriteInput(action, 0)
+		}
+	}
+	input(favorites.Remove)
+	if got := p.Favorites(); got.Confirming != paths[0] {
+		t.Fatalf("question = %+v", got)
+	}
+	input(favorites.Next, favorites.CancelRemove, favorites.ConfirmRemove)
+	if got := p.Favorites(); got.Selected != paths[0] || len(got.Paths) != 3 || got.Confirming != "" {
+		t.Fatalf("cancel = %+v", got)
+	}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(base, "blocked"))
+	if err := os.WriteFile(filepath.Join(base, "blocked"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	input(favorites.Remove, favorites.ConfirmRemove)
+	if got := p.Favorites(); got.Selected != paths[0] || len(got.Paths) != 3 || got.Message == "" {
+		t.Fatalf("write failure = %+v", got)
+	}
+	t.Setenv("XDG_STATE_HOME", state)
+	input(favorites.Remove, favorites.ConfirmRemove)
+	if got := p.Favorites(); got.Selected != paths[1] || len(got.Paths) != 2 {
+		t.Fatalf("first = %+v", got)
+	}
+	if err := os.Remove(paths[2]); err != nil {
+		t.Fatal(err)
+	}
+	input(favorites.Next, favorites.Open, favorites.Remove, favorites.ConfirmRemove)
+	if got := p.Favorites(); got.Selected != paths[1] || len(got.Paths) != 1 {
+		t.Fatalf("last = %+v", got)
+	}
+	input(favorites.Remove, favorites.ConfirmRemove, favorites.Remove, favorites.Open)
+	if got := p.Favorites(); !got.Active || len(got.Paths) != 0 || got.Confirming != "" {
+		t.Fatalf("empty = %+v", got)
+	}
+	if got, err := history.Favorites(); err != nil || len(got) != 0 {
+		t.Fatalf("remaining = %v, %v", got, err)
+	}
+	for _, path := range paths[:2] {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

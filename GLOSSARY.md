@@ -22,6 +22,10 @@ Ader is a terminal book reader. It opens FB2, EPUB, and MOBI books, searches loc
 
 **File System** — The dialog for browsing folders and supported files. It also registers the current folder as a library.
 
+**Favorite directory** — A saved absolute directory path shared by File System and export Folders. Distinct paths through symlinks can refer to the same folder. Favorites are available without an open book and persist in the reading journal.
+
+**Favorites** — The searchable list of saved directories. Opening an entry browses it in the originating picker. Removing an entry deletes the saved path from the list.
+
 **Library** — The dialog that lists registered libraries. Opening one shows its catalog.
 
 **Chapters** — The standalone chapter modal for the current book. It shows a chapter list with start pages from the current pagination and a preview of the selected chapter. Its search is a case-insensitive regular expression over chapter titles.
@@ -39,7 +43,7 @@ _Avoid using “page number” for the saved position._
 
 **Reading progress** — The percentage derived from the reading position and logical text length. The reader reports 100% once the last page is visible, including when it is on the right of a spread.
 
-**Reading journal** — The per-user JSON Lines event log for book openings, position changes, bookmarks, confirmed themes, and file browser display preferences. The **history book ID** identifies one location in the journal. Distinct members of the same volume have separate histories. See [history](internal/history/history.go).
+**Reading journal** — The per-user JSON Lines event log for book openings, position changes, bookmarks, confirmed themes, favorite directories, and file browser display preferences. The **history book ID** identifies one location in the journal. Distinct members of the same volume have separate histories. See [history](internal/history/history.go).
 
 **Text selection** — A temporary range between a fixed anchor and a movable caret in book order. Caret stops fall on grapheme boundaries. The viewport highlights the visible part of the range.
 

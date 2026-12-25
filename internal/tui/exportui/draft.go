@@ -193,7 +193,13 @@ func (p *ExportPresenter) edit(action libraryui.LibraryAction, ch rune) {
 		p.caret = left
 	case libraryui.ExportDelete:
 		text = text[:p.caret] + text[right:]
-	case libraryui.ExportLaunch, libraryui.ExportHome, libraryui.ExportReplace, libraryui.ExportEdit, libraryui.EditLibraryText:
+	case libraryui.ExportAddFavorite, libraryui.ExportShowFavorites, libraryui.ExportLaunch, libraryui.ExportHome, libraryui.ExportReplace, libraryui.ExportEdit, libraryui.EditLibraryText:
+		if action == libraryui.ExportAddFavorite {
+			ch = 'b'
+		}
+		if action == libraryui.ExportShowFavorites {
+			ch = 'B'
+		}
 		if action == libraryui.ExportReplace {
 			ch = 'y'
 		}

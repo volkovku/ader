@@ -20,6 +20,7 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | --- | --- |
 | [`reader`](internal/tui/reader) | Reading position, pagination and reflow, page rendering, and book-wide text selection |
 | [`bookdialog`](internal/tui/bookdialog) | Recent books, the File System book host, and the registered Library list |
+| [`favorites`](internal/tui/favorites) | Saved directory list, path search and removal question |
 | [`filepicker`](internal/tui/filepicker) | Reusable file and folder navigation, presentation, and host actions |
 | [`navigationmenu`](internal/tui/navigationmenu) | The reader’s Navigation modal and destination selection |
 | [`libraryui`](internal/tui/libraryui) | The All, Title, Authors, and Series search tabs, groups, registration, sorting, and book actions |
@@ -77,6 +78,16 @@ For Files, call `filepicker.New(start)` and pass the result as `Picker` to a `Fi
 For Folders only, call `picker.Open(start, filepicker.Policy[struct{}]{FoldersOnly: true})` on a fresh `FilePickerPresenter[struct{}]`. Supply `Actions.ChooseDirectory` and set `Current` on the view to `&filepicker.DirectoryBinding{Key: 's', Hint: "Select", ShortHint: "Use"}`. The action receives the open directory even when a child is highlighted. The host chooses the key. The picker reserves `c` for the launch directory and `h` for home. A collision fails before any bindings are installed. Both examples use `view.Bind` to install bindings and `view.Draw` to render. Hosts with their own dispatch can use `BindNavigation` and forward actions to `picker.Input`. Forward the route lifecycle to the presenter so suspending pauses the selected label and exiting stops its timer.
 
 [File System](internal/tui/bookdialog) supplies book metadata, order, labels and format suffixes. Its current-directory binding is `a` for registration. The app owns book opening, preference persistence, focus and navigation. [The terminal tests](internal/tui/filepicker_realgui_linux_test.go) exercise both generic hosts with their own panes.
+
+## Favorite directories
+
+File System and export Folders enable `filepicker.Policy.Favorites` and supply favorite actions. Successful listings put the current directory and its parent ahead of sorted children. The parent is initially selected when present. The picker passes the highlighted path to the save action and its own browse operation to the Favorites route. File System registration and export confirmation use the open directory.
+
+The [Favorites presenter](internal/tui/favorites/presenter.go) owns selection, scroll and full-path search. Opening the list suspends the picker. Its removal question captures a path and accepts only confirmation or cancellation. Covered views fit copies of their viewports. The stack restores focus and bindings before processing the next key. Directory labels use a display conversion that leaves the path used for storage and navigation intact.
+
+The [reading journal](internal/history/favorites.go) records favorite additions and removals independently of books. It cleans absolute paths without resolving symlinks. Addition checks for duplicates under the journal lock. Compaction retains active favorites alongside the existing history and preferences.
+
+The terminal owns one [notice](internal/tui/ui/notice.go) for clipboard and picker messages. It measures the complete panel in cells, hides it while space is insufficient and reports visible bounds for clipping native illustrations. Its UI-thread callbacks check the current timer before fading or rescheduling. Route changes and the transition from export Folders to the form dismiss it.
 
 ## Library export
 

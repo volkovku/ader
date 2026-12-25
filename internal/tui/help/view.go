@@ -17,6 +17,7 @@ type HelpView struct {
 }
 
 type Context struct {
+	Favorites, FavoriteSearch              bool
 	Bookmarks, BookmarkSearch              bool
 	Themes, Chapters, ChapterSearch, Books bool
 	Destination                            bookdialog.BookDialogKind
@@ -95,6 +96,25 @@ func (c Context) Layout(width int) HelpContentLayout {
 	if c.Themes {
 		return HelpContentLayout{Title: "Themes", Keys: []string{"↑ / ↓      Preview theme", "Enter      Apply theme", "Esc        Cancel preview"}, Inner: width - 4}
 	}
+	if c.Favorites {
+		layout := HelpContentLayout{Title: "Favorites", Keys: []string{
+			"↑ / ↓        Select directory",
+			"PgUp / PgDn  Move by a page",
+			"Enter        Open directory",
+			"d / Delete   Ask to remove favorite",
+			"             y Remove  n / Esc Cancel",
+			"/            Search paths",
+			"n / N        Next / previous match",
+			"Esc          Close Favorites",
+		}}
+		compact := []string{"↑↓ Sel", "PgUp ↑", "PgDn ↓", "↵ Open", "d Ask", "Delete", "y Remove", "n/Esc Cancel", "/ Find", "n Next", "N Prev", "Esc Close"}
+		if c.FavoriteSearch {
+			layout.Title = "Favorites search"
+			layout.Keys = []string{"Enter        Search pattern", "Backspace    Delete character", "Esc          Close Favorites"}
+			compact = []string{"↵ Find", "⌫ Del", "Esc Close"}
+		}
+		return fitPassageHelp(layout, compact, width)
+	}
 	if c.Bookmarks {
 		return bookmarkHelpLayout(c.BookmarkSearch, width)
 	}
@@ -107,11 +127,14 @@ func (c Context) Layout(width int) HelpContentLayout {
 		case bookdialog.RecentBooksDialog:
 			keys = []string{"↑ / ↓        Select book", "Enter        Open book"}
 		case bookdialog.FileSystemDialog:
-			keys = []string{"↑ / ↓        Select entry", "Enter        Open entry", "a            Add directory as library", "Backspace    Parent directory", "c            Launch directory", "h            Home directory", "m            Toggle file labels"}
+			keys = []string{"↑ / ↓        Select entry", "Enter        Open entry", "a            Add directory as library", "Backspace    Parent directory", "c            Launch directory", "h            Home directory", "m            Toggle file labels", "PgUp / PgDn  Move by a page", "b            Favorite selected folder", "B            Open Favorites"}
 		case bookdialog.LibraryDialog:
 			keys = []string{"↑ / ↓        Select library", "Enter        Open catalog"}
 		}
-		return HelpContentLayout{Title: c.Destination.Title(), Keys: append(keys, "PgUp / PgDn  Move by a page", "Esc          Close"), Inner: width - 4}
+		if c.Destination != bookdialog.FileSystemDialog {
+			keys = append(keys, "PgUp / PgDn  Move by a page")
+		}
+		return HelpContentLayout{Title: c.Destination.Title(), Keys: append(keys, "Esc          Close"), Inner: width - 4}
 	}
 	if c.Selecting {
 		keys := []string{

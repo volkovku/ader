@@ -18,6 +18,14 @@ For `.mobi` files, Ader reads classic Mobipocket text with no compression, PalmD
 
 Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Bookmarks**, **Recent books**, **File System**, **Library**, **Themes**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
 
+## Favorite directories
+
+**File System** and the **Folders** step of export share a list of saved directories. The picker starts on `../` for the parent. Press Up to highlight `./` for the open folder. At the filesystem root only `./` appears before the ordinary entries.
+
+Press `b` to save the highlighted folder without entering it. Ader shows the full path if the notice fits. Repeating the action on the same path is silent. Press `B` to open **Favorites**. The list sorts by full path and selects the open folder when present. Press `Enter` to browse the selected directory or `Esc` to return to the picker. In export, use `F2` or `Ctrl+Enter` to choose the destination.
+
+Use `/` to search full paths with a case-insensitive regular expression. Press `Enter` to find the next match, `n` or `N` to repeat, and `?` for help. Press `d` or Delete to ask about removing an entry. Confirm with lowercase `y` or cancel with lowercase `n` or `Esc`. Ader saves favorites in your reading journal across restarts. Removing a favorite leaves the directory, its contents and library registration intact.
+
 ## Add and search a library
 
 1. Open **File System** from **Navigation**. Browse into the folder you want to add and press `a` to register that folder. Give the library a name or leave it blank, then press `Enter`.

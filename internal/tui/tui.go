@@ -11,6 +11,7 @@ import (
 	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/chapters"
 	"ader/internal/tui/exportui"
+	"ader/internal/tui/favorites"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/libraryui/registration"
@@ -32,7 +33,8 @@ type terminalView struct {
 	*AppPresenter
 
 	bookRevision uint64
-	copyNotice   copyNotice
+	notice       ui.Notice
+	noticeBounds image.Rectangle
 }
 
 func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, speech tts.Options) error {
@@ -59,6 +61,7 @@ func Run(path, workingDir, startDir string, resume bool, engine piper.Engine, sp
 		defer r.readerView.Graphics.Clear()
 	}
 	defer p.Close()
+	defer r.notice.Dismiss()
 	if err := r.bindKeys(g); err != nil {
 		return err
 	}
@@ -76,6 +79,7 @@ func runTerminalLoop(g *gocui.Gui) error {
 
 func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	r.startNavigation()
+	r.notify = func(lines ...string) { r.notice.Show(r.activeTheme(), r.post, lines...) }
 	r.bindings = &routeBindings{terminal: r, gui: g, keys: make(map[string][]routeKey)}
 	r.routeView = func(route *navigation.Route) navigation.View {
 		screen := screenView{bindings: r.bindings, route: route}
@@ -87,6 +91,12 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			return bookdialog.NewView(&r.opener, route.Name, screen)
 		case libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name):
 			return libraryui.LibrarySearchView{Presenter: route.Presenter.(*LibrarySearchPresenter), View: screen}
+		case route.Name == favorites.RemovePane:
+			screen.clear = func() error { return ui.DeleteDialogPane(g, favorites.RemovePane) }
+			return favorites.FavoriteRemoveView{View: screen, Presenter: route.Presenter.(*favorites.FavoriteRemovePresenter)}
+		case route.Name == favorites.Pane:
+			screen.clear = func() error { return ui.DeleteDialogPane(g, favorites.Pane) }
+			return favorites.FavoritesView{View: screen, Presenter: route.Presenter.(*favorites.FavoritesPresenter)}
 		case route.Name == exportui.Pane:
 			screen.clear = func() error { return ui.DeleteDialogPane(g, exportui.Pane) }
 			return exportui.ExportView{View: screen, Presenter: route.Presenter.(*exportui.ExportPresenter)}
@@ -122,6 +132,7 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		case route.Name == ThemePickerPane:
 			return themepicker.ThemePickerView{View: screen}
 		case route.Name == HelpPane:
+			screen.clear = func() error { return ui.DeleteDialogPane(g, HelpPane) }
 			return help.HelpView{View: screen}
 		case route.Name == NarrationDialogView:
 			return narrationfeature.NarrationView{View: screen}
@@ -148,6 +159,9 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		return err
 	}
 	if err := r.bindNavigation(g); err != nil {
+		return err
+	}
+	if err := r.bindFavorites(g); err != nil {
 		return err
 	}
 	if err := r.bindBookmarks(g); err != nil {
@@ -273,9 +287,6 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 	if err := r.drawThemePicker(g, theme); err != nil {
 		return err
 	}
-	if err := r.drawHelp(g, theme); err != nil {
-		return err
-	}
 	if err := r.drawNarrationDialog(g, theme); err != nil {
 		return err
 	}
@@ -288,13 +299,20 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 	if err := r.drawLibrarySort(g, theme); err != nil {
 		return err
 	}
-	if top := r.stack.Top(); top != nil && top.Name == exportui.Pane {
+	if top := r.stack.Find(func(route *navigation.Route) bool { return route.Name == exportui.Pane }); top != nil {
 		if err := top.View.(exportui.ExportView).Draw(g, theme); err != nil {
 			return err
 		}
 	}
+	if err := r.drawFavorites(g, theme); err != nil {
+		return err
+	}
+	if err := r.drawHelp(g, theme); err != nil {
+		return err
+	}
 	if managed {
-		notice, err := r.drawCopyNotice(g, w, h)
+		notice, err := r.notice.Draw(g, w, h)
+		r.noticeBounds = notice
 		if err != nil {
 			return err
 		}
@@ -332,6 +350,7 @@ func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
 	hadLibrary, hadBookDialog := r.libraryScreen != nil, r.opener.Active
 	hadChapters, hadThemePicker := r.chapterModal != nil, r.themePicker != nil
 	hadBookmarks := r.bookmarkModal != nil
+	hadFavorites := r.favoriteRoute() != nil
 	hadHelp, hadSelection := r.HelpOpen, r.Selecting()
 	hadTranslation := r.translationModal != nil
 	r.Resize(width, height)
@@ -341,7 +360,15 @@ func (r *terminalView) resize(g *gocui.Gui, width, height int) error {
 			return err
 		}
 	}
+	if hadFavorites && r.favoriteRoute() == nil {
+		if err := ui.DeleteDialogPane(g, favorites.Pane); err != nil {
+			return err
+		}
+	}
 	if hadLibrary && r.libraryScreen == nil {
+		if err := ui.DeleteDialogPane(g, exportui.Pane); err != nil {
+			return err
+		}
 		if err := r.clearLibraryScreen(g); err != nil {
 			return err
 		}

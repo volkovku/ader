@@ -2,12 +2,13 @@ package tui
 
 import (
 	"ader/internal/tui/bookmarks"
+	"ader/internal/tui/favorites"
 	"ader/internal/tui/help"
 	"github.com/jroimartin/gocui"
 )
 
 func (r *AppPresenter) helpFitsFor(width, height int) bool {
-	if r.chapterModal != nil || r.bookmarkModal != nil {
+	if r.chapterModal != nil || r.bookmarkModal != nil || r.favoriteRoute() != nil {
 		return width >= ChapterDialogMinWidth && height >= 4
 	}
 	return HelpFits(width, height)
@@ -19,7 +20,9 @@ func (r *terminalView) toggleHelp(g *gocui.Gui, v *gocui.View) error {
 		r.Width, r.Height = g.Size()
 	}
 	r.helpInput(ToggleHelp, r.libraryEvents(g))
-	SetLibraryCursor(g, r.libraryScreen)
+	if r.favoriteRoute() == nil {
+		SetLibraryCursor(g, r.libraryScreen)
+	}
 	if wasOpen && !r.HelpOpen && g != nil {
 		return r.closeHelp(g, v)
 	}
@@ -37,6 +40,8 @@ func (r *terminalView) clearHelp(g *gocui.Gui) error {
 	}
 	view := "status"
 	switch {
+	case r.favoriteRoute() != nil:
+		view = favorites.Pane
 	case r.themePicker != nil:
 		view = ThemePickerPane
 	case r.bookmarkModal != nil:
@@ -86,7 +91,9 @@ var ChapterHelpLayout = help.ChapterHelpLayout
 var WrapHelpKey = help.WrapHelpKey
 
 func (r *AppPresenter) helpContext() help.Context {
+	favorite := r.favoriteRoute()
 	return help.Context{
+		Favorites: favorite != nil, FavoriteSearch: favorite != nil && favorite.Presenter.(*favorites.FavoritesPresenter).Searching,
 		Themes: r.themePicker != nil, Chapters: r.chapterModal != nil,
 		Bookmarks: r.bookmarkModal != nil, BookmarkSearch: r.bookmarkModal != nil && r.bookmarkModal.Searching,
 		ChapterSearch: r.chapterModal != nil && r.chapterModal.Searching,

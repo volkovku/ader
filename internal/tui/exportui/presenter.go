@@ -22,15 +22,18 @@ const (
 
 // State describes the visible export step. A closed export has an empty state.
 type State struct {
+	Top               int
 	Formats           []string
 	Format, Directory string
-	Loading           bool
-	Fields            []bookexport.Field
-	Values            []string
-	Focused           bookexport.Field
-	Caret             int
-	Replace           bool
-	Error             string
+	// Selected is the highlighted folder name while choosing a directory.
+	Selected string
+	Loading  bool
+	Fields   []bookexport.Field
+	Values   []string
+	Focused  bookexport.Field
+	Caret    int
+	Replace  bool
+	Error    string
 }
 
 type operation struct {
@@ -46,6 +49,7 @@ type operation struct {
 
 // ExportPresenter owns one route. Only the UI goroutine changes its state.
 type ExportPresenter struct {
+	Favorites     *filepicker.FavoriteActions
 	menu          ui.Menu
 	registry      []bookexport.Exporter
 	picker        filepicker.FilePickerPresenter[struct{}]
@@ -108,6 +112,10 @@ func (p *ExportPresenter) State() State {
 		}
 	case p.op.document.Book == nil:
 		s.Directory, s.Error = p.picker.Dir, p.picker.Diagnostic
+		s.Top = p.picker.FilesList.Top
+		if len(p.picker.Files) > 0 {
+			s.Selected = p.picker.Files[p.picker.FilesList.Selected].Name
+		}
 	default:
 		s.Directory, s.Error = p.op.directory, p.diagnostic
 		s.Fields, s.Values = slices.Clone(p.op.fields), slices.Clone(p.op.values)
@@ -149,7 +157,7 @@ func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, 
 			p.menu.Move(-1)
 		case libraryui.SelectLibraryResult:
 			p.op.exporter = p.registry[p.menu.Selection.Selected]
-			policy := filepicker.Policy[struct{}]{FoldersOnly: true}
+			policy := filepicker.Policy[struct{}]{FoldersOnly: true, Favorites: p.Favorites != nil}
 			p.picker.Open(p.start, policy)
 			if p.picker.Dir == "" && p.start != p.launch {
 				p.picker.Open(p.launch, policy)
@@ -176,6 +184,10 @@ func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, 
 			p.pick(filepicker.Launch, height)
 		case libraryui.ExportParent:
 			p.pick(filepicker.Parent, height)
+		case libraryui.ExportAddFavorite:
+			p.pick(filepicker.AddFavorite, height)
+		case libraryui.ExportShowFavorites:
+			p.pick(filepicker.ShowFavorites, height)
 		}
 	default:
 		p.edit(action, character)
@@ -184,11 +196,15 @@ func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, 
 
 func (p *ExportPresenter) pick(action filepicker.Action, rows int) {
 	p.picker.Input(action, filepicker.Actions{
-		Rows: ui.ListDialogRows(rows, p.picker.Diagnostic), LaunchDir: p.launch, ChooseDirectory: p.load,
+		Favorites: p.Favorites,
+		Rows:      ui.ListDialogRows(rows, p.picker.Diagnostic), LaunchDir: p.launch, ChooseDirectory: p.load,
 	})
 }
 
 func (p *ExportPresenter) load(directory string) error {
+	if p.Favorites != nil && p.Favorites.Notify != nil {
+		p.Favorites.Notify()
+	}
 	p.loading = true
 	source, id := p.op.source, p.op.entry.ID
 	go func() {

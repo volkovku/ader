@@ -74,7 +74,7 @@ func TestTC02_SaveCapturesCurrentDirectoryAndAddsSortedEntry(t *testing.T) {
 	}
 	old := library.RegistryEntry{Name: "Zulu", Path: filepath.Dir(dir)}
 	want := library.RegistryEntry{Name: " Русский 界 ", Path: dir}
-	list := OpenList{Selected: 1, Top: 1}
+	list := OpenList{Selected: 2, Top: 1}
 	d := bookDialog{BookLibrariesPresenter: LibrariesPresenter{Libraries: []library.RegistryEntry{old}, Registry: libraryRegistryStub{add: func(ctx context.Context, path, name string) error {
 		if ctx != context.Background() {
 			t.Errorf("Add context = %v, want background context", ctx)
@@ -90,6 +90,9 @@ func TestTC02_SaveCapturesCurrentDirectoryAndAddsSortedEntry(t *testing.T) {
 	d.Open(FileSystemDialog, dir)
 	d.Move(1)
 	d.FilesList.Top = 1
+	if got := d.Books().Selected; got != "subfolder/" {
+		t.Fatalf("expected highlighted subfolder, got %q", got)
+	}
 	d.BeginLibraryAdd()
 	m := d.LibraryAdd
 	if m == nil || m.Path != dir || m.Name != "" {

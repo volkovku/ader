@@ -31,13 +31,13 @@ func TestMOBIDirectoryEntries(t *testing.T) {
 	d := BookFilesPresenter{}
 	d.Files = files
 	for i, want := range []string{"Ada, Boris · Novel", "a.mobi", "b.mobi"} {
-		line := d.FileLine(i+1, 32)
+		line := d.FileLine(i+2, 32)
 		if !strings.HasPrefix(line, want) || !strings.HasSuffix(line, " MOBI") || runewidth.StringWidth(line) != 32 {
 			t.Fatalf("row %d = %q", i, line)
 		}
 	}
 	d.SetFileView(true)
-	if got := d.FileLabel(d.Files[1]); got != "a.mobi" {
+	if got := d.FileLabel(d.Files[2]); got != "a.mobi" {
 		t.Fatalf("first file = %q", got)
 	}
 }
@@ -68,6 +68,7 @@ func TestDirectoryEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []FileEntry{
+		{Name: ".", Path: root, Directory: true},
 		{Name: "..", Path: filepath.Dir(root), Directory: true},
 		{Name: "Library", Path: filepath.Join(root, "Library"), Directory: true},
 		{Name: "F.fb2", Path: filepath.Join(root, "F.fb2"), Data: bookMetadata{Author: "alice", Title: "Beta", Format: "FB2"}},
@@ -82,8 +83,8 @@ func TestDirectoryEntries(t *testing.T) {
 	}
 	dialog := BookFilesPresenter{}
 	dialog.Files = entries
-	dialog.FilesList.Selected = 2
-	line := dialog.FileLine(2, 24)
+	dialog.FilesList.Selected = 3
+	line := dialog.FileLine(3, 24)
 	if !strings.HasPrefix(line, "alice · Beta") || !strings.HasSuffix(line, " FB2") || runewidth.StringWidth(line) != 24 {
 		t.Fatalf("file row = %q, want metadata on the left and format at the right edge", line)
 	}
@@ -92,8 +93,8 @@ func TestDirectoryEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(dialog.Files, byFilename) || dialog.Files[0].Name != ".." || dialog.Files[1].Name != "Library" ||
-		dialog.Files[2].Name != "A.FB2" || dialog.Files[dialog.FilesList.Selected].Name != "F.fb2" {
+	if !slices.Equal(dialog.Files, byFilename) || dialog.Files[0].Name != "." || dialog.Files[1].Name != ".." || dialog.Files[2].Name != "Library" ||
+		dialog.Files[3].Name != "A.FB2" || dialog.Files[dialog.FilesList.Selected].Name != "F.fb2" {
 		t.Fatalf("incorrect filename order or selection: %+v, selected %d", dialog.Files, dialog.FilesList.Selected)
 	}
 	line = dialog.FileLine(dialog.FilesList.Selected, 24)
@@ -101,7 +102,7 @@ func TestDirectoryEntries(t *testing.T) {
 		t.Fatalf("file row = %q, want the filename on the left and format at the right edge", line)
 	}
 	dialog.SetFileView(false)
-	if !slices.Equal(dialog.Files, want) || dialog.FilesList.Selected != 2 {
+	if !slices.Equal(dialog.Files, want) || dialog.FilesList.Selected != 3 {
 		t.Fatalf("incorrect metadata order or selection after restoring view: %+v, selected %d", dialog.Files, dialog.FilesList.Selected)
 	}
 }
@@ -133,7 +134,7 @@ func TestFileSystemSortIgnoresCase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"..", "alpha", "Bravo", "Zulu"}
+	want := []string{".", "..", "alpha", "Bravo", "Zulu"}
 	checkOrder := func(showFilename bool, want []string) {
 		t.Helper()
 		entries, err := DirectoryEntries(root, showFilename)

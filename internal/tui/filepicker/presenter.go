@@ -22,8 +22,10 @@ type Entry[T any] struct {
 // and sort by name. Directory ordering is always handled by the picker.
 type Policy[T any] struct {
 	FoldersOnly bool
-	File        func(path string) (T, bool)
-	Compare     func(a, b Entry[T], alphabet *collate.Collator) int
+	// Favorites enables the current directory row and favorite actions.
+	Favorites bool
+	File      func(path string) (T, bool)
+	Compare   func(a, b Entry[T], alphabet *collate.Collator) int
 }
 
 type FilePickerPresenter[T any] struct {
@@ -69,6 +71,9 @@ func (p *FilePickerPresenter[T]) Browse(path string) error {
 	selected := p.selectedPath()
 	if path != p.Dir {
 		p.FilesList = ui.OpenList{}
+		if p.policy.Favorites && path != filepath.Dir(path) {
+			p.FilesList.Selected = 1
+		}
 		selected = ""
 	}
 	p.Dir, p.Files, p.Diagnostic = path, files, ""
@@ -89,9 +94,13 @@ func readDirectory[T any](path string, policy Policy[T]) ([]Entry[T], error) {
 		return nil, err
 	}
 	var directories, files []Entry[T]
+	if policy.Favorites {
+		directories = append(directories, Entry[T]{Name: ".", Path: path, Directory: true})
+	}
 	if parent := filepath.Dir(path); parent != path {
 		directories = append(directories, Entry[T]{Name: "..", Path: parent, Directory: true})
 	}
+	first := len(directories)
 	for _, entry := range entries {
 		item := Entry[T]{Name: entry.Name(), Path: filepath.Join(path, entry.Name())}
 		mode := entry.Type()
@@ -120,10 +129,6 @@ func readDirectory[T any](path string, policy Policy[T]) ([]Entry[T], error) {
 		files = append(files, item)
 	}
 	alphabet := collate.New(language.Und, collate.IgnoreCase)
-	first := 0
-	if len(directories) > 0 && directories[0].Name == ".." {
-		first = 1
-	}
 	slices.SortStableFunc(directories[first:], func(a, b Entry[T]) int {
 		return alphabet.CompareString(a.Name, b.Name)
 	})
@@ -193,7 +198,7 @@ func (p *FilePickerPresenter[T]) Page(rows, step int) {
 
 // Select descends into a directory or returns a selected regular file path.
 func (p *FilePickerPresenter[T]) Select() string {
-	if len(p.Files) == 0 {
+	if p.FilesList.Selected < 0 || p.FilesList.Selected >= len(p.Files) {
 		return ""
 	}
 	item := p.Files[p.FilesList.Selected]

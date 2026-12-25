@@ -99,8 +99,9 @@ func DirectoryEntries(path string, showFilename bool) ([]FileEntry, error) {
 
 func (d *BookFilesPresenter) filePolicy() filepicker.Policy[bookMetadata] {
 	return filepicker.Policy[bookMetadata]{
-		File:    readBookMetadata,
-		Compare: d.compareBooks,
+		Favorites: true,
+		File:      readBookMetadata,
+		Compare:   d.compareBooks,
 	}
 }
 
@@ -153,7 +154,9 @@ const (
 	BrowseWorkingDirectory Action = Action(filepicker.Launch)
 	BrowseHomeDirectory    Action = Action(filepicker.Home)
 	BrowseParentDirectory  Action = Action(filepicker.Parent)
-	ToggleFileNames        Action = Action(filepicker.CurrentDirectory) + 1
+	AddFavorite            Action = Action(filepicker.AddFavorite)
+	ShowFavorites          Action = Action(filepicker.ShowFavorites)
+	ToggleFileNames        Action = ShowFavorites + 1
 	ShowRecentBooks               = ToggleFileNames + 1
 	ShowFileSystem                = ShowRecentBooks + 1
 	ShowLibrary                   = ShowFileSystem + 1
@@ -161,6 +164,7 @@ const (
 
 // State describes the active book-opening dialog and selected row.
 type State struct {
+	Top                      int
 	Open                     bool
 	Title, Selected, Message string
 }
@@ -180,6 +184,7 @@ func (d *BookDialogPresenter) Books() State {
 			state.Selected = ui.BookLabel(recent.Author, recent.Title, LocationFallbackTitle(book.Location{Path: recent.Path, Member: recent.Member}))
 		}
 	case FileSystemDialog:
+		state.Top = list.Top
 		if count > 0 {
 			state.Selected = d.FileLabel(d.Files[list.Selected])
 		}

@@ -9,7 +9,7 @@ func (r *terminalView) startOrToggleTextSelection(g *gocui.Gui, _ *gocui.View) e
 		r.SelectionInput(ToggleSelectionShift, false)
 		return nil
 	}
-	r.dismissCopyNotice()
+	r.notice.Dismiss()
 	// A layout toggle can arrive in the same event batch as the selection key.
 	// Prepare focus now, but leave overlay and native image composition to the flush.
 	if err := r.layoutScreen(g, false); err != nil {
@@ -35,7 +35,7 @@ func (r *terminalView) copyTextSelection(g *gocui.Gui, _ *gocui.View) error {
 		if err := clearTextCaret(g); err != nil {
 			return err
 		}
-		r.showCopyNotice(theme)
+		r.notice.Show(theme, r.post, "Text copied to clipboard")
 	}
 	return nil
 }

@@ -13,10 +13,20 @@ const (
 	Home
 	Parent
 	CurrentDirectory
+	AddFavorite
+	ShowFavorites
 )
+
+// FavoriteActions lets a host persist selections, show feedback and open its list.
+type FavoriteActions struct {
+	Add    func(path string) (bool, error)
+	Notify func(lines ...string)
+	Open   func(current string, browse func(string) error) error
+}
 
 // Actions are supplied by the host. Nil callbacks leave the host in control.
 type Actions struct {
+	Favorites       *FavoriteActions
 	Rows            int
 	LaunchDir       string
 	OpenFile        func(path string) error
@@ -52,6 +62,33 @@ func (p *FilePickerPresenter[T]) Input(action Action, host Actions) {
 				p.Diagnostic = err.Error()
 			}
 		}
+	case AddFavorite:
+		if p.policy.Favorites && host.Favorites != nil && host.Favorites.Add != nil && p.FilesList.Selected >= 0 && p.FilesList.Selected < len(p.Files) {
+			entry := p.Files[p.FilesList.Selected]
+			if !entry.Directory {
+				if host.Favorites.Notify != nil {
+					host.Favorites.Notify("Files cannot be added to favorites")
+				}
+				return
+			}
+			added, err := host.Favorites.Add(entry.Path)
+			if err != nil {
+				p.Diagnostic = "Could not save favorite · b Retry"
+				return
+			}
+			p.Diagnostic = ""
+			if added && host.Favorites.Notify != nil {
+				host.Favorites.Notify("Directory added to favorites", entry.Path)
+			}
+		}
+	case ShowFavorites:
+		if p.policy.Favorites && host.Favorites != nil && host.Favorites.Open != nil {
+			if err := host.Favorites.Open(p.Dir, p.browseFavorite); err != nil {
+				p.Diagnostic = "Could not read favorites · B Retry"
+			} else if p.Diagnostic == "Could not read favorites · B Retry" {
+				p.Diagnostic = ""
+			}
+		}
 	case CurrentDirectory:
 		if host.ChooseDirectory == nil {
 			return
@@ -71,4 +108,14 @@ func (p *FilePickerPresenter[T]) Input(action Action, host Actions) {
 	case Parent:
 		p.Parent()
 	}
+}
+
+// A failed favorite stays in the list. Its retry message belongs there.
+func (p *FilePickerPresenter[T]) browseFavorite(path string) error {
+	previous := p.Diagnostic
+	err := p.Browse(path)
+	if err != nil {
+		p.Diagnostic = previous
+	}
+	return err
 }

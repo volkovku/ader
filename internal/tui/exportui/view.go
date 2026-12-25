@@ -42,6 +42,8 @@ func (v ExportView) Bind(bind ui.Bind, input func(*gocui.Gui, libraryui.LibraryA
 		{Key: gocui.KeyBackspace2, Action: libraryui.ExportParent},
 		{Key: 'c', Action: libraryui.ExportLaunch},
 		{Key: 'h', Action: libraryui.ExportHome},
+		{Key: 'b', Action: libraryui.ExportAddFavorite},
+		{Key: 'B', Action: libraryui.ExportShowFavorites},
 		{Key: 'y', Action: libraryui.ExportReplace},
 		{Key: 'n', Action: libraryui.ExportEdit},
 	})
@@ -55,7 +57,10 @@ func (v ExportView) Draw(g *gocui.Gui, theme ui.Theme) error {
 		return nil
 	}
 	if p.op.exporter != nil && p.op.document.Book == nil {
-		picker := filepicker.FilePickerView[struct{}]{Picker: &p.picker, Pane: Pane, Footer: " Ctrl+Enter/F2 Select  Enter Open  c Launch dir  h Home  Esc Close "}
+		picker := filepicker.FilePickerView[struct{}]{Picker: &p.picker, Covered: !p.picker.Active, Pane: Pane, Footer: " Ctrl+Enter/F2 Select  Enter Open  c Launch dir  h Home  Esc Close "}
+		if p.Favorites != nil {
+			picker.Footer = " Ctrl+Enter/F2 Select  b Favorite  B Favorites  Enter Open  Esc Close "
+		}
 		if w < 32 {
 			picker.Footer = "F2 Select"
 		}

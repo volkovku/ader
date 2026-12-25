@@ -4,7 +4,9 @@ package tui
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"ader/internal/tui/ui"
@@ -101,6 +103,72 @@ func TestDialogBackdropRealGUI(t *testing.T) {
 		gui.send(t, chapterModalEsc, "return to Themes")
 		if !slices.Equal(preview, paintedCells(t, gui)) {
 			t.Fatal("closing Help did not restore the live preview")
+		}
+	})
+}
+
+func TestWideFavoriteNoticeBackdropRealGUI(t *testing.T) {
+	runChapterModalCases(t, "TestWideFavoriteNoticeBackdropRealGUI", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		root := t.TempDir()
+		path := filepath.Join(root, strings.Repeat("x", 94-len(root)-1))
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "story.fb2"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		r, err := NewAppPresenter(StartupOptions{Resume: true, StartDir: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(r.Close)
+		gui := startChapterModalGUI(t, r)
+		resizeChapterModalTerminal(t, gui, 120, 24, "wide terminal", readerRoute)
+		gui.send(t, "f"+chapterModalDown, "highlight the directory")
+		waitRealGUI(t, gui.g, gui.loop, "picker", func() bool {
+			return chapterCurrentViewName(gui.g) == OpenView && r.Books().Selected == filepath.Base(path)+"/"
+		})
+		before := paintedCells(t, gui)
+		check := func() {
+			t.Helper()
+			cells := paintedCells(t, gui)
+			theme := r.activeTheme()
+			for y := 10; y < 14; y++ {
+				for x := 10; x < 110; x++ {
+					cell := cells[y*120+x]
+					if cell.Fg != termbox.Attribute(theme.PageText) || cell.Bg != termbox.Attribute(theme.FooterBackground) {
+						t.Fatalf("notice cell (%d,%d) = %+v", x, y, cell)
+					}
+				}
+				for _, x := range []int{9, 110} {
+					if cells[y*120+x] != before[y*120+x] {
+						t.Fatal("notice changed the dimmed backdrop outside its frame")
+					}
+				}
+			}
+			if cells[10*120+10].Ch != '╭' || cells[13*120+109].Ch != '╯' {
+				t.Fatal("notice is missing its outer corners")
+			}
+		}
+		gui.send(t, "b", "show wide notice")
+		check()
+		resizeChapterModalTerminal(t, gui, 99, 24, "hide notice", OpenView)
+		hidden := paintedCells(t, gui)
+		if hidden[10*99].Ch == '╭' || hidden[10*99].Bg != before[10*120].Bg {
+			t.Fatal("hidden notice left unshaded cells")
+		}
+		resizeChapterModalTerminal(t, gui, 120, 24, "reveal notice", OpenView)
+		check()
+		gui.send(t, chapterModalDown+"b", "replace with file notice")
+		replaced := paintedCells(t, gui)
+		if replaced[12*120+10] != before[12*120+10] || replaced[12*120+109] != before[12*120+109] || replaced[12*120+40].Ch != '│' {
+			t.Fatal("replacement left the old notice visible")
+		}
+		gui.send(t, "B"+chapterModalEsc, "dismiss and return")
+		restored := paintedCells(t, gui)
+		if !slices.Equal(restored[10*120:14*120], before[10*120:14*120]) {
+			t.Fatal("dismissal did not restore the picker and dimmed backdrop")
 		}
 	})
 }
