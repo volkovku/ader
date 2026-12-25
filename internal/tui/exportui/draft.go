@@ -11,8 +11,6 @@ import (
 	"ader/internal/bookexport"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/ui"
-
-	"github.com/rivo/uniseg"
 )
 
 func (op *operation) prepare(opened *book.Book) {
@@ -167,18 +165,7 @@ func (p *ExportPresenter) edit(action libraryui.LibraryAction, ch rune) {
 		return
 	}
 	text := p.op.values[p.focused]
-	left, right := p.caret, p.caret
-	clusters := uniseg.NewGraphemes(text)
-	for clusters.Next() {
-		start, end := clusters.Positions()
-		if end == p.caret {
-			left = start
-		}
-		if start == p.caret {
-			right = end
-			break
-		}
-	}
+	left, right := ui.GraphemeNeighbors(text, p.caret)
 	switch action {
 	case libraryui.ExportLeft:
 		p.caret = left
@@ -193,7 +180,10 @@ func (p *ExportPresenter) edit(action libraryui.LibraryAction, ch rune) {
 		p.caret = left
 	case libraryui.ExportDelete:
 		text = text[:p.caret] + text[right:]
-	case libraryui.ExportAddFavorite, libraryui.ExportShowFavorites, libraryui.ExportLaunch, libraryui.ExportHome, libraryui.ExportReplace, libraryui.ExportEdit, libraryui.EditLibraryText:
+	case libraryui.ExportNewDirectory, libraryui.ExportAddFavorite, libraryui.ExportShowFavorites, libraryui.ExportLaunch, libraryui.ExportHome, libraryui.ExportReplace, libraryui.ExportEdit, libraryui.EditLibraryText:
+		if action == libraryui.ExportNewDirectory {
+			ch = 'A'
+		}
 		if action == libraryui.ExportAddFavorite {
 			ch = 'b'
 		}

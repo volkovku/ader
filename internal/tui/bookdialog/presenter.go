@@ -156,7 +156,8 @@ const (
 	BrowseParentDirectory  Action = Action(filepicker.Parent)
 	AddFavorite            Action = Action(filepicker.AddFavorite)
 	ShowFavorites          Action = Action(filepicker.ShowFavorites)
-	ToggleFileNames        Action = ShowFavorites + 1
+	NewDirectory           Action = Action(filepicker.NewDirectory)
+	ToggleFileNames        Action = NewDirectory + 1
 	ShowRecentBooks               = ToggleFileNames + 1
 	ShowFileSystem                = ShowRecentBooks + 1
 	ShowLibrary                   = ShowFileSystem + 1

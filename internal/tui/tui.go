@@ -12,6 +12,7 @@ import (
 	"ader/internal/tui/chapters"
 	"ader/internal/tui/exportui"
 	"ader/internal/tui/favorites"
+	"ader/internal/tui/filepicker"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/libraryui/registration"
@@ -91,6 +92,12 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			return bookdialog.NewView(&r.opener, route.Name, screen)
 		case libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name):
 			return libraryui.LibrarySearchView{Presenter: route.Presenter.(*LibrarySearchPresenter), View: screen}
+		case route.Name == filepicker.NewDirectoryPane:
+			screen.clear = func() error {
+				g.Cursor = false
+				return ui.DeleteDialogPane(g, filepicker.NewDirectoryPane)
+			}
+			return filepicker.NewDirectoryView{View: screen, Presenter: route.Presenter.(*filepicker.NewDirectoryPresenter)}
 		case route.Name == favorites.RemovePane:
 			screen.clear = func() error { return ui.DeleteDialogPane(g, favorites.RemovePane) }
 			return favorites.FavoriteRemoveView{View: screen, Presenter: route.Presenter.(*favorites.FavoriteRemovePresenter)}
@@ -159,6 +166,12 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 		return err
 	}
 	if err := r.bindNavigation(g); err != nil {
+		return err
+	}
+	if err := (filepicker.NewDirectoryView{}).Bind(r.routeBinder(g, filepicker.NewDirectoryPane), func(g *gocui.Gui, action filepicker.DirectoryAction) error {
+		r.NewDirectoryInput(action, 0)
+		return nil
+	}); err != nil {
 		return err
 	}
 	if err := r.bindFavorites(g); err != nil {
@@ -301,6 +314,11 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 	}
 	if top := r.stack.Find(func(route *navigation.Route) bool { return route.Name == exportui.Pane }); top != nil {
 		if err := top.View.(exportui.ExportView).Draw(g, theme); err != nil {
+			return err
+		}
+	}
+	if route := r.directoryPrompt(); route != nil {
+		if err := route.View.(filepicker.NewDirectoryView).Draw(g, theme); err != nil {
 			return err
 		}
 	}

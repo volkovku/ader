@@ -3,6 +3,7 @@ package filepicker
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"ader/internal/tui/ui"
 
@@ -25,11 +26,13 @@ type FilePickerView[T any] struct {
 	Actions Actions
 	// Favorites enables shortcuts for hosts that bind before opening the picker.
 	Favorites bool
-	Current   *DirectoryBinding
-	Title     string
-	Empty     string
-	ExtraHint string
-	Footer    string
+	// NewDirectory reserves A for hosts that bind before supplying actions.
+	NewDirectory bool
+	Current      *DirectoryBinding
+	Title        string
+	Empty        string
+	ExtraHint    string
+	Footer       string
 	// Label returns a file label and an optional fixed suffix.
 	Label func(entry Entry[T]) (string, string)
 }
@@ -48,6 +51,17 @@ func (v FilePickerView[T]) Draw(g *gocui.Gui, theme ui.Theme) error {
 	}
 	width, _ := ui.ListDialogSize(w, h)
 	footer := v.footer(width)
+	if v.NewDirectory || v.Actions.NewDirectory != nil {
+		viewport := ui.VerticalViewport{Rows: ui.ListDialogRows(h, p.Diagnostic), Top: p.FilesList.Top, Count: len(p.Files)}
+		room := width - 2 - ui.PaneTextWidth(viewport.Indicators())
+		withHint := strings.TrimSpace(footer) + "  A New"
+		if ui.PaneTextWidth(withHint) > room {
+			withHint = strings.Replace(withHint, "Esc Close", "Esc", 1)
+		}
+		if ui.PaneTextWidth(withHint) <= room {
+			footer = withHint
+		}
+	}
 	empty := v.Empty
 	if empty == "" {
 		empty = "No files or folders"
@@ -155,6 +169,9 @@ func (v FilePickerView[T]) BindNavigation(bind ui.Bind, input func(*gocui.Gui, A
 	}
 	if v.Favorites || (v.Picker != nil && v.Picker.policy.Favorites) {
 		keys = append(keys, ui.KeyAction[Action]{Key: 'b', Action: AddFavorite}, ui.KeyAction[Action]{Key: 'B', Action: ShowFavorites})
+	}
+	if v.NewDirectory || v.Actions.NewDirectory != nil {
+		keys = append(keys, ui.KeyAction[Action]{Key: 'A', Action: NewDirectory})
 	}
 	if v.Current != nil {
 		for _, key := range keys {

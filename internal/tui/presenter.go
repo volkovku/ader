@@ -230,6 +230,7 @@ const (
 	ToggleFileNames        = bookdialog.ToggleFileNames
 	AddFavorite            = bookdialog.AddFavorite
 	ShowFavorites          = bookdialog.ShowFavorites
+	NewDirectory           = bookdialog.NewDirectory
 	ShowRecentBooks        = bookdialog.ShowRecentBooks
 	ShowFileSystem         = bookdialog.ShowFileSystem
 	ShowLibrary            = bookdialog.ShowLibrary
@@ -262,10 +263,11 @@ func (r *AppPresenter) bookDialogInput(action BookDialogAction, enqueue func(fun
 	if !d.Active {
 		return nil
 	}
-	if r.favoriteRoute() != nil {
+	if r.favoriteRoute() != nil || r.directoryPrompt() != nil {
 		return nil
 	}
 	return d.Input(action, bookdialog.Actions{
+		NewDirectory:     r.openNewDirectory,
 		Favorites:        r.favoriteActions(),
 		Rows:             rows,
 		WorkingDirectory: r.workingDir,

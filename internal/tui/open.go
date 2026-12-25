@@ -5,6 +5,7 @@ import (
 
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/favorites"
+	"ader/internal/tui/filepicker"
 	"ader/internal/tui/navigation"
 
 	"github.com/jroimartin/gocui"
@@ -69,7 +70,7 @@ func (r *AppPresenter) dismissBookDialog() {
 	r.opener.StopFileScroll()
 	r.opener.CancelLibraryAdd()
 	r.stack.PopWhile(func(route *navigation.Route) bool {
-		return bookdialog.IsDialogRoute(route.Name) || route.Name == libraryAddView || route.Name == favorites.Pane || route.Name == favorites.RemovePane
+		return bookdialog.IsDialogRoute(route.Name) || route.Name == libraryAddView || route.Name == favorites.Pane || route.Name == favorites.RemovePane || route.Name == filepicker.NewDirectoryPane
 	})
 }
 

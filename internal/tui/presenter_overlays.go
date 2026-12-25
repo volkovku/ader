@@ -50,7 +50,7 @@ func (r *AppPresenter) HelpInput(action HelpAction) {
 }
 
 func (r *AppPresenter) helpInput(action HelpAction, enqueue func(func())) {
-	if top := r.stack.Top(); top != nil && (top.Name == bookmarks.DeletePane || top.Name == favorites.RemovePane) {
+	if top := r.stack.Top(); top != nil && (top.Name == bookmarks.DeletePane || top.Name == favorites.RemovePane || r.directoryPrompt() != nil) {
 		return
 	}
 	if r.navigationMenu() != nil || r.narration.Modal() || r.translationModal != nil {

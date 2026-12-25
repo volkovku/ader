@@ -127,7 +127,7 @@ func (c Context) Layout(width int) HelpContentLayout {
 		case bookdialog.RecentBooksDialog:
 			keys = []string{"↑ / ↓        Select book", "Enter        Open book"}
 		case bookdialog.FileSystemDialog:
-			keys = []string{"↑ / ↓        Select entry", "Enter        Open entry", "a            Add directory as library", "Backspace    Parent directory", "c            Launch directory", "h            Home directory", "m            Toggle file labels", "PgUp / PgDn  Move by a page", "b            Favorite selected folder", "B            Open Favorites"}
+			keys = []string{"↑ / ↓        Select entry", "Enter        Open entry", "a            Add directory as library", "Backspace    Parent directory", "c            Launch directory", "h            Home directory", "m            Toggle file labels", "PgUp / PgDn  Move by a page", "A            New directory", "b            Favorite selected folder", "B            Open Favorites"}
 		case bookdialog.LibraryDialog:
 			keys = []string{"↑ / ↓        Select library", "Enter        Open catalog"}
 		}

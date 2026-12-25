@@ -18,6 +18,10 @@ For `.mobi` files, Ader reads classic Mobipocket text with no compression, PalmD
 
 Run `./ader` without a book path to resume the last book you opened. In the reader, press `o` or `Esc` to open the navigation menu. The shortcuts in the right column work both in the menu and in the reader. Use Up and Down to highlight **Chapters**, **Bookmarks**, **Recent books**, **File System**, **Library**, **Themes**, or **Exit**, then press `Enter`. **Recent books** shows your reading history and progress. Use `./ader -dir path/to/books` to start **File System** in a specific folder.
 
+## Create a directory
+
+In **File System** or export **Folders**, press uppercase `A`, type a name and press `Enter` to create a child of the open folder. The picker stays in the parent and highlights the new directory. Press `Enter` again to open it. If the name already exists, edit it and retry. Press `Esc` to cancel. In File System, lowercase `a` registers the open folder as a library.
+
 ## Favorite directories
 
 **File System** and the **Folders** step of export share a list of saved directories. The picker starts on `../` for the parent. Press Up to highlight `./` for the open folder. At the filesystem root only `./` appears before the ordinary entries.

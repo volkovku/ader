@@ -5,6 +5,7 @@ import (
 	"ader/internal/tui/bookmarks"
 	"ader/internal/tui/exportui"
 	"ader/internal/tui/favorites"
+	"ader/internal/tui/filepicker"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
@@ -85,7 +86,7 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
-	quitRoutes = append(quitRoutes, favorites.RemovePane, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, exportui.Pane, translation.TranslationPane, navigationmenu.Pane, bookmarks.DeletePane)
+	quitRoutes = append(quitRoutes, filepicker.NewDirectoryPane, favorites.RemovePane, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, exportui.Pane, translation.TranslationPane, navigationmenu.Pane, bookmarks.DeletePane)
 	for _, route := range quitRoutes {
 		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
 			return err
@@ -160,6 +161,8 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 	}
 	theme := r.activeTheme()
 	switch name {
+	case filepicker.NewDirectoryPane:
+		return r.stack.Top().View.(filepicker.NewDirectoryView).Draw(g, theme)
 	case favorites.Pane, favorites.RemovePane:
 		return r.drawFavorites(g, theme)
 	case exportui.Pane:

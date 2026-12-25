@@ -106,6 +106,7 @@ func moveSelection(list *ui.OpenList, count, step int) {
 }
 
 type Actions struct {
+	NewDirectory     func(*filepicker.NewDirectoryPresenter)
 	Favorites        *filepicker.FavoriteActions
 	Rows             int
 	WorkingDirectory string
@@ -158,10 +159,11 @@ func (f *BookFilesPresenter) input(action Action, effects Actions) error {
 		return nil
 	}
 	f.Input(filepicker.Action(action), filepicker.Actions{
-		Favorites: effects.Favorites,
-		Rows:      effects.Rows,
-		LaunchDir: effects.WorkingDirectory,
-		Cancel:    effects.Close,
+		NewDirectory: effects.NewDirectory,
+		Favorites:    effects.Favorites,
+		Rows:         effects.Rows,
+		LaunchDir:    effects.WorkingDirectory,
+		Cancel:       effects.Close,
 		OpenFile: func(path string) error {
 			if err := effects.OpenBook(book.Location{Path: path}); err != nil {
 				return err

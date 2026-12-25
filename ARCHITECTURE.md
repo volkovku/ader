@@ -79,6 +79,10 @@ For Folders only, call `picker.Open(start, filepicker.Policy[struct{}]{FoldersOn
 
 [File System](internal/tui/bookdialog) supplies book metadata, order, labels and format suffixes. Its current-directory binding is `a` for registration. The app owns book opening, preference persistence, focus and navigation. [The terminal tests](internal/tui/filepicker_realgui_linux_test.go) exercise both generic hosts with their own panes.
 
+Both hosts enable uppercase `A` through `FilePickerView.NewDirectory` and supply `Actions.NewDirectory` to open a child route. The picker checks for a shortcut collision before installing bindings. The [directory prompt](internal/tui/filepicker/new_directory.go) owns the draft and caret. It uses the parent path captured when the prompt opened. A successful single-directory creation refreshes the listing and selects the child. A failed refresh keeps the previous listing and reports the failure on the picker.
+
+The stack suspends the picker, pauses label scrolling and fits a copy of the covered viewport. The prompt handles editing and confirmation until it closes. It uses the shared notice for errors and a compact message in the frame when the notice is too wide. Export enables the action during idle folder selection. The metadata editor inserts `A` as text.
+
 ## Favorite directories
 
 File System and export Folders enable `filepicker.Policy.Favorites` and supply favorite actions. Successful listings put the current directory and its parent ahead of sorted children. The parent is initially selected when present. The picker passes the highlighted path to the save action and its own browse operation to the Favorites route. File System registration and export confirmation use the open directory.

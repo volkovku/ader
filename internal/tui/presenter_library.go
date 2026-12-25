@@ -68,6 +68,7 @@ func (r *AppPresenter) beginExport(entry library.Entry, source libraryui.Library
 		origin.ShowExportNotice(filename, r.post)
 	})
 	p.Favorites = r.favoriteActions()
+	p.NewDirectory = r.openNewDirectory
 	r.pushRoute(exportui.Pane, p)
 }
 
@@ -99,6 +100,7 @@ const (
 	ExportEdit                 = libraryui.ExportEdit
 	ExportAddFavorite          = libraryui.ExportAddFavorite
 	ExportShowFavorites        = libraryui.ExportShowFavorites
+	ExportNewDirectory         = libraryui.ExportNewDirectory
 )
 
 func (r *AppPresenter) Library() LibraryState {
@@ -115,7 +117,7 @@ func (r *AppPresenter) LibraryInput(action LibraryAction, character rune) error 
 }
 
 func (r *AppPresenter) libraryInput(action LibraryAction, character rune, enqueue func(func())) error {
-	if r.favoriteRoute() != nil {
+	if r.favoriteRoute() != nil || r.directoryPrompt() != nil {
 		return nil
 	}
 	if p := r.exportPresenter(); p != nil {

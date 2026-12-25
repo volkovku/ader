@@ -1,5 +1,10 @@
 package filepicker
 
+import (
+	"os"
+	"path/filepath"
+)
+
 type Action uint8
 
 const (
@@ -15,6 +20,7 @@ const (
 	CurrentDirectory
 	AddFavorite
 	ShowFavorites
+	NewDirectory
 )
 
 // FavoriteActions lets a host persist selections, show feedback and open its list.
@@ -26,6 +32,7 @@ type FavoriteActions struct {
 
 // Actions are supplied by the host. Nil callbacks leave the host in control.
 type Actions struct {
+	NewDirectory    func(*NewDirectoryPresenter)
 	Favorites       *FavoriteActions
 	Rows            int
 	LaunchDir       string
@@ -88,6 +95,26 @@ func (p *FilePickerPresenter[T]) Input(action Action, host Actions) {
 			} else if p.Diagnostic == "Could not read favorites · B Retry" {
 				p.Diagnostic = ""
 			}
+		}
+	case NewDirectory:
+		if p.Active && host.NewDirectory != nil {
+			if p.Dir == "" {
+				p.Diagnostic = "No current directory"
+				return
+			}
+			parent := p.Dir
+			host.NewDirectory(&NewDirectoryPresenter{create: func(name string) error {
+				path := filepath.Join(parent, name)
+				if err := os.Mkdir(path, 0777); err != nil {
+					return err
+				}
+				if err := p.Browse(parent); err != nil {
+					p.Diagnostic = "Directory created, could not refresh listing"
+				} else {
+					p.restoreSelection(path)
+				}
+				return nil
+			}})
 		}
 	case CurrentDirectory:
 		if host.ChooseDirectory == nil {

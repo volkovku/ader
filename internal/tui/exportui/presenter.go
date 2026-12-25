@@ -50,6 +50,7 @@ type operation struct {
 // ExportPresenter owns one route. Only the UI goroutine changes its state.
 type ExportPresenter struct {
 	Favorites     *filepicker.FavoriteActions
+	NewDirectory  func(*filepicker.NewDirectoryPresenter)
 	menu          ui.Menu
 	registry      []bookexport.Exporter
 	picker        filepicker.FilePickerPresenter[struct{}]
@@ -188,6 +189,8 @@ func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, 
 			p.pick(filepicker.AddFavorite, height)
 		case libraryui.ExportShowFavorites:
 			p.pick(filepicker.ShowFavorites, height)
+		case libraryui.ExportNewDirectory:
+			p.pick(filepicker.NewDirectory, height)
 		}
 	default:
 		p.edit(action, character)
@@ -196,8 +199,9 @@ func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, 
 
 func (p *ExportPresenter) pick(action filepicker.Action, rows int) {
 	p.picker.Input(action, filepicker.Actions{
-		Favorites: p.Favorites,
-		Rows:      ui.ListDialogRows(rows, p.picker.Diagnostic), LaunchDir: p.launch, ChooseDirectory: p.load,
+		NewDirectory: p.NewDirectory,
+		Favorites:    p.Favorites,
+		Rows:         ui.ListDialogRows(rows, p.picker.Diagnostic), LaunchDir: p.launch, ChooseDirectory: p.load,
 	})
 }
 

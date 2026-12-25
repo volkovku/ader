@@ -6,7 +6,6 @@ import (
 
 	"ader/internal/tui/filepicker"
 	"ader/internal/tui/libraryui"
-	"ader/internal/tui/libraryui/registration"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/ui"
 
@@ -44,6 +43,7 @@ func (v ExportView) Bind(bind ui.Bind, input func(*gocui.Gui, libraryui.LibraryA
 		{Key: 'h', Action: libraryui.ExportHome},
 		{Key: 'b', Action: libraryui.ExportAddFavorite},
 		{Key: 'B', Action: libraryui.ExportShowFavorites},
+		{Key: 'A', Action: libraryui.ExportNewDirectory},
 		{Key: 'y', Action: libraryui.ExportReplace},
 		{Key: 'n', Action: libraryui.ExportEdit},
 	})
@@ -57,7 +57,7 @@ func (v ExportView) Draw(g *gocui.Gui, theme ui.Theme) error {
 		return nil
 	}
 	if p.op.exporter != nil && p.op.document.Book == nil {
-		picker := filepicker.FilePickerView[struct{}]{Picker: &p.picker, Covered: !p.picker.Active, Pane: Pane, Footer: " Ctrl+Enter/F2 Select  Enter Open  c Launch dir  h Home  Esc Close "}
+		picker := filepicker.FilePickerView[struct{}]{Picker: &p.picker, Covered: !p.picker.Active, Pane: Pane, NewDirectory: p.NewDirectory != nil && !p.loading, Footer: " Ctrl+Enter/F2 Select  Enter Open  c Launch dir  h Home  Esc Close "}
 		if p.Favorites != nil {
 			picker.Footer = " Ctrl+Enter/F2 Select  b Favorite  B Favorites  Enter Open  Esc Close "
 		}
@@ -145,7 +145,7 @@ func (v ExportView) Draw(g *gocui.Gui, theme ui.Theme) error {
 	}
 	space := width - 3 - labelWidth
 	folder := visibleFolder(ui.SanitizeText(p.op.directory), space)
-	active := registration.LibraryInputBackground(theme.FooterText, theme.FooterBackground)
+	active := ui.InputBackground(theme.FooterText, theme.FooterBackground)
 	quiet := theme.Background
 	if quiet == active {
 		quiet = theme.FooterBackground
@@ -165,7 +165,7 @@ func (v ExportView) Draw(g *gocui.Gui, theme ui.Theme) error {
 		value = ui.SanitizeText(value)
 		background := quiet
 		if i == p.focused {
-			value, cursor = visibleField(value, min(len(value), p.caret), space)
+			value, cursor = ui.VisibleField(value, min(len(value), p.caret), space)
 			background = active
 		} else {
 			value = ui.TruncatePaneText(value, space, "…")
@@ -232,26 +232,4 @@ func visibleFolder(path string, width int) string {
 		}
 	}
 	return "…"
-}
-
-func visibleField(value string, caret, width int) (string, int) {
-	left := value[:caret]
-	start := 0
-	remaining := ui.PaneTextWidth(left)
-	if remaining >= width {
-		clusters := uniseg.NewGraphemes(left)
-		for clusters.Next() {
-			_, start = clusters.Positions()
-			remaining -= ui.PaneTextWidth(clusters.Str())
-			if remaining+ui.PaneTextWidth("…") < width {
-				break
-			}
-		}
-	}
-	prefix := ""
-	if start > 0 {
-		prefix = "…"
-	}
-	visible := prefix + value[start:]
-	return ui.TruncatePaneText(visible, width, "…"), ui.PaneTextWidth(prefix + left[start:])
 }

@@ -69,23 +69,7 @@ func (m *LibraryRegistrationPresenter) DrawForm(view *gocui.View) error {
 }
 
 func LibraryInputBackground(foreground, background gocui.Attribute) gocui.Attribute {
-	if foreground >= 1 && foreground <= 256 && background >= 1 && background <= 256 {
-		fg := ui.XtermPalette[foreground-1]
-		bg := ui.XtermPalette[background-1]
-		var shade ui.XtermRGB
-		for channel := range shade {
-			shade[channel] = (4*bg[channel] + fg[channel]) / 5
-		}
-		color := ui.NearestXtermColor(shade)
-		if ui.XtermPalette[color] != bg {
-			return gocui.Attribute(color + 1)
-		}
-	}
-	const fallback = 239 + 1
-	if background == fallback {
-		return 237 + 1
-	}
-	return fallback
+	return ui.InputBackground(foreground, background)
 }
 
 func LibraryDisplayText(text string) string {

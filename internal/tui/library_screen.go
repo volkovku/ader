@@ -4,6 +4,7 @@ import (
 	"ader/internal/library"
 	"ader/internal/tui/exportui"
 	"ader/internal/tui/favorites"
+	"ader/internal/tui/filepicker"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/navigation"
 	"errors"
@@ -103,7 +104,7 @@ func (r *AppPresenter) dismissLibraryScreen() {
 	}
 	r.stack.PopWhile(func(route *navigation.Route) bool {
 		return libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name) ||
-			route.Name == LibrarySortPane || route.Name == LibraryBookMenuPane || route.Name == exportui.Pane || route.Name == favorites.Pane || route.Name == favorites.RemovePane
+			route.Name == LibrarySortPane || route.Name == LibraryBookMenuPane || route.Name == exportui.Pane || route.Name == favorites.Pane || route.Name == favorites.RemovePane || route.Name == filepicker.NewDirectoryPane
 	})
 }
 

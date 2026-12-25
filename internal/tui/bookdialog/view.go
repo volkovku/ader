@@ -114,11 +114,12 @@ func highlightRow(text string, width int, selected bool, color gocui.Attribute) 
 
 func bookFilesView() filepicker.FilePickerView[bookMetadata] {
 	return filepicker.FilePickerView[bookMetadata]{
-		Pane:      OpenView,
-		Favorites: true,
-		Title:     FileSystemDialog.Title(),
-		Empty:     "No books or folders",
-		Current:   &filepicker.DirectoryBinding{Key: 'a', Hint: "Add library", ShortHint: "Add"},
+		Pane:         OpenView,
+		Favorites:    true,
+		NewDirectory: true,
+		Title:        FileSystemDialog.Title(),
+		Empty:        "No books or folders",
+		Current:      &filepicker.DirectoryBinding{Key: 'a', Hint: "Add library", ShortHint: "Add"},
 	}
 }
 

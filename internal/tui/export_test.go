@@ -933,3 +933,17 @@ func TestExportFavorites(t *testing.T) {
 		t.Fatalf("editor = %+v", got)
 	}
 }
+
+func TestExportNewDirectoryLoading(t *testing.T) {
+	f := newExportFixture(t)
+	f.picker()
+	f.input(tui.SaveLibraryExport, tui.ExportNewDirectory)
+	if !f.Export().Loading {
+		t.Fatal("expected loading state")
+	}
+	f.wait(func() bool { return f.Export().Focused == bookexport.File })
+	f.input(tui.ExportNewDirectory)
+	if got := f.Export(); got.Values[0] != "Ada. StoryA.fb2" {
+		t.Fatalf("editor: %+v", got)
+	}
+}
