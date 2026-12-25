@@ -100,7 +100,7 @@ func TestExportArchives(t *testing.T) {
 			wait(func() bool { return r.Export().Focused == "File" })
 			r.Resize(12, 7)
 			r.Resize(80, 24)
-			target := filepath.Join(dir, "Ada. Second.epub")
+			target := filepath.Join(dir, "Series. Ada. Second.epub")
 			if err := os.Link(volume, target); err != nil {
 				t.Fatal(err)
 			}

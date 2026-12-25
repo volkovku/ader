@@ -40,8 +40,31 @@ func (op *operation) prepare(opened *book.Book) {
 		if strings.TrimSpace(name) == "" {
 			name = "Book"
 		}
-	} else if len(meta.Authors) > 0 {
-		name = strings.Join(meta.Authors, ", ") + ". " + name
+	} else {
+		var parts []string
+		if series := strings.TrimSpace(meta.Series); series != "" {
+			if meta.SeriesNumber != nil {
+				number := meta.SeriesNumber.String()
+				integer, _, _ := strings.Cut(number, ".")
+				digits := strings.TrimLeft(integer, "+-")
+				if len(digits) == 1 {
+					sign := strings.TrimSuffix(integer, digits)
+					number = sign + "0" + strings.TrimPrefix(number, sign)
+				}
+				series += " #" + number
+			}
+			parts = append(parts, series)
+		}
+		var authors []string
+		for _, author := range meta.Authors {
+			if author = strings.TrimSpace(author); author != "" {
+				authors = append(authors, author)
+			}
+		}
+		if len(authors) > 0 {
+			parts = append(parts, strings.Join(authors, ", "))
+		}
+		name = strings.Join(append(parts, name), ". ")
 	}
 	name = strings.Map(func(ch rune) rune {
 		if unicode.IsControl(ch) || strings.ContainsRune(`/\:*?"<>|`, ch) {
@@ -192,26 +215,4 @@ func (p *ExportPresenter) edit(action libraryui.LibraryAction, ch rune) {
 	}
 	p.diagnostic = ""
 	p.op.values[p.focused] = text
-}
-
-func visibleField(value string, caret, width int) (string, int) {
-	left := value[:caret]
-	start := 0
-	remaining := ui.PaneTextWidth(left)
-	if remaining >= width {
-		clusters := uniseg.NewGraphemes(left)
-		for clusters.Next() {
-			_, start = clusters.Positions()
-			remaining -= ui.PaneTextWidth(clusters.Str())
-			if remaining+ui.PaneTextWidth("…") < width {
-				break
-			}
-		}
-	}
-	prefix := ""
-	if start > 0 {
-		prefix = "…"
-	}
-	visible := prefix + value[start:]
-	return ui.TruncatePaneText(visible, width, "…"), ui.PaneTextWidth(prefix + left[start:])
 }

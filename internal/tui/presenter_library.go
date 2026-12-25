@@ -112,7 +112,7 @@ func (r *AppPresenter) LibraryInput(action LibraryAction, character rune) error 
 
 func (r *AppPresenter) libraryInput(action LibraryAction, character rune, enqueue func(func())) error {
 	if p := r.exportPresenter(); p != nil {
-		p.Input(action, character, r.Height)
+		p.Input(action, character, r.Width, r.Height)
 		return nil
 	}
 	d := &r.opener

@@ -15,6 +15,11 @@ import (
 
 const Pane = "library-export"
 
+const (
+	formMinWidth  = 24
+	formMinHeight = 16
+)
+
 // State describes the visible export step. A closed export has an empty state.
 type State struct {
 	Formats           []string
@@ -114,12 +119,16 @@ func (p *ExportPresenter) State() State {
 	return s
 }
 
-func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, rows int) {
+func formFits(width, height int) bool {
+	return width >= formMinWidth && height >= formMinHeight
+}
+
+func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, width, height int) {
 	if action == libraryui.DismissLibrary {
 		p.finish()
 		return
 	}
-	if p.loading || p.save != nil {
+	if p.loading || p.save != nil || (p.op.document.Book != nil && !formFits(width, height)) {
 		return
 	}
 	if p.replace != nil {
@@ -150,23 +159,23 @@ func (p *ExportPresenter) Input(action libraryui.LibraryAction, character rune, 
 	case p.op.document.Book == nil:
 		switch action {
 		case libraryui.NextLibraryResult:
-			p.pick(filepicker.Next, rows)
+			p.pick(filepicker.Next, height)
 		case libraryui.PreviousLibraryResult:
-			p.pick(filepicker.Previous, rows)
+			p.pick(filepicker.Previous, height)
 		case libraryui.SelectLibraryResult:
-			p.pick(filepicker.Select, rows)
+			p.pick(filepicker.Select, height)
 		case libraryui.SaveLibraryExport:
-			p.pick(filepicker.CurrentDirectory, rows)
+			p.pick(filepicker.CurrentDirectory, height)
 		case libraryui.ExportNextPage:
-			p.pick(filepicker.NextPage, rows)
+			p.pick(filepicker.NextPage, height)
 		case libraryui.ExportPreviousPage:
-			p.pick(filepicker.PreviousPage, rows)
+			p.pick(filepicker.PreviousPage, height)
 		case libraryui.ExportHome:
-			p.pick(filepicker.Home, rows)
+			p.pick(filepicker.Home, height)
 		case libraryui.ExportLaunch:
-			p.pick(filepicker.Launch, rows)
+			p.pick(filepicker.Launch, height)
 		case libraryui.ExportParent:
-			p.pick(filepicker.Parent, rows)
+			p.pick(filepicker.Parent, height)
 		}
 	default:
 		p.edit(action, character)
