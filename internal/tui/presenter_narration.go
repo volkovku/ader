@@ -19,6 +19,9 @@ const CancelNarration = narrationfeature.CancelNarration
 
 // NarrationInput applies a playback or download confirmation action.
 func (r *AppPresenter) NarrationInput(action NarrationAction) error {
+	if r.LinkState().Open {
+		return nil
+	}
 	r.connectNarration()
 	switch action {
 	case AllowNarrationDownload, DeclineNarrationDownload:

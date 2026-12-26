@@ -1,12 +1,19 @@
 package tui
 
-import "ader/internal/tui/reader"
+import (
+	"ader/internal/tui/links"
+	"ader/internal/tui/reader"
+)
 
 func (r *terminalView) readerPresentation() reader.Presentation {
 	if search := r.bookSearch(); search != nil {
 		return search.Preview()
 	}
-	presentation := reader.Presentation{HideArt: r.opener.Active || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.bookmarkModal != nil || r.chapterModal != nil}
+	presentation := reader.Presentation{HideArt: r.LinkState().Open || r.opener.Active || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.bookmarkModal != nil || r.chapterModal != nil}
+	if top := r.stack.Top(); top != nil && top.Name == links.Pane {
+		link, _, _ := top.Presenter.(*links.LinkPresenter).Selection()
+		presentation.Link = link.Range
+	}
 	if job := r.narration.Job; job != nil {
 		presentation.SpeechActive = true
 		presentation.Speech, presentation.SpeechStyle = job.Highlight, job.PreviewStyle

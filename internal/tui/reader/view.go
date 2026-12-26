@@ -17,6 +17,7 @@ import (
 
 // Presentation carries display effects that are supplied by other features.
 type Presentation struct {
+	Link        history.Bookmark
 	PreviewPage int
 	Match       history.Bookmark
 	// Matches returns the ordered source ranges intersecting [start, end).
@@ -136,7 +137,7 @@ func (v *ReaderView) PageText(r *ReaderPresenter, page, width int, presentation 
 	var rows []string
 	first := r.PageStarts[page-1]
 	visible := r.visibleMatches(page, presentation)
-	var muted gocui.Attribute
+	var muted, linkForeground gocui.Attribute
 	if len(visible) > 0 {
 		muted = ui.InputBackground(r.PageTheme.PageText, r.PageTheme.PageBackground)
 	}
@@ -171,8 +172,18 @@ func (v *ReaderView) PageText(r *ReaderPresenter, page, width int, presentation 
 		if presentation.PreviewPage > 0 {
 			match = r.bookmarkStyles(line, []history.Bookmark{presentation.Match})
 		}
-		text = styledLine(text, line, color, r.PageTheme.PageText, highlights, start, end, match,
-			r.bookmarkStyles(line, visible), muted, r.bookmarkStyles(line, r.bookmarks), r.PageTheme.FocusColor)
+		secondary := r.bookmarkStyles(line, visible)
+		if presentation.Link.End > presentation.Link.Start {
+			secondary = line.SpeechStyles(tts.Span{Start: presentation.Link.Start, End: presentation.Link.End}, gocui.AttrUnderline)
+			muted = r.PageTheme.LinkColor()
+			linkForeground = r.PageTheme.PageBackground
+		}
+		text = styledLine(text, line, color, r.PageTheme.PageText, highlights, start, end, lineMarks{
+			linkForeground: linkForeground,
+			match:          match, secondary: secondary, muted: muted,
+			bookmarks: r.bookmarkStyles(line, r.bookmarks), focus: r.PageTheme.FocusColor,
+			links: r.linkStyles(line),
+		})
 		rows = append(rows, ui.PaneCells(text))
 	}
 	return strings.Join(rows, "\n")

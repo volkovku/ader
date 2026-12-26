@@ -8,6 +8,8 @@ import (
 
 // Actions connects reader shortcuts to reader actions and other routes.
 type Actions struct {
+	BrowseLinks                                               func(direction int) error
+	Back, Forward                                             func()
 	OpenSearch                                                func(*gocui.Gui, *gocui.View) error
 	RepeatSearch                                              func(direction int)
 	OpenNavigation, OpenThemes, ToggleLayout, Quit, Translate func(*gocui.Gui, *gocui.View) error
@@ -31,6 +33,30 @@ func (*ReaderView) OrdinaryBindings(bind ui.Bind, selecting func() bool) ui.Bind
 
 func (v *ReaderView) Bind(bind ui.Bind, actions Actions) error {
 	ordinary := v.OrdinaryBindings(bind, actions.Selecting)
+	for _, shortcut := range []struct {
+		key  gocui.Key
+		step int
+	}{{gocui.KeyTab, 1}, {gocui.KeyBacktab, -1}} {
+		step := shortcut.step
+		if err := ordinary("", shortcut.key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error { return actions.BrowseLinks(step) }); err != nil {
+			return err
+		}
+	}
+	for _, shortcut := range []struct {
+		key    any
+		action func()
+	}{
+		{',', actions.Back},
+		{'.', actions.Forward},
+	} {
+		action := shortcut.action
+		if err := ordinary("", shortcut.key, gocui.ModNone, func(*gocui.Gui, *gocui.View) error {
+			action()
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	for _, shortcut := range []struct {
 		key     rune
 		handler func(*gocui.Gui, *gocui.View) error

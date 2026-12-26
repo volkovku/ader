@@ -244,7 +244,7 @@ func (r *ReaderPresenter) bookmarkEnd(mark history.Bookmark, last SelectionPoint
 			stop = len(row.Stops) - 1
 		}
 		line := r.Lines[i]
-		styles := projectBookmarks(line.Text, text, r.bookmarkStyles(line, []history.Bookmark{mark}))
+		styles := projectRanges(line.Text, text, r.bookmarkStyles(line, []history.Bookmark{mark}))
 		if i == last.Row && stop == 0 && r.bookmarkOffset(line.copyPoint(len(line.Text)), false) > mark.End {
 			// A normal wrap can put the same source boundary on either row.
 			// Keep the stop the user chose if this row continues the source.

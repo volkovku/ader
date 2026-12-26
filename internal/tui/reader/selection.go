@@ -51,6 +51,10 @@ func (s *TextSelection) jump(point SelectionPoint, extend bool) {
 var ReadingPageViews = [...]string{"left", "right"}
 
 func SelectionStops(text string, width int) []SelectionStop {
+	return (Line{}).selectionStops(text, width)
+}
+
+func (l Line) selectionStops(text string, width int) []SelectionStop {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -70,7 +74,7 @@ func SelectionStops(text string, width int) []SelectionStop {
 			column++
 			continue
 		}
-		next := column + ui.PaneTextWidth(cluster)
+		next := column + l.displayWidth(cluster)
 		if next > width {
 			break
 		}
@@ -260,7 +264,7 @@ func (r *ReaderPresenter) selectionRowInViewport(line, page, viewport int, theme
 	}
 	width := right - left - 1
 	text := r.ReadingRowText(source, width)
-	stops := SelectionStops(text, width)
+	stops := source.selectionStops(text, width)
 	if source.Paragraph && source.Continues && !source.Subheading &&
 		source.TitleRole == OrdinaryText && !source.Chapter && r.ParagraphStyle.Alignment == ui.AlignJustify {
 		stops = justifiedSelectionStops(source.Text, text, stops)

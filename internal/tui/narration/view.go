@@ -137,7 +137,5 @@ func (v NarrationView) BindPlayback(bind ui.Bind, input func(NarrationAction) er
 	}, []ui.KeyAction[NarrationAction]{
 		{Key: 's', Action: ToggleNarration},
 		{Key: gocui.KeySpace, Action: ToggleNarrationPause},
-		{Key: gocui.KeyTab, Action: NextNarrationPhrase},
-		{Key: gocui.KeyBacktab, Action: PreviousNarrationPhrase},
 	})
 }

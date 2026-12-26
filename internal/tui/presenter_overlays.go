@@ -7,7 +7,7 @@ import (
 
 // ThemePicker applies a theme picker action.
 func (r *AppPresenter) ThemePicker(action ThemeAction) {
-	if r.bookSearch() != nil || r.navigationMenu() != nil || r.HelpOpen || r.narration.Modal() || r.Selecting() || r.translationModal != nil {
+	if r.LinkState().Open || r.bookSearch() != nil || r.navigationMenu() != nil || r.HelpOpen || r.narration.Modal() || r.Selecting() || r.translationModal != nil {
 		return
 	}
 	list := r.themePicker
@@ -53,7 +53,7 @@ func (r *AppPresenter) helpInput(action HelpAction, enqueue func(func())) {
 	if top := r.stack.Top(); top != nil && (top.Name == bookmarks.DeletePane || top.Name == favorites.RemovePane || r.directoryPrompt() != nil) {
 		return
 	}
-	if r.bookSearch() != nil || r.navigationMenu() != nil || r.narration.Modal() || r.translationModal != nil {
+	if r.LinkState().Open || r.bookSearch() != nil || r.navigationMenu() != nil || r.narration.Modal() || r.translationModal != nil {
 		return
 	}
 	if action == ToggleHelp && r.favoriteRoute() == nil && (r.libraryScreen != nil || r.opener.LibraryAdd != nil) {
@@ -79,7 +79,7 @@ func (r *AppPresenter) Help() string {
 }
 
 func (r *AppPresenter) SelectionInput(action SelectionAction, extend bool) {
-	if r.bookSearch() != nil || r.HelpOpen && action != EndSelection {
+	if r.LinkState().Open || r.bookSearch() != nil || r.HelpOpen && action != EndSelection {
 		return
 	}
 	if action == StartSelection && (r.navigationMenu() != nil || r.opener.Active || r.libraryScreen != nil || r.bookmarkModal != nil || r.chapterModal != nil ||

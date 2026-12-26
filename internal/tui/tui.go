@@ -17,6 +17,7 @@ import (
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
 	"ader/internal/tui/libraryui/registration"
+	"ader/internal/tui/links"
 	narrationfeature "ader/internal/tui/narration"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/navigationmenu"
@@ -94,6 +95,9 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 			screen.clear = func() error { return view.Clear(g) }
 			view.View = screen
 			return view
+		case route.Name == links.Pane:
+			screen.clear = func() error { return ui.DeleteDialogPane(g, links.Pane) }
+			return links.LinkView{View: screen, Presenter: route.Presenter.(*links.LinkPresenter), Reader: &r.Reader}
 		case bookdialog.IsDialogRoute(route.Name):
 			return bookdialog.NewView(&r.opener, route.Name, screen)
 		case libraryui.IsSearchTab(route.Name) || libraryui.IsGroup(route.Name):
@@ -223,7 +227,13 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	if err := (booksearch.SearchView{}).Bind(r.routeBinder(g, booksearch.Pane), r.Search); err != nil {
 		return err
 	}
+	if err := (links.LinkView{}).Bind(r.routeBinder(g, links.Pane), r.Link); err != nil {
+		return err
+	}
 	if err := r.readerView.Bind(r.routeBinder(g, readerRoute), reader.Actions{
+		BrowseLinks: r.browseLinks,
+		Back:        func() { r.NavigateHistory(Back) },
+		Forward:     func() { r.NavigateHistory(Forward) },
 		OpenSearch: func(*gocui.Gui, *gocui.View) error {
 			r.Search(ShowSearch, 0)
 			return nil
@@ -244,6 +254,7 @@ func (r *terminalView) bindKeys(g *gocui.Gui) error {
 	if err := r.bindCommonKeys(g); err != nil {
 		return err
 	}
+	r.bindLinkShortcuts()
 	if r.bindings.active == nil && r.stack.Top() != nil {
 		r.stack.Top().View.Activate()
 	}
@@ -304,6 +315,11 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 			fmt.Fprint(status, r.progressLine(w, theme))
 		}
 		if err := r.drawBookStatus(g, theme, progressBottom < h); err != nil {
+			return err
+		}
+	}
+	if top := r.stack.Top(); top != nil && top.Name == links.Pane {
+		if err := top.View.(links.LinkView).Draw(g, theme); err != nil {
 			return err
 		}
 	}
@@ -368,7 +384,7 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 				r.bookRevision = r.AppPresenter.bookRevision
 				graphics.Clear()
 			}
-			if r.navigationMenu() != nil || r.opener.Active || r.bookmarkModal != nil || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.narration.Modal() {
+			if r.LinkState().Open || r.navigationMenu() != nil || r.opener.Active || r.bookmarkModal != nil || r.chapterModal != nil || r.libraryScreen != nil || r.themePicker != nil || r.translationModal != nil || r.HelpOpen || r.narration.Modal() {
 				placements = nil
 			} else if !notice.Empty() {
 				placements = slices.DeleteFunc(placements, func(p reader.ImagePlacement) bool {
@@ -378,7 +394,9 @@ func (r *terminalView) layoutScreen(g *gocui.Gui, managed bool) error {
 			graphics.Show(r.bookPath, w, h, placements, r.Images, func(draw func()) {
 				// The queued update runs after gocui flushes this text layout.
 				g.Update(func(*gocui.Gui) error {
-					draw()
+					if !r.LinkState().Open {
+						draw()
+					}
 					return nil
 				})
 			})

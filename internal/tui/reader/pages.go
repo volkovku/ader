@@ -3,12 +3,14 @@ package reader
 import (
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"ader/internal/book"
 	"ader/internal/history"
 	"ader/internal/tui/ui"
 
+	"github.com/mattn/go-runewidth"
 	"github.com/rivo/uniseg"
 )
 
@@ -21,6 +23,8 @@ const (
 )
 
 type SourceLine struct {
+	linkOffset                        int
+	links                             []sourceLink
 	Targets                           []string
 	Images                            []string
 	StartsWithCover                   bool
@@ -60,6 +64,10 @@ type blockLayout struct {
 }
 
 func ReadingLines(b *book.Book) []SourceLine {
+	return readingLines(b, nil)
+}
+
+func readingLines(b *book.Book, targets linkTargets) []SourceLine {
 	var lines []SourceLine
 	var pendingTargets []string
 	var pendingImages []string
@@ -76,7 +84,8 @@ func ReadingLines(b *book.Book) []SourceLine {
 		if block.Kind == book.TitlePage {
 			first := len(lines)
 			visit(block.Children, layout)
-			printed := titlePageLines(b, lines[first:])
+			printed, prefix := titlePageLines(b, lines[first:])
+			targets.shift(first, prefix)
 			lines = append(lines[:first], printed...)
 			hasTitlePage = true
 			return
@@ -132,6 +141,7 @@ func ReadingLines(b *book.Book) []SourceLine {
 			text := p.text.String()
 			p.recordCopySpaces(len(text), len(text), false)
 			row := SourceLine{
+				links:   p.links,
 				Targets: pendingTargets, Images: pendingImages, Subheading: block.Kind == book.Heading,
 				Quotation: layout.quotation || p.quotation, Inset: layout.inset, Preformatted: preformatted,
 				Text: text, Styles: p.styles, Insertions: p.logicalInsertions(), SpaceBefore: spaceBefore && text != "",
@@ -158,9 +168,13 @@ func ReadingLines(b *book.Book) []SourceLine {
 			indentFirstLine = false
 			p = sourceText{preserve: preformatted}
 		}
+		var anchors []*linkTarget
 		for _, run := range block.Inlines {
 			if run.ID != "" {
 				pendingTargets = append(pendingTargets, run.ID)
+				if target := targets.add(run.ID, len(lines), p.text.Len()); target != nil {
+					anchors = append(anchors, target)
+				}
 			}
 			switch run.Kind {
 			case book.LineBreak:
@@ -184,12 +198,19 @@ func ReadingLines(b *book.Book) []SourceLine {
 			}
 		}
 		flush()
+		for _, anchor := range anchors {
+			anchor.end = len(lines)
+		}
 		previousKind = block.Kind
 	}
 	visit = func(blocks []book.Block, layout blockLayout) {
 		for _, block := range blocks {
 			first := len(lines)
+			target := targets.add(block.ID, first, 0)
 			visitBlock(block, layout)
+			if target != nil {
+				target.end = len(lines)
+			}
 			if block.ID == "" {
 				continue
 			}
@@ -211,7 +232,9 @@ func ReadingLines(b *book.Book) []SourceLine {
 	}
 	visit(b.Contents, blockLayout{})
 	if !hasTitlePage {
-		lines = append(titlePageLines(b, nil), lines...)
+		title, _ := titlePageLines(b, nil)
+		targets.shift(0, len(title))
+		lines = append(title, lines...)
 	}
 	if len(pendingImages) != 0 {
 		lines = append(lines, SourceLine{Images: pendingImages, ImageOnly: true})
@@ -228,7 +251,7 @@ func ReadingLines(b *book.Book) []SourceLine {
 
 // Prefer the printed title page: a byline may use a different spelling from
 // the catalog metadata. Fall back to metadata when the printed field is absent.
-func titlePageLines(b *book.Book, printed []SourceLine) []SourceLine {
+func titlePageLines(b *book.Book, printed []SourceLine) ([]SourceLine, int) {
 	title := strings.Join(strings.Fields(b.Title), " ")
 	titleIndex := -1
 	for i, row := range printed {
@@ -256,6 +279,7 @@ func titlePageLines(b *book.Book, printed []SourceLine) []SourceLine {
 			}
 		}
 		result = append(result, SourceLine{
+			links:   row.links,
 			Targets: row.Targets, Images: row.Images, Text: row.Text, TitleRole: role, Styles: row.Styles, Insertions: row.Insertions,
 			selectionBlock: row.selectionBlock, copyEdits: row.copyEdits, copyRaw: row.copiesRawText(),
 			copyImageBlock: row.copyImageBlock,
@@ -269,13 +293,15 @@ func titlePageLines(b *book.Book, printed []SourceLine) []SourceLine {
 			result = append([]SourceLine{{Text: authors, TitleRole: AuthorText}}, result...)
 		}
 	}
+	prefix := len(result) - len(printed)
 	if !hasTitle && title != "" {
 		result = append(result, SourceLine{Text: title, TitleRole: BookTitleText})
 	}
-	return result
+	return result, prefix
 }
 
 type Line struct {
+	linked                bool
 	Image                 PageImage
 	ImageBlockRows        int // Set on the first row of an image block, including its margins.
 	Subheading, Quotation bool
@@ -299,11 +325,43 @@ type preformattedCopy struct {
 	start, padding int
 }
 
-// wrap keeps source offsets so resizing the terminal can retain the passage.
+// A tooltip can cover any row of a linked book. Use the same cell layout
+// throughout the book so a redraw never starts midway through a grapheme.
+func bookLayout(source []SourceLine) Line {
+	for _, row := range source {
+		if len(row.links) > 0 {
+			return Line{linked: true}
+		}
+	}
+	return Line{}
+}
+
+// On linked books the terminal uses a composable glyph or an explicit fallback.
+// Keep the original byte offsets for search, speech and copying.
+func (l Line) displayText(text string) string {
+	if !l.linked {
+		return text
+	}
+	if strings.ContainsFunc(text, needsDisplayConversion) {
+		return ui.DisplayText(text)
+	}
+	return text
+}
+
+func needsDisplayConversion(ch rune) bool {
+	return ch >= 128 && (unicode.IsMark(ch) || unicode.Is(unicode.Cf, ch) || runewidth.RuneWidth(ch) == 0)
+}
+
+func (l Line) displayWidth(text string) int {
+	return ui.PaneTextWidth(l.displayText(text))
+}
+
+// Wrap keeps source offsets so resizing the terminal can retain the passage.
 func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Line {
 	if len(source) == 0 {
 		return []Line{{}}
 	}
+	layout := bookLayout(source)
 	var lines []Line
 	offset := 0
 	for i := 0; i < len(source); {
@@ -324,7 +382,7 @@ func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Lin
 		}
 		if row.Chapter {
 			end := ChapterTitleEnd(source, i)
-			heading, consumed := WrapChapter(source[i:end], width, offset, theme.Chapter)
+			heading, consumed := layout.wrapChapter(source[i:end], width, offset, theme.Chapter)
 			for index := range heading {
 				heading[index].selectionBlock = block
 			}
@@ -351,7 +409,7 @@ func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Lin
 		}
 		for start := 0; start < len(paragraph); {
 			cluster, rest, _, state := uniseg.FirstGraphemeClusterInString(paragraph[start:], -1)
-			size := ui.PaneTextWidth(cluster)
+			size := layout.displayWidth(cluster)
 			room := max(0, lineWidth-size)
 			left, right := row.Inset, 0
 			switch {
@@ -374,7 +432,7 @@ func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Lin
 				end += len(cluster)
 				cells += size
 				cluster, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-				size = ui.PaneTextWidth(cluster)
+				size = layout.displayWidth(cluster)
 			}
 			next := end
 			if end < len(paragraph) && space > start {
@@ -385,6 +443,7 @@ func Wrap(source []SourceLine, width, spacing, indent int, theme ui.Theme) []Lin
 				prefix = prefix[:padding-2] + "- "
 			}
 			line := Line{
+				linked:     layout.linked,
 				Subheading: row.Subheading, Quotation: row.Quotation, TitleRole: row.TitleRole,
 				StartsSourceLine: start == 0, Offset: offset + row.LogicalOffset(start),
 				Text: prefix + paragraph[start:end], Styles: SliceStyles(row.Styles, start, end, padding),
@@ -551,7 +610,7 @@ func (r *ReaderPresenter) PageAtPosition(position history.Position) int {
 
 func (l Line) Aligned(width int, alignment ui.Alignment) string {
 	text := l.Text
-	free := width - ui.PaneTextWidth(text)
+	free := width - l.displayWidth(text)
 	if free <= 0 {
 		return text
 	}
@@ -603,13 +662,15 @@ func (l Line) Aligned(width int, alignment ui.Alignment) string {
 	return text
 }
 
-func ClipPageText(text string, width int) string {
-	if len(text) <= width || ui.PaneTextWidth(text) <= width {
+func ClipPageText(text string, width int) string { return (Line{}).clipText(text, width) }
+
+func (l Line) clipText(text string, width int) string {
+	if (!l.linked && len(text) <= width) || l.displayWidth(text) <= width {
 		return text
 	}
 	clusters := uniseg.NewGraphemes(text)
 	for clusters.Next() {
-		width -= ui.PaneTextWidth(clusters.Str())
+		width -= l.displayWidth(clusters.Str())
 		if width < 0 {
 			start, _ := clusters.Positions()
 			return text[:start]
@@ -631,7 +692,7 @@ func (r *ReaderPresenter) ReadingRowText(row Line, width int) string {
 	case row.TitleRole != OrdinaryText:
 		style := r.TitleStyle(row.TitleRole)
 		margin := style.EdgeIndent(width)
-		row.Text = ClipPageText(row.Text, width-margin)
+		row.Text = row.clipText(row.Text, width-margin)
 		text = row.Aligned(width-margin, style.Alignment)
 		if style.Alignment == ui.AlignLeft {
 			text = strings.Repeat(" ", margin) + text
@@ -640,7 +701,7 @@ func (r *ReaderPresenter) ReadingRowText(row Line, width int) string {
 	case row.Chapter:
 		// An overwide heading row contains one source cluster. Uppercasing
 		// may turn it into multiple rendered clusters; omit the whole row.
-		if len(text) > width && ui.PaneTextWidth(text) > width {
+		if row.displayWidth(text) > width {
 			return ""
 		}
 		return row.Aligned(width, r.ChapterStyle.Alignment)
@@ -649,5 +710,5 @@ func (r *ReaderPresenter) ReadingRowText(row Line, width int) string {
 	case row.Paragraph && !row.Subheading:
 		text = row.Aligned(width, r.ParagraphStyle.Alignment)
 	}
-	return ClipPageText(text, width)
+	return row.clipText(text, width)
 }

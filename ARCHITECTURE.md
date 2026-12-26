@@ -19,6 +19,7 @@ Keep a feature's views, presenters, state, bindings, and feature-specific tests 
 | Package | Responsibility |
 | --- | --- |
 | [`reader`](internal/tui/reader) | Reading position, pagination and reflow, page rendering, and book-wide text selection |
+| [`links`](internal/tui/links) | Visible references, preview selection, diagnostics and tooltip controls |
 | [`booksearch`](internal/tui/booksearch) | Current book query, background scan, temporary preview and excerpt |
 | [`bookdialog`](internal/tui/bookdialog) | Recent books, the File System book host, and the registered Library list |
 | [`favorites`](internal/tui/favorites) | Saved directory list, path search and removal question |
@@ -101,6 +102,18 @@ Book actions captures the entry and source while the catalog owns the query and 
 The selected source opens the captured entry with `OpenWithLocation`. Its returned file or volume identifies the protected source. The draft combines catalog metadata with missing fields from the full book. The [exporter contract](internal/bookexport/export.go) supplies the descriptor, metadata fields and writer. FB2.ZIP wraps the FB2 writer. EPUB and MOBI share HTML rendering and generate navigation from chapter headings when the source has no table of contents.
 
 The [save operation](internal/bookexport/save.go) checks the source and destination, writes a private temporary file, closes it and publishes it in the chosen directory. A replacement requires confirmation and a second check of the target identity. Cancellation and publication share a lock. A successful publication updates the session folder even when resize dismisses the route before the UI completion. AppPresenter waits for write cleanup on shutdown. The export path opens no reader session.
+
+## Internal links and reading history
+
+The [reader](internal/tui/reader/links.go) records linked runs while assembling source lines. Adjacent runs sharing a destination form one occurrence. Block and inline targets retain the source rows of their enclosing block, so a note excerpt ends before the next note. Inline anchors also keep their start within the first row. The reader projects the logical byte ranges through the same mappings as speech to find the visible occurrences on both pages.
+
+Each occurrence has a logical source range. The reader projects its visible fragments through page geometry, alignment and clipping. The same ranges drive the underline, selected background and tooltip anchor. The [link view](internal/tui/links/view.go) places the counter and excerpt below the last visible row when space permits. It can place the tooltip above or beside the label. The page retains its normal colors and late native image draws wait until the reader returns.
+
+The [link presenter](internal/tui/links/presenter.go) owns the active choice and diagnostic. On dismissal or follow, the reader remembers the occurrence. A committed page change or book replacement clears that memory. Reflow recalculates the visible choices and keeps the selected or remembered range only while visible. A search preview leaves the committed position intact. Link selection stays in memory for the session.
+
+The application routes Tab and Shift+Tab to phrase navigation during active narration, including pause and phrase selection. Otherwise these keys cycle through links on the visible spread. Enter follows a selected link. Esc, q and plain arrows restore the reader without moving. For other reading shortcuts, the [route bindings](internal/tui/routes.go) restore reader focus before invoking its registered handler once. The next queued event reaches the resulting route.
+
+The [application presenter](internal/tui/reading_history.go) records successful link and chapter jumps using the committed position, including the row discriminator. It resolves the destination against the current pagination and saves through the ordinary reading path before changing either stack. Back and Forward record the actual position being left. A new jump clears Forward. Book replacement and shutdown clear both stacks. The journal stores the current reading position as before.
 
 ## Search the current book
 

@@ -165,6 +165,10 @@ func (c Context) Layout(width int) HelpContentLayout {
 			"c               Open Chapters",
 			"v               Select text / Toggle Shift",
 			"B               Open Bookmarks",
+			"Tab / Shift+Tab Next / previous link",
+			"Enter           Follow selected link",
+			"Esc / q / arrow Close link preview",
+			", / .           Back / forward after a jump",
 			"/               Search current book",
 			"n / N           Resume search forward / backward",
 			"q / Esc         Leave selection",
@@ -172,10 +176,18 @@ func (c Context) Layout(width int) HelpContentLayout {
 			"Shift+T in selection  Open Google Translate",
 		)
 		if c.Narration {
-			keys = append(keys, "s               Read aloud / stop", "Space           Pause / resume speech", "Tab / Shift+Tab Next / previous phrase")
+			keys = append(keys, "s               Read aloud / stop", "Space           Pause / resume speech", "Tab / Shift+Tab Change phrase while active")
 		}
 	}
-	return HelpContentLayout{Title: "Reader", Keys: append(keys, "o / Esc         Open navigation menu", "r               Open Recent books", "f               Open File System", "L               Open Library", "l               Toggle page layout", "t               Choose theme", "q / Ctrl+C      Quit"), Inner: width - 4}
+	return HelpContentLayout{Title: "Reader", Keys: append(keys,
+		"o / Esc         Open navigation menu",
+		"q / Ctrl+C      Quit",
+		"r               Open Recent books",
+		"f               Open File System",
+		"L               Open Library",
+		"l               Toggle page layout",
+		"t               Choose theme",
+	), Inner: width - 4}
 }
 
 func WrapHelpKey(key string, width int) []string {

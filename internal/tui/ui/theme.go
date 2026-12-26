@@ -88,6 +88,18 @@ type themePalette struct {
 
 func Xterm(index uint8) gocui.Attribute { return gocui.Attribute(index) + 1 }
 
+// LinkColor keeps the blue label legible on both light and dark pages.
+func (t Theme) LinkColor() gocui.Attribute {
+	if t.PageBackground > 0 && t.PageBackground <= 256 {
+		bg := XtermPalette[t.PageBackground-1]
+		luma := (299*bg[0] + 587*bg[1] + 114*bg[2]) / 1000
+		if luma >= 128 {
+			return Xterm(25)
+		}
+	}
+	return Xterm(75)
+}
+
 func makeTheme(id, name string, p themePalette) Theme {
 	heading := Xterm(p.heading) | gocui.AttrBold
 	return Theme{

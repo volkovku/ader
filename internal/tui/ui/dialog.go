@@ -34,6 +34,15 @@ func DialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg
 // InsetDialogPane leaves padding inside the frame and can draw a scrollbar
 // along the right border beside the content rows.
 func InsetDialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg, focus gocui.Attribute, padding int, scrollbar []string) (*gocui.View, error) {
+	return insetDialogPane(g, name, title, footer, x, y, w, h, fg, bg, focus, padding, padding, scrollbar)
+}
+
+// TooltipPane leaves a single column on each side of the text.
+func TooltipPane(g *gocui.Gui, name, title string, x, y, w, h int, fg, bg, focus gocui.Attribute) (*gocui.View, error) {
+	return insetDialogPane(g, name, title, "", x, y, w, h, fg, bg, focus, 1, 0, nil)
+}
+
+func insetDialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, fg, bg, focus gocui.Attribute, horizontal, vertical int, scrollbar []string) (*gocui.View, error) {
 	frameName := name + "-frame"
 	frame, err := g.SetView(frameName, x-1, y-1, x+w, y+h)
 	if err != nil && err != gocui.ErrUnknownView {
@@ -48,7 +57,7 @@ func InsetDialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, f
 	var middle strings.Builder
 	for row := 0; row < h-2; row++ {
 		right := "│"
-		if index := row - padding; index >= 0 && index < len(scrollbar) && scrollbar[index] != "" {
+		if index := row - vertical; index >= 0 && index < len(scrollbar) && scrollbar[index] != "" {
 			right = scrollbar[index]
 			if runewidth.StringWidth(right) > 1 {
 				if right == "▓" {
@@ -70,7 +79,7 @@ func InsetDialogPane(g *gocui.Gui, name, title, footer string, x, y, w, h int, f
 	if _, err := g.SetViewOnTop(frameName); err != nil {
 		return nil, err
 	}
-	v, err := g.SetView(name, x+padding, y+padding, x+w-1-padding, y+h-1-padding)
+	v, err := g.SetView(name, x+horizontal, y+vertical, x+w-1-horizontal, y+h-1-vertical)
 	if err != nil && err != gocui.ErrUnknownView {
 		return nil, err
 	}

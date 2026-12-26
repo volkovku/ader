@@ -26,6 +26,10 @@ func ChapterTitleEnd(source []SourceLine, start int) int {
 }
 
 func WrapChapter(source []SourceLine, width, offset int, style ui.ChapterStyle) ([]Line, int) {
+	return bookLayout(source).wrapChapter(source, width, offset, style)
+}
+
+func (layout Line) wrapChapter(source []SourceLine, width, offset int, style ui.ChapterStyle) ([]Line, int) {
 	var raw strings.Builder
 	var rawStyles []TextStyle
 	consumed := 0
@@ -38,18 +42,18 @@ func WrapChapter(source []SourceLine, width, offset int, style ui.ChapterStyle) 
 		consumed += row.Span()
 	}
 	limit := max(1, width*3/4)
-	text, parts := chapterParts(raw.String(), limit, style.Uppercase)
+	text, parts := layout.chapterParts(raw.String(), limit, style.Uppercase)
 	styles := ProjectStyles(raw.String(), text, rawStyles)
 	speech := chapterSpeechRuns(source, raw.String(), text, parts, offset)
-	if ui.PaneTextWidth(text) <= limit {
+	if layout.displayWidth(text) <= limit {
 		framed := style.Prefix + text + style.Suffix
 		padding := 0
-		if text != "" && ui.PaneTextWidth(framed) <= limit {
+		if text != "" && layout.displayWidth(framed) <= limit {
 			padding = len(style.Prefix)
 		} else {
 			framed = text
 		}
-		return []Line{{Text: framed, Styles: SliceStyles(styles, 0, len(text), padding),
+		return []Line{{linked: layout.linked, Text: framed, Styles: SliceStyles(styles, 0, len(text), padding),
 			Speech: CropSpeechRuns(speech, 0, len(text), padding), Offset: offset, Chapter: true, ChapterStart: true}}, consumed
 	}
 
@@ -68,7 +72,7 @@ func WrapChapter(source []SourceLine, width, offset int, style ui.ChapterStyle) 
 			position = offset
 		}
 		lines = append(lines, Line{
-			Text: text[parts[start].start:parts[end-1].end], Offset: position,
+			linked: layout.linked, Text: text[parts[start].start:parts[end-1].end], Offset: position,
 			Styles:  SliceStyles(styles, parts[start].start, parts[end-1].end, 0),
 			Speech:  CropSpeechRuns(speech, parts[start].start, parts[end-1].end, 0),
 			Chapter: true, ChapterStart: start == 0,
@@ -108,7 +112,7 @@ func chapterSpeechRuns(source []SourceLine, raw, rendered string, parts []chapte
 	return runs
 }
 
-func chapterParts(source string, limit int, uppercase bool) (string, []chapterPart) {
+func (layout Line) chapterParts(source string, limit int, uppercase bool) (string, []chapterPart) {
 	var text strings.Builder
 	var parts []chapterPart
 	column := 0
@@ -121,7 +125,7 @@ func chapterParts(source string, limit int, uppercase bool) (string, []chapterPa
 		if uppercase {
 			shown = strings.ToUpper(word)
 		}
-		cells := ui.PaneTextWidth(shown)
+		cells := layout.displayWidth(shown)
 		if cells <= limit {
 			start := text.Len()
 			text.WriteString(shown)
@@ -144,7 +148,7 @@ func chapterParts(source string, limit int, uppercase bool) (string, []chapterPa
 				} else {
 					text.WriteString(cluster)
 				}
-				size := ui.PaneTextWidth(text.String()[start:])
+				size := layout.displayWidth(text.String()[start:])
 				parts = append(parts, chapterPart{
 					start: start, end: text.Len(), left: column, right: column + size, offset: offset + i,
 				})

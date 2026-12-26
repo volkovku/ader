@@ -98,7 +98,7 @@ func (r *AppPresenter) helpContext() help.Context {
 		Bookmarks: r.bookmarkModal != nil, BookmarkSearch: r.bookmarkModal != nil && r.bookmarkModal.Searching,
 		ChapterSearch: r.chapterModal != nil && r.chapterModal.Searching,
 		Books:         r.opener.Active, Destination: r.opener.Destination,
-		Loaded: r.Loaded, Narration: r.narration.Engine.Available(), Selecting: r.Selecting(),
+		Loaded: r.Loaded, Narration: r.narration.Available(), Selecting: r.Selecting(),
 	}
 }
 

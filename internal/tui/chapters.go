@@ -131,7 +131,7 @@ func (r *AppPresenter) confirmChapter() error {
 		return nil
 	}
 	position := r.chapterPosition(r.chapters[d.Selected])
-	if err := r.goToPage(r.PageAtPosition(position), position); err != nil {
+	if err := r.jump(position); err != nil {
 		d.Message = "Save position: " + ui.SanitizeText(err.Error())
 		return err
 	}

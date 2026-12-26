@@ -9,6 +9,7 @@ import (
 	"ader/internal/tui/filepicker"
 	"ader/internal/tui/help"
 	"ader/internal/tui/libraryui"
+	"ader/internal/tui/links"
 	"ader/internal/tui/navigation"
 	"ader/internal/tui/navigationmenu"
 	"ader/internal/tui/translation"
@@ -78,6 +79,23 @@ func (v screenView) Deactivate() {
 	}
 }
 
+// Reuse the reader's registered commands with the resumed reader's focus.
+func (r *terminalView) bindLinkShortcuts() {
+	for _, key := range r.bindings.keys[readerRoute] {
+		if !links.ForwardShortcut(key.key, key.mod) {
+			continue
+		}
+		handler := key.handler
+		r.bindRoute(links.Pane, key.view, key.key, key.mod, func(g *gocui.Gui, _ *gocui.View) error {
+			r.Link(DismissLinks)
+			if r.bindings.err != nil {
+				return r.bindings.err
+			}
+			return handler(g, g.CurrentView())
+		})
+	}
+}
+
 func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 	helpRoutes := []string{readerRoute, bookdialog.RecentsRoute, bookdialog.FilesRoute, bookdialog.LibrariesRoute,
 		bookmarks.Pane, favorites.Pane, ChapterPane, ThemePickerPane, HelpPane}
@@ -87,7 +105,7 @@ func (r *terminalView) bindCommonKeys(g *gocui.Gui) error {
 		}
 	}
 	quitRoutes := append(helpRoutes, libraryui.SearchRoutes()...)
-	quitRoutes = append(quitRoutes, booksearch.Pane)
+	quitRoutes = append(quitRoutes, booksearch.Pane, links.Pane)
 	quitRoutes = append(quitRoutes, filepicker.NewDirectoryPane, favorites.RemovePane, libraryui.LibraryGroupRoute, libraryAddView, LibrarySortPane, LibraryBookMenuPane, exportui.Pane, translation.TranslationPane, navigationmenu.Pane, bookmarks.DeletePane)
 	for _, route := range quitRoutes {
 		if err := r.ordinaryRouteBinder(g, route)("", gocui.KeyCtrlC, gocui.ModNone, quit); err != nil {
@@ -163,6 +181,8 @@ func (r *terminalView) focusRoute(g *gocui.Gui, name string) error {
 	}
 	theme := r.activeTheme()
 	switch name {
+	case links.Pane:
+		return r.stack.Top().View.(links.LinkView).Draw(g, theme)
 	case booksearch.Pane:
 		return r.stack.Top().View.(booksearch.SearchView).Draw(g, theme)
 	case filepicker.NewDirectoryPane:

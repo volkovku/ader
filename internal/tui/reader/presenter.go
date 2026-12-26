@@ -8,6 +8,9 @@ import (
 
 // ReaderPresenter owns the logical book and its position in the current layout.
 type ReaderPresenter struct {
+	RememberedLink              history.Bookmark
+	linkTargets                 linkTargets
+	links                       []linkRange
 	active                      bool
 	selection                   *TextSelection
 	bookmarks                   []history.Bookmark
@@ -46,15 +49,21 @@ type State struct {
 
 // SetBook replaces the logical book and restores a saved position.
 func (r *ReaderPresenter) SetBook(b *book.Book, position history.Position) {
+	r.RememberedLink = history.Bookmark{}
 	r.bookmarks, r.bookmarkSource = nil, nil
 	r.selection = nil
 	r.Position = position
 	r.Loaded = true
-	r.SourceLines = ReadingLines(b)
+	r.linkTargets = make(linkTargets)
+	r.SourceLines = readingLines(b, r.linkTargets)
+	r.links = nil
 	r.Images = ReadImageSizes(b.Resources)
 	r.ImageRevision++
 	r.TextLength = 0
-	for _, row := range r.SourceLines {
+	for i := range r.SourceLines {
+		row := &r.SourceLines[i]
+		row.linkOffset = r.TextLength
+		r.indexLinks(*row, r.TextLength)
 		r.TextLength += row.Span()
 	}
 	r.TextLength = max(0, r.TextLength-1)
@@ -134,6 +143,9 @@ func (r *ReaderPresenter) setReadingPage(page int, position history.Position) er
 }
 
 func (r *ReaderPresenter) showPage(page int, position history.Position) {
+	if r.CurrentPage != page {
+		r.RememberedLink = history.Bookmark{}
+	}
 	r.Position, r.CurrentPage = position, page
 	r.ImageRevision++
 }

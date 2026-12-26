@@ -6,6 +6,7 @@ import (
 	"ader/internal/tui/bookdialog"
 	"ader/internal/tui/booksearch"
 	"ader/internal/tui/libraryui"
+	"ader/internal/tui/links"
 	"ader/internal/tui/ui"
 
 	"github.com/jroimartin/gocui"
@@ -25,6 +26,10 @@ func (r *terminalView) shadeBackdrop(g *gocui.Gui) {
 	}
 	width, _ := g.Size()
 	cells := termbox.CellBuffer()
+	if top.Name == links.Pane {
+		links.ProtectBorder(cells, width, foreground)
+		return
+	}
 	theme := r.activeTheme()
 	background := ui.XtermPalette[theme.Background-1]
 	if background[1] > 127 {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jroimartin/gocui"
 	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 )
 
 type TextStyle struct {
@@ -70,6 +71,8 @@ func (row SourceLine) LogicalText() string {
 }
 
 type sourceText struct {
+	links              []sourceLink
+	lastLink           string
 	text               strings.Builder
 	sourceSpaces       strings.Builder
 	styles             []TextStyle
@@ -96,6 +99,14 @@ func (p *sourceText) writeImageLabel(run book.Inline) {
 }
 
 func (p *sourceText) write(run book.Inline) {
+	start := p.text.Len()
+	if strings.HasPrefix(run.Link, "#") {
+		defer p.recordLink(run.Link, start)
+	} else if run.Kind != book.Text || run.Text != "" {
+		// An inline ID marker has no text of its own. It can sit inside
+		// a linked label without separating its adjacent styled runs.
+		p.lastLink = ""
+	}
 	p.quotation = p.quotation || run.Quotation
 	var attrs gocui.Attribute
 	if run.Strong {
@@ -289,11 +300,15 @@ func StyledLine(text string, row Line, color, foreground gocui.Attribute, highli
 }
 
 func StyledLineWithSelection(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int) string {
-	return styledLine(text, row, color, foreground, highlights, start, end, nil, nil, 0, nil, 0)
+	return styledLine(text, row, color, foreground, highlights, start, end, lineMarks{})
 }
 
-func styledLine(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int,
-	match, secondary []TextStyle, muted gocui.Attribute, bookmarks []TextStyle, focus gocui.Attribute) string {
+type lineMarks struct {
+	match, secondary, bookmarks, links []TextStyle
+	muted, focus, linkForeground       gocui.Attribute
+}
+
+func styledLine(text string, row Line, color, foreground gocui.Attribute, highlights []TextStyle, start, end int, marks lineMarks) string {
 	var styles []TextStyle
 	if row.Styles != nil {
 		styles = *row.Styles
@@ -301,8 +316,8 @@ func styledLine(text string, row Line, color, foreground gocui.Attribute, highli
 	if len(highlights) != 0 {
 		styles = MergeSpeechStyles(row.Text, styles, highlights)
 	}
-	if len(styles) == 0 && start == end && len(bookmarks) == 0 && len(match) == 0 && len(secondary) == 0 {
-		return ui.AnsiText(text, color)
+	if len(styles) == 0 && start == end && len(marks.bookmarks)+len(marks.match)+len(marks.secondary)+len(marks.links) == 0 {
+		return ui.AnsiText(row.displayText(text), color)
 	}
 	styles = ProjectStyles(row.Text, text, styles)
 	if len(highlights) != 0 {
@@ -311,29 +326,37 @@ func styledLine(text string, row Line, color, foreground gocui.Attribute, highli
 	if start != end {
 		styles = MergeSpeechStyles(text, styles, []TextStyle{{start, end, gocui.AttrReverse}})
 	}
-	if len(match) != 0 {
-		match = projectBookmarks(row.Text, text, match)
+	if len(marks.match) != 0 {
+		match := projectRanges(row.Text, text, marks.match)
 		for i := range match {
 			match[i].Attributes = gocui.AttrReverse
 		}
 		styles = MergeSpeechStyles(text, styles, match)
 	}
-	bookmarks = projectBookmarks(row.Text, text, bookmarks)
-	secondary = projectBookmarks(row.Text, text, secondary)
+	if len(marks.links) != 0 {
+		styles = MergeSpeechStyles(text, styles, projectRanges(row.Text, text, marks.links))
+	}
+	styles = row.graphemeStyles(text, styles)
+	bookmarks := row.graphemeStyles(text, projectRanges(row.Text, text, marks.bookmarks))
+	secondary := row.graphemeStyles(text, projectRanges(row.Text, text, marks.secondary))
 	var output strings.Builder
 	at := 0
 	paint := func(from, end int, attrs gocui.Attribute) {
 		for len(secondary) > 0 && secondary[0].Start < end {
 			hit := secondary[0]
 			if from < hit.Start {
-				output.WriteString(ui.AnsiText(text[from:hit.Start], attrs))
+				output.WriteString(ui.AnsiText(row.displayText(text[from:hit.Start]), attrs))
 				from = hit.Start
 			}
 			to := min(hit.End, end)
+			hitStyle := attrs
+			if marks.linkForeground != 0 {
+				hitStyle = attrs&^(gocui.AttrBold-1) | marks.linkForeground
+			}
 			if attrs&gocui.AttrReverse != 0 {
-				output.WriteString(ui.AnsiText(text[from:to], attrs))
+				output.WriteString(ui.AnsiText(row.displayText(text[from:to]), hitStyle))
 			} else {
-				fmt.Fprintf(&output, "\x1b[48;5;%dm%s\x1b[0m", muted-1, ui.AnsiText(text[from:to], attrs))
+				fmt.Fprintf(&output, "\x1b[48;5;%dm%s\x1b[0m", marks.muted-1, ui.AnsiText(row.displayText(text[from:to]), hitStyle))
 			}
 			from = to
 			if to == hit.End {
@@ -342,7 +365,7 @@ func styledLine(text string, row Line, color, foreground gocui.Attribute, highli
 				secondary[0].Start = to
 			}
 		}
-		output.WriteString(ui.AnsiText(text[from:end], attrs))
+		output.WriteString(ui.AnsiText(row.displayText(text[from:end]), attrs))
 	}
 	write := func(end int, base, attrs gocui.Attribute) {
 		for len(bookmarks) > 0 && bookmarks[0].Start < end {
@@ -350,7 +373,7 @@ func styledLine(text string, row Line, color, foreground gocui.Attribute, highli
 			paint(at, mark.Start, base|attrs)
 			at = min(mark.End, end)
 			format := base & (gocui.AttrBold | gocui.AttrItalic | gocui.AttrUnderline | gocui.AttrReverse)
-			paint(mark.Start, at, focus|gocui.AttrItalic|attrs|format)
+			paint(mark.Start, at, marks.focus|gocui.AttrItalic|attrs|format)
 			if at == mark.End {
 				bookmarks = bookmarks[1:]
 			} else {
@@ -363,7 +386,13 @@ func styledLine(text string, row Line, color, foreground gocui.Attribute, highli
 	for _, style := range styles {
 		write(style.Start, color, 0)
 		base := color
-		if base == gocui.ColorDefault {
+		// An inline foreground replaces the row color. Keep the formatting
+		// bits independent so bookmarks can still supply their own color.
+		const colorMask = gocui.AttrBold - 1
+		if fg := style.Attributes & colorMask; fg != 0 {
+			base = base&^colorMask | fg
+			style.Attributes &^= colorMask
+		} else if base == gocui.ColorDefault {
 			base = foreground
 		}
 		write(style.End, base, style.Attributes)
@@ -437,9 +466,35 @@ func (row SourceLine) NarrationText(start, end int) string {
 	return text.String()
 }
 
+// A style can start or end inside a grapheme, such as a base letter
+// followed by a combining mark in a separate inline run. Merge the styles
+// on that whole cluster before display conversion or anchor measurement.
+func (l Line) graphemeStyles(text string, styles []TextStyle) []TextStyle {
+	if len(styles) == 0 || !l.linked || !strings.ContainsFunc(text, needsDisplayConversion) {
+		return styles
+	}
+	var result []TextStyle
+	clusters := uniseg.NewGraphemes(text)
+	for len(styles) > 0 && clusters.Next() {
+		start, end := clusters.Positions()
+		for len(styles) > 0 && styles[0].End <= start {
+			styles = styles[1:]
+		}
+		var attrs gocui.Attribute
+		for _, style := range styles {
+			if style.Start >= end {
+				break
+			}
+			attrs |= style.Attributes
+		}
+		result = AppendStyle(result, start, end, attrs)
+	}
+	return result
+}
+
 // Alignment can prepend a margin or expand a single source space into a
 // justified gap. Keep the margin outside the range and the whole gap inside.
-func projectBookmarks(raw, text string, marks []TextStyle) []TextStyle {
+func projectRanges(raw, text string, marks []TextStyle) []TextStyle {
 	if len(marks) == 0 || raw == text {
 		return marks
 	}
@@ -455,7 +510,7 @@ func projectBookmarks(raw, text string, marks []TextStyle) []TextStyle {
 			marks = marks[1:]
 		}
 		if len(marks) > 0 && marks[0].Start <= position {
-			result = AppendStyle(result, i, i+1, gocui.AttrItalic)
+			result = AppendStyle(result, i, i+1, marks[0].Attributes)
 		}
 		if raw[position] == ' ' && text[i] == ' ' && i+1 < len(text) && text[i+1] == ' ' && position+1 < len(raw) && raw[position+1] != ' ' {
 			continue

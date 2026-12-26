@@ -53,6 +53,8 @@ Book results show the title, author, and series and number when available. Match
 ## Read and navigate
 
 - **Pages:** Read one page at a time or in a two-page spread. Text reflows when you resize the terminal, and Ader keeps your place. It saves your place for each book, including books opened from library archives.
+- **Footnotes and internal links** appear in blue with an underline. Press `Tab` to start at the first visible reference or `Shift+Tab` to start at the last. Both keys wrap through the spread in reading order, with the left page before the right. Ader highlights the selected label and shows up to three lines of the destination beside it. The counter shows its place on the spread. Press `Enter` to follow the link. Press `Esc`, `q` or any arrow to close the tooltip without moving. Other reading shortcuts close it and run their usual commands. Ader remembers the last selection while it stays visible on the same spread. The terminal needs at least 20 columns and 7 rows. During narration, press `s` to stop before browsing links.
+- **Back and Forward** let you revisit passages after a link or chapter jump. Press `,` to return to the passage you left. Press `.` to go forward again. If you read further before going back, Forward takes you to the passage where you stopped. Following a new link or choosing another chapter clears the forward path. Ader keeps these jumps for the current book until you open a book or quit.
 - **Search the current book:** Press `/` and type a Go regular expression. Ader shows the first match at or after your reading position as you type, wrapping to the start if needed. The current match appears in reverse video and other visible matches have a softer background. Press `Enter` to see the chapter and excerpt. When space permits, `[3/5]` shows the third of five matches in book order. Use `n` and `N` to move between matches or `/` for a fresh query. Press `Enter` again to save the jump or `Esc` to return to your original position. Search ignores case by default and treats Russian `е` and `ё` alike. Use `\n` or `\s+` for source line breaks. Opening search stops narration. The terminal needs at least 8 columns and 7 rows.
 - **Resume a search:** In the reader, press `n` or `N` to reopen the last confirmed query for this book. These keys select the first or last match on the visible page or spread. If there are no matches there, they find the next or previous match in the book, wrapping at either end. Ader remembers the query when the first Enter opens the preview. Opening another book or quitting clears it.
 - **Images:** Covers and illustrations in PNG, JPEG, and GIF display through Kitty Graphics in supported terminals such as Kitty, Ghostty, and WezTerm. In other terminals, including inside tmux, Ader draws them with colored half-blocks.
@@ -68,6 +70,10 @@ Book results show the title, author, and series and number when available. Match
 | `j`, Right, Page Down | Turn forward |
 | `k`, Left, Page Up | Turn backward |
 | `l` | Switch between one page and a two-page spread |
+| `Tab`, `Shift+Tab` | Preview the next or previous visible reference |
+| `Enter` while browsing links | Follow the selected link |
+| `Esc`, `q` or any arrow while browsing links | Close the tooltip and stay on this spread |
+| `,`, `.` | Go back or forward after a link or chapter jump |
 | `/` | Search the current book |
 | `n`, `N` | Resume the last confirmed search forward or backward |
 | `o`, `Esc` | Open the navigation menu |
@@ -86,7 +92,7 @@ Book results show the title, author, and series and number when available. Match
 
 On Linux amd64, build with `CGO_ENABLED=1 go build -o ader ./cmd/ader` to let Ader set up Piper for you. It asks before downloading the tools and voice, shows download progress, and reuses the downloaded files offline. It picks Dmitri for Russian and LJSpeech for English. If the book doesn't say what language it's written in, Ader tries to identify it from the opening text.
 
-Press `s` on a reading page to start or stop. Ader highlights the phrase it's reading and turns pages for you. `Space` pauses or resumes. `Tab` and `Shift+Tab` skip to the next or previous phrase. Opening the navigation menu or using a direct navigation shortcut stops narration. Press `s` to start it again after returning to the reader.
+Press `s` on a reading page to start or stop. Ader highlights the phrase it's reading and turns pages for you. `Space` pauses or resumes. While narration is active, `Tab` and `Shift+Tab` skip to the next or previous phrase, including during pause and phrase selection. Opening the navigation menu or using a direct navigation shortcut stops narration. Press `s` to start it again after returning to the reader.
 
 On other builds, install `piper-tts` in Python and `ffplay` for playback. Pass `-piper-model path/to/voice.onnx` to choose a voice and `-piper-python path/to/python` if you need a specific Python interpreter. You can also supply Russian word forms with marked stress using `-stress-lexicon path/to/words.txt`.
 
